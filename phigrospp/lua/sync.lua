@@ -8,6 +8,9 @@ local UE, IO = CS.UnityEngine, CS.System.IO
 local OUTBOX, PROFILE, SAVE = phigrospp.root .. "/outbox", phigrospp.root .. "/profile.lua", phigrospp.root .. "/save/"
 local PENDING = phigrospp.root .. "/save-pending" -- while it exists, the save changed since it was last sent
 local PLAYS = phigrospp.root .. "/plays" -- finished songs not sent yet, one json object per line
+-- whose save the game holds (id, then name#number): the profile that signed up or first signed in with it, or loaded
+-- its own into it. a save counts for one profile only, another one signing in must bring its own save over
+local OWNER = phigrospp.root .. "/save-owner"
 local TAB = "Profile" -- the game's Profile page, under its cloud save login
 local identity, json, ui = phigrospp.identity, phigrospp.json, phigrospp.ui
 
@@ -42,6 +45,15 @@ if found then
 end
 
 local function tag() return ("%s#%04d"):format(profile.name, profile.number) end
+
+local function owner()
+  local file = io.open(OWNER, "rb")
+  if not file then return end
+  local id, owned = file:read("a"):match("^(.-)\t(.*)$")
+  file:close()
+  return id, owned
+end
+local function own() phigrospp.write(OWNER, profile.id .. "\t" .. tag()) end
 
 -- the player's name#number on phigros.tools, nil before they have a profile
 function phigrospp.tag() return profile and tag() end
@@ -127,6 +139,12 @@ local function join()
   if name == "GUEST" and not askName(why(400, '{"code":"no-name"}')) then return sync(false) end
   local first = not profile
   if first then
+    local _, owned = owner()
+    if owned then
+      sync(false)
+      return ui.confirm({ title = "This save belongs to " .. owned, yes = "OK", no = false,
+        message = "A save syncs with one profile only: sign in to " .. owned .. " with Sign in to my profile." })
+    end
     if not identity.public() then identity.create() end
     if not showPhrase(true) then
       identity.forget()
@@ -140,6 +158,7 @@ local function join()
       if first then identity.save() end
       sync(true)
       saveProfile(json.decode(body), now)
+      if first then own() end
       return forceSync()
     end
     local title, message, naming = why(status, body)
@@ -344,12 +363,16 @@ end)
 
 on("scene", flush)
 
--- the profile is gone from this device: a device removed on phigros.tools keeps nothing of it
+-- the profile is gone from this device: a device removed on phigros.tools keeps nothing of it, not even what waited
+-- to be sent
 local function leave()
   identity.forget()
   os.remove(PROFILE)
   profile = nil
   sync(false)
+  outbox, plays = {}, {}
+  saveOutbox()
+  savePlays()
 end
 
 -- the first scene of a launch tells phigros.tools the player is online, even with nothing to send, and gets back the
@@ -377,14 +400,24 @@ local function describe(summary)
 end
 
 -- the save the player uploaded from another device, offered once their profile is restored, or (fromSite) the one they
--- sent from phigros.tools. loading it replaces this device's, so the player sees what goes before choosing. returns
--- whether it was loaded (the game then closes)
+-- sent from phigros.tools. loading it replaces this device's, so the player sees what goes before choosing. when
+-- this device's save is another profile's, the profile brings its own over or signs out. returns whether nothing of
+-- this device's save goes to the profile: it was loaded (the game then closes), it waits, or the profile signed out
 local function offerSave(fromSite)
+  local id, owned = owner()
+  local foreign = id ~= nil and id ~= profile.id
+  local function signOut(reason)
+    local left = tag()
+    leave()
+    ui.confirm({ title = "Signed out of " .. left, yes = "OK", no = false,
+      message = ("%s, which belongs to %s. Sign in to %s to sync it."):format(reason, owned, owned) })
+    return true
+  end
   local status, body = call("POST", fromSite and "/api/offer" or "/api/save", "")
-  if status == 0 or status >= 500 then return false end -- asked again at the next launch
+  if status == 0 or status >= 500 then return foreign end -- asked again at the next launch
   if status ~= 200 then
     if not fromSite then IO.File.Delete(OFFER) end
-    return false
+    return foreign and signOut(tag() .. " has no save on phigros.tools to replace this device's")
   end
   local files, at = {}, 1
   while at <= #body do
@@ -401,7 +434,11 @@ local function offerSave(fromSite)
   local declined = fromSite and "Keeping this device's drops it." or "Keeping this device's replaces the one on "
     .. "phigros.tools instead."
   local fresh = here.RankingScore == 0
-  local load = ui.confirm(fresh and {
+  local load = ui.confirm(foreign and {
+    title = "Bring your save over?", yes = "Bring it over", no = "Sign out",
+    message = ("This device's save (%s) belongs to %s, %s can't sync it. Bring over %s, or sign out.")
+      :format(describe(here), owned, tag(), incoming),
+  } or fresh and {
     title = "Bring your save over?", yes = "Bring it over", no = fromSite and "No" or "Not now",
     message = ("phigros.tools has %s. %s"):format(incoming, declined),
   } or {
@@ -410,10 +447,11 @@ local function offerSave(fromSite)
       :format(describe(here), incoming, declined),
   })
   if fromSite then call("DELETE", "/api/offer", "") else IO.File.Delete(OFFER) end
-  if not load then return false end
+  if not load then return foreign and signOut("You kept this device's save") end
   IO.Directory.CreateDirectory(SAVE)
   for _, module in ipairs(MODULES) do phigrospp.write(SAVE .. module, files[module]) end
   CS.CloudSaveManager.LoadFromFolder(SAVE, true, (there or here).SaveVersion)
+  own()
   rename(profile.name)
   UE.PlayerPrefs.Save()
   ui.confirm({ title = "Save loaded", message = "Phigros++ closes to finish loading it, open it again.", yes = "OK",
@@ -445,6 +483,7 @@ local function restored(body, linked)
   identity.save()
   -- nothing counts as sent, so this device's profile goes to phigros.tools as the game shows it
   saveProfile(json.decode(body), { name = "", intro = "", avatar = "", background = "", unlisted = false }, linked)
+  if not owner() then own() end
   if CS.GameInformation.GetUserName() == "GUEST" then rename(profile.name) end
   sync(true)
   toast("Welcome back, " .. tag())
