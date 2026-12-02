@@ -10,7 +10,8 @@ local PENDING = phigrospp.root .. "/save-pending" -- while it exists, the save c
 local PLAYS = phigrospp.root .. "/plays" -- finished songs not sent yet, one json object per line
 -- whose save the game holds (id, then name#number): the profile that signed up or first signed in with it, or loaded
 -- its own into it. a save counts for one profile only, another one signing in must bring its own save over
-local OWNER = phigrospp.root .. "/save-owner"
+local OWNER = phigrospp.private() .. "/save-owner"
+local TYPED = phigrospp.private() .. "/save-typed"
 local TAB = "Profile" -- the game's Profile page, under its cloud save login
 local identity, json, ui = phigrospp.identity, phigrospp.json, phigrospp.ui
 
@@ -42,6 +43,26 @@ local found = io.open(OUTBOX, "rb")
 if found then
   for path in found:read("a"):gmatch("[^\n]+") do outbox[path] = true end
   found:close()
+end
+
+local declared = {}
+local function declare(lines)
+  for line in lines:gmatch("[^\n]+") do
+    local chart, score = line:match("^(.*)\t(%d+)$")
+    declared[chart] = math.tointeger(score)
+  end
+end
+local scores = io.open(TYPED, "rb")
+if scores then
+  declare(scores:read("a"))
+  scores:close()
+end
+
+local function learn(lines)
+  declare(lines)
+  local all = {}
+  for chart, score in pairs(declared) do all[#all + 1] = chart .. "\t" .. score end
+  phigrospp.write(TYPED, table.concat(all, "\n"))
 end
 
 local function tag() return ("%s#%04d"):format(profile.name, profile.number) end
@@ -314,11 +335,14 @@ local function exchangeRecords(list)
   local lines, mine = {}, {}
   for _, r in ipairs(list) do
     mine[r.id .. "\t" .. r.difficulty] = r
-    lines[#lines + 1] = ("%s\t%s\t%d\t%.4f\t%d"):format(r.id, r.difficulty, r.score, r.accuracy, r.fc and 1 or 0)
+    local line = ("%s\t%s\t%d\t%.4f\t%d"):format(r.id, r.difficulty, r.score, r.accuracy, r.fc and 1 or 0)
+    local was = declared[r.id:gsub("%.0$", "") .. "\t" .. r.difficulty]
+    lines[#lines + 1] = was == r.score and line .. "\t1" or line
   end
   local status, body = call("PUT", "/api/records", table.concat(lines, "\n"))
   if status ~= 200 then return status end
   local answer, ids, taken = json.decode(body), {}, false
+  learn(answer.typed)
   for _, s in ipairs(songs()) do ids[(s.id:gsub("%.0$", ""))] = s.id end
   for _, best in ipairs(answer.better) do
     local id = ids[best.song]
@@ -448,6 +472,7 @@ local function offerSave(fromSite)
   })
   if fromSite then call("DELETE", "/api/offer", "") else IO.File.Delete(OFFER) end
   if not load then return foreign and signOut("You kept this device's save") end
+  learn(files.typed)
   IO.Directory.CreateDirectory(SAVE)
   for _, module in ipairs(MODULES) do phigrospp.write(SAVE .. module, files[module]) end
   CS.CloudSaveManager.LoadFromFolder(SAVE, true, (there or here).SaveVersion)
