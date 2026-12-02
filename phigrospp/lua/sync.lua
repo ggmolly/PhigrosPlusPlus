@@ -651,19 +651,24 @@ function forceSync()
   end
   update()
   local list, replays = records(), 0
-  for _, r in ipairs(list) do
-    local kept = uploadReplays() and phigrospp.replay.list(r.id, r.difficulty) or {}
-    for _, replay in ipairs(kept) do
-      if replay.header.mods == 0 and replay.header.score == r.score then
-        outbox[replay.path], replays = true, replays + 1
-      end
-    end
-    -- the chart's best with each set of modifiers goes along, those are no records of the save's
-    for _, modded in pairs(phigrospp.replay.bests(kept)) do outbox[modded.path], replays = true, replays + 1 end
-  end
   local status, sent = exchangeRecords(list)
   forcing = false
   if status ~= 200 then return toast(("Couldn't sync with phigros.tools (%d)"):format(status)) end
+  for _, r in ipairs(list) do
+    local kept = uploadReplays() and phigrospp.replay.list(r.id, r.difficulty) or {}
+    local typed, top = phigrospp.typed(r.id, r.difficulty) == r.score, nil
+    for _, replay in ipairs(kept) do
+      local score = replay.header.mods == 0 and replay.header.score
+      if score == r.score then
+        outbox[replay.path], replays = true, replays + 1
+      elseif typed and score and (not top or score > top.header.score) then
+        top = replay
+      end
+    end
+    if top then outbox[top.path], replays = true, replays + 1 end
+    -- the chart's best with each set of modifiers goes along, those are no records of the save's
+    for _, modded in pairs(phigrospp.replay.bests(kept)) do outbox[modded.path], replays = true, replays + 1 end
+  end
   local function count(n, thing) return ("%d %s%s"):format(n, thing, n == 1 and "" or "s") end
   toast(("Synced %s and %s with phigros.tools"):format(count(sent, "record"), count(replays, "replay")))
   saveOutbox()
