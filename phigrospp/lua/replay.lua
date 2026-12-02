@@ -566,7 +566,7 @@ on("finish", function(result)
   print(("replay: %s, %d frames, %d bytes"):format(path, #recorded, #data))
   phigrospp.emit("replays")
   if mods == 0 then
-    kept = { path = path, score = h.score }
+    kept = { path = path, score = h.score, chart = chart }
   elseif not phigrospp.charts.custom(chart.id) and (not best or h.score >= best.header.score) then
     phigrospp.emit("best", path)
   end
@@ -576,7 +576,10 @@ end)
 -- counts too, its replay proves a record that was only imported until then
 hook(START, "<Start>g__UpdateRecord|18", {
   before = function(self)
-    if kept and not blockers and kept.score >= self.record.s then phigrospp.emit("best", kept.path) end
+    local had, chart = self.record.s, kept and kept.chart
+    if kept and not blockers and (kept.score >= had or phigrospp.typed(chart.id, chart.difficulty) == had) then
+      phigrospp.emit("best", kept.path)
+    end
     kept = nil
   end,
 })

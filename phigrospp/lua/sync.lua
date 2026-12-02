@@ -58,6 +58,8 @@ if scores then
   scores:close()
 end
 
+function phigrospp.typed(id, difficulty) return declared[id:gsub("%.0$", "") .. "\t" .. difficulty] end
+
 local function learn(lines)
   declare(lines)
   local all = {}
@@ -336,8 +338,7 @@ local function exchangeRecords(list)
   for _, r in ipairs(list) do
     mine[r.id .. "\t" .. r.difficulty] = r
     local line = ("%s\t%s\t%d\t%.4f\t%d"):format(r.id, r.difficulty, r.score, r.accuracy, r.fc and 1 or 0)
-    local was = declared[r.id:gsub("%.0$", "") .. "\t" .. r.difficulty]
-    lines[#lines + 1] = was == r.score and line .. "\t1" or line
+    lines[#lines + 1] = phigrospp.typed(r.id, r.difficulty) == r.score and line .. "\t1" or line
   end
   local status, body = call("PUT", "/api/records", table.concat(lines, "\n"))
   if status ~= 200 then return status end
