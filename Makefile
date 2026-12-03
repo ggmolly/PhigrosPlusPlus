@@ -90,11 +90,12 @@ profile:
 release: $(LIB) $(IOS)
 	IPA=$(IPA) scripts/release.sh
 
-# a github release of phigrospp/VERSION with what release made. the installer has its own releases
-# (github.com/ggmolly/PhigrosPlusPlus-Installer) and patches the game with this one
+# a github release of phigrospp/VERSION with what release made, a pre-release for a beta (1.1.0-beta.1).
+# the installer has its own releases (github.com/ggmolly/PhigrosPlusPlus-Installer) and patches the game with this one
 publish: release
-	gh release create v$$(cat phigrospp/VERSION) out/phigrospp.bundle out/phigrospp.version out/phigrospp.installer \
-		out/libphigrospp.so out/phigrospp.ios api.lua --title "Phigros++ $$(cat phigrospp/VERSION)" --generate-notes --latest
+	v=$$(cat phigrospp/VERSION); case $$v in *-*) kind=--prerelease ;; *) kind=--latest ;; esac; \
+	gh release create v$$v out/phigrospp.bundle out/phigrospp.version out/phigrospp.installer \
+		out/libphigrospp.so out/phigrospp.ios api.lua --title "Phigros++ $$v" --generate-notes $$kind
 
 # the wiki's Mod API page, from api.lua (which a release carries for mod authors' editors)
 api:
