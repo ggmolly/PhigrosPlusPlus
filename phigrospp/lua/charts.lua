@@ -348,6 +348,7 @@ end
 -- the decoded music of one custom song at a time (its preview, level and result screen share it), the song being
 -- decoded, and the game's audio sources set to our songs: each gets the music when it's its song's
 local music, decoding, sources = nil, nil, {}
+local held -- the hook holding a level's clock while its music is still decoding
 
 local function refresh()
   local alive = {}
@@ -409,6 +410,10 @@ hook(CS.AddressableAudioSource, "set_Clip", {
     refresh()
     -- the song list sets every song's preview at once, it decodes the one picked
     if scene() ~= "SongSelector" then want(s) end
+    -- a level started at once (phigrospp.play, a quick tap) would play before its music exists
+    if scene() == "Level" and not (music and music.id == s.id) and not held then
+      held = hook(CS.ProgressControl, "Update", { skip = function() return true end })
+    end
     return true
   end,
 })
@@ -432,6 +437,16 @@ on("update", function()
   print(("charts: %s decoded in %.1fs"):format(decoding.id, now() - decoding.started))
   music, decoding = { id = decoding.id, clip = clip }, nil
   refresh()
+  if held then unhook(held) end
+  held = nil
+end)
+
+-- a level left before its music came would hold the next one's clock
+on("scene", function(name)
+  if held and name ~= "Level" then
+    unhook(held)
+    held = nil
+  end
 end)
 
 -- a reload drops the result screen's protection, so one of our songs is left before it can count
