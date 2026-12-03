@@ -103,8 +103,8 @@ function link(label, fn, tab, shown) register(label, tab, { type = "link", fn = 
 -- { left =, center =, right = }
 function progress(fn, tab, shown) register(fn, tab, { type = "progress", shown = shown }) end
 
--- an empty row `height` high that draw(row) fills each time the settings are built: row is its RectTransform, as wide
--- as the tab's rows. for what no other row shows, like a preview
+-- an empty row `height` high that draw(row, font) fills each time the settings are built: row is its RectTransform,
+-- as wide as the tab's rows, font the game's. for what no other row shows, like a preview
 function row(height, draw, tab, shown) register(draw, tab, { type = "row", height = height, shown = shown }) end
 
 -- draw(view, font) fills the tab's page in place of rows, each time the settings screen is built: view is a
@@ -347,7 +347,7 @@ local function addItem(manager, label)
     local shape = item.button:GetComponent(CS.Lean.Gui.LeanPolygon)
     shape.color, shape.raycastTarget = { 0, 0, 0, 0 }, false
     item.transform.sizeDelta = { item.transform.sizeDelta.x, kind.height }
-    label(item.transform)
+    label(item.transform, item.title.font)
     return item, false
   end
   if kind.type == "link" then return linkRow(manager, label, kind.fn) end

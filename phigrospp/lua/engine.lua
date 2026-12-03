@@ -208,8 +208,8 @@ local function live(items, each)
     if not il2cpp.alive(items[i].transform) or each(items[i]) then table.remove(items, i) end
   end
 end
--- the panels, lists, videos and touch areas of phigrospp.ui that are on screen
-local panels, lists, videos, areas = {}, {}, {}, {}
+-- the panels, lists, videos, touch areas and spinners of phigrospp.ui that are on screen
+local panels, lists, videos, areas, spinners = {}, {}, {}, {}, {}
 local fingers, asking = {}, nil -- the area each finger landed on, and the keyboard ui.ask waits on
 
 -- buttons and dialogs take taps through an EventSystem, which a level has none of
@@ -261,6 +261,7 @@ on("update", function()
   end
 end)
 local SLIDE = 0.35 -- seconds a panel takes to come and go
+local SPIN = 360 -- degrees a spinner turns in a second
 local SCROLLBAR = 4 -- an upright list's scroll bar, wide
 local COVER = 2048 / 1080 -- how wide the game's illustrations are for their height
 
@@ -295,6 +296,7 @@ on("update", function()
     local view, slope = l.transform.rect, CS.SettingItemsManager.InverseSlope
     l.rows.anchoredPosition = { (view.m_Width - l.width) / 2 + (view.m_Height / 2 + l.content.anchoredPosition.y) * slope, -16 }
   end)
+  live(spinners, function(s) s.transform.localEulerAngles = { 0, 0, -now() * SPIN % 360 } end)
   live(videos, function(v)
     if not v.player.isPrepared then return false end
     v.view.color = { 1, 1, 1, 1 }
@@ -336,6 +338,13 @@ phigrospp.ui = {
   rect = function(parent, name, pos, size, colour, pivot)
     local image = phigrospp.ui.place(parent, name, UE.UI.Image, pos, size, pivot)
     image.color = colour
+    return image
+  end,
+  -- a loading circle turning around its middle, at pos, until it's destroyed
+  spinner = function(parent, name, pos, size, colour)
+    local image = phigrospp.ui.rect(parent, name, pos, { size, size }, colour or { 1, 1, 1, 1 }, { 0.5, 0.5 })
+    image.sprite = phigrospp.ui.icon("loader-circle")
+    spinners[#spinners + 1] = { transform = image.transform }
     return image
   end,
   -- alignment is a TextAnchor, text overflows its box

@@ -217,14 +217,14 @@ function link(label, fn, tab, shown) end
 function progress(fn, tab, shown) end
 
 ---An empty row `height` high that `draw` fills each time the settings are built, for a preview: `area` is its
----RectTransform, as wide as the tab's rows.
+---RectTransform, as wide as the tab's rows, `font` the game's.
 ---```lua
----row(190, function(area)
+---row(190, function(area, font)
 ---  phigrospp.ui.cover(area, "my-preview", { 40, 170 }, { 300, 150 }, "Glaciaxion.SunsetRay.0")
 ---end, "My mod")
 ---```
 ---@param height number
----@param draw fun(area: Unity)
+---@param draw fun(area: Unity, font: Unity)
 ---@param tab? string
 ---@param shown? fun(): boolean
 function row(height, draw, tab, shown) end
@@ -929,6 +929,19 @@ function ui.video(parent, name, pos, size, url, poster, pivot) end
 ---@param rawImage Unity
 ---@param texture Unity
 function ui.fit(rawImage, texture) end
+
+---A loading circle turning around its middle at `pos` until it's destroyed, white unless given a colour.
+---```lua
+---local spinner = ui.spinner(parent, "my-spinner", { 600, 40 }, 48)
+---phigrospp.fetch("GET", url, nil, function() UE.Object.Destroy(spinner.gameObject) end)
+---```
+---@param parent Unity
+---@param name string
+---@param pos Vector
+---@param size number
+---@param colour? Colour
+---@return Image
+function ui.spinner(parent, name, pos, size, colour) end
 
 ---A checkbox.
 ---```lua
