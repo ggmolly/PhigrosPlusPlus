@@ -7,7 +7,9 @@ local pending = {}
 
 phigrospp.site = HOST
 
--- json as the server sends it (null is nil), and flat objects of strings, numbers and booleans as it takes them
+-- json as the server sends it (null is nil), and the tables, lists, strings, numbers and booleans it takes. a list is a
+-- table with a [1] or a LIST metatable, which the lists decoded here carry so an empty one stays a list
+local LIST = {}
 local ESCAPES = { b = "\b", f = "\f", n = "\n", r = "\r", t = "\t" }
 
 -- the value starting at or after at, and where it ends
@@ -35,6 +37,7 @@ local function parse(json, at)
     return tonumber(word) or word == "true", after
   end
   local out, close, n = {}, c == "{" and "}" or "]", 0
+  if close == "]" then setmetatable(out, LIST) end
   if json:match("^%s*(.)", at + 1) == close then return out, json:find(close, at + 1, true) + 1 end
   repeat
     local key
@@ -50,17 +53,29 @@ local function parse(json, at)
   return out, at + 1
 end
 
+local function encode(value)
+  local kind = type(value)
+  if kind == "string" then
+    return '"' .. value:gsub('[%c"\\]', function(c) return ("\\u%04x"):format(c:byte()) end) .. '"'
+  elseif kind == "number" then
+    local text = tostring(value)
+    return tonumber(text) == value and text or ("%.17g"):format(value) -- tostring keeps 14 digits
+  elseif kind ~= "table" then
+    return tostring(value)
+  end
+  local parts = {}
+  if value[1] ~= nil or getmetatable(value) == LIST then
+    for i, item in ipairs(value) do parts[i] = encode(item) end
+    return "[" .. table.concat(parts, ",") .. "]"
+  end
+  for key, item in pairs(value) do parts[#parts + 1] = encode(key) .. ":" .. encode(item) end
+  return "{" .. table.concat(parts, ",") .. "}"
+end
+
 phigrospp.json = {
-  encode = function(object)
-    local fields = {}
-    for key, value in pairs(object) do
-      local json = type(value) ~= "string" and tostring(value)
-          or '"' .. value:gsub('[%c"\\]', function(c) return ("\\u%04x"):format(c:byte()) end) .. '"'
-      fields[#fields + 1] = ("%q:%s"):format(key, json)
-    end
-    return "{" .. table.concat(fields, ",") .. "}"
-  end,
+  encode = encode,
   decode = function(json) return (parse(json, 1)) end,
+  list = function(list) return setmetatable(list or {}, LIST) end,
 }
 
 -- done(status, body) runs on the main thread, status is 0 when the server couldn't be reached. timeout is in seconds
@@ -120,21 +135,23 @@ on("update", function()
 end)
 
 -- sockets: a WebSocket of .NET's, which works on tasks. each is checked every frame, with one send and one receive
--- going at a time
+-- going at a time, as many of them a frame as finish at once
 local WebSockets = CS.System.Net.WebSockets
-local CHUNK = 8192 -- bytes read at once, a longer message comes in parts
+local Array, Buffer, BYTE = CS.System.Array, CS.System.Buffer, il2cpp.typeof(CS.System.Byte)
+local CHUNK = 65536 -- bytes read at once, a longer message comes in parts
 local NEVER = {} -- a CancellationToken that never cancels
 local sockets = {}
 
--- a text WebSocket to a url: handlers.open(), handlers.message(text) and handlers.close() (it ended, or couldn't be
--- made) run on the main thread. returns { send = function(text), close = function() }, a closed one tells nothing
+-- a WebSocket to a url: handlers.open(), handlers.message(data, binary) and handlers.close() (it ended, or couldn't be
+-- made) run on the main thread. returns { send = function(data, binary), close = function() }, a closed one tells
+-- nothing. data is a string, sent as text unless binary
 function phigrospp.socket(url, handlers)
   local s = { ws = WebSockets.ClientWebSocket(), handlers = handlers, queue = {}, parts = {},
-    buffer = il2cpp.bytes(("\0"):rep(CHUNK)) }
+    buffer = Array.CreateInstance(BYTE, CHUNK) }
   s.connecting = s.ws:ConnectAsync(CS.System.Uri(url), NEVER)
   sockets[#sockets + 1] = s
   return {
-    send = function(text) s.queue[#s.queue + 1] = text end,
+    send = function(data, binary) s.queue[#s.queue + 1] = { data, binary } end,
     close = function()
       s.closed = true
       s.ws:Abort()
@@ -169,21 +186,24 @@ local function poll(s)
     tell(s, "open")
     if s.closed then return end
   end
-  if s.sending and done(s.sending) ~= nil then s.sending = nil end -- a failed one fails the receive too
-  -- a socket the server closed refuses to send, its receive says so next
-  if not s.sending and s.queue[1] and s.ws.State == 2 then -- Open
-    local bytes = il2cpp.bytes(table.remove(s.queue, 1))
-    s.sending = s.ws:SendAsync({ bytes, 0, #bytes }, 0, true, NEVER) -- Text, the whole message
+  -- a failed send fails the receive too. a socket the server closed refuses to send, its receive says so next
+  while s.queue[1] and s.ws.State == 2 and not (s.sending and done(s.sending) == nil) do -- Open
+    local m = table.remove(s.queue, 1)
+    local bytes = il2cpp.bytes(m[1])
+    s.sending = s.ws:SendAsync({ bytes, 0, #bytes }, m[2] and 1 or 0, true, NEVER) -- Binary or Text, the whole message
   end
   local ok = done(s.receiving)
   while ok do
     local result = s.receiving.m_result
     if result.MessageType == 2 then return drop(s) end -- Close
-    s.parts[#s.parts + 1] = il2cpp.unbytes(s.buffer):sub(1, result.Count)
+    -- only the bytes read, copied out of the buffer into an array of their size
+    local part = Array.CreateInstance(BYTE, result.Count)
+    Buffer.BlockCopy(s.buffer, 0, part, 0, result.Count)
+    s.parts[#s.parts + 1] = il2cpp.unbytes(part)
     if result.EndOfMessage then
-      local text = table.concat(s.parts)
+      local data = table.concat(s.parts)
       s.parts = {}
-      tell(s, "message", text)
+      tell(s, "message", data, result.MessageType == 1) -- Binary
       if s.closed then return end -- by what heard it
     end
     s.receiving = receive(s)
@@ -198,15 +218,18 @@ on("update", function()
   end
 end)
 
--- a socket of phigros.tools that knows who this is (rooms, friends), carrying json objects named by their t: the
--- server greets with a nonce, signed with the profile's key after `domain` so the signature is good for nothing else.
--- heard[t](message) runs for what it says next ("welcome" first), closed() once it ended. send takes a table
+-- a socket of phigros.tools that knows who this is (rooms, friends, the editor), carrying json objects named by their
+-- t: the server greets with a nonce, signed with the profile's key after `domain` so the signature is good for nothing
+-- else. heard[t](message) runs for what it says next ("welcome" first), heard.part(data) for a binary message, closed()
+-- once it ended. path may be a whole ws:// or wss:// url. send takes a table, or a string sent as it is (as bytes when
+-- binary)
 function phigrospp.channel(path, domain, heard, closed)
   local socket
-  socket = phigrospp.socket(HOST:gsub("^http", "ws", 1) .. path, {
+  socket = phigrospp.socket(path:find("^wss?://") and path or HOST:gsub("^http", "ws", 1) .. path, {
     open = function() end,
-    message = function(text)
-      local m = phigrospp.json.decode(text)
+    message = function(data, binary)
+      if binary then return heard.part(data) end
+      local m = phigrospp.json.decode(data)
       if m.t ~= "hello" then return heard[m.t](m) end
       local identity = phigrospp.identity
       socket.send({ t = "auth", key = phigrospp.hex(identity.public()),
@@ -214,8 +237,10 @@ function phigrospp.channel(path, domain, heard, closed)
     end,
     close = closed,
   })
-  local text = socket.send
-  socket.send = function(message) text(phigrospp.json.encode(message)) end
+  local raw = socket.send
+  socket.send = function(message, binary)
+    raw(type(message) == "table" and phigrospp.json.encode(message) or message, binary)
+  end
   return socket
 end
 

@@ -79,8 +79,9 @@ end
 -- the notes left and where a tap in the intro goes, from the song's start
 local function start()
   left, intro = playing().notes, nil
-  local first = level.levelInformation.chartNoteSortByTime._items[0].realTime
-  if first < INTRO then return end
+  local sorted = level.levelInformation.chartNoteSortByTime
+  if sorted._size == 0 or sorted._items[0].realTime < INTRO then return end
+  local first = sorted._items[0].realTime
   local shows = entrance(first)
   local target = shows and shows - LEAD or first - FALLBACK
   if target >= 1 then intro = target end

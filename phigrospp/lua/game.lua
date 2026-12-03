@@ -11,6 +11,7 @@ local SCORE = { "_score", "_percent", "_combo", "maxcombo", "perfect", "good", "
   "isAllPerfect", "isFullCombo" }
 local fresh
 local lines -- the level's judge lines by index, looked for when a hit needs one
+local recharting, preview -- phigrospp.rechart laying the chart out again, and phigrospp.preview's state
 
 function language() return LANGUAGES[CS.MultiLanguageManager.GetCurrentLanguage()] end
 
@@ -71,7 +72,7 @@ end
 -- the chart phigrospp.play starts once the song list of its chapter is there: { id, difficulty, mods, seed, loading }
 local starting
 
--- the code of a chapter holding a song, the one whose song list was last open when it does
+-- the code of a chapter holding a song, the one whose song list was last open when it does, a custom one else
 local function chapterOf(id)
   local GI = CS.GameInformation
   local found
@@ -84,7 +85,7 @@ local function chapterOf(id)
       end
     end
   end
-  return found
+  return found or phigrospp.charts.chapter(id)
 end
 
 -- starts a chart of the game from any screen, as its song list's Play does: the song list of its chapter loads when
@@ -172,6 +173,7 @@ end
 -- the chart is loaded and sorted, the song is about to start
 hook(CS.LevelControl, "SortForAllNoteWithTime", {
   after = function(level)
+    if recharting then return end
     local info = CS.GameInformation.main.levelStartInfo
     chart = { id = info.songsId, name = info.songsName, difficulty = info.songsLevel, level = info.songsDifficulty,
       composer = info.composer, charter = info.charter, illustrator = info.illustrator, mirror = info.mirror,
@@ -188,6 +190,8 @@ hook(CS.LevelControl, "OnDestroy", {
     if not chart then return end
     chart, scorer, speed = nil, nil, 1
     if ticking then ticking = unhook(ticking) end
+    for _, id in ipairs(preview and preview.hooks or {}) do unhook(id) end
+    preview = nil
     for _, id in ipairs(nonstop or {}) do unhook(id) end
     nonstop = nil
     emit("leave")
@@ -235,8 +239,8 @@ end
 local FIELD = { "clickControls", "dragControls", "holdControls", "flickControls" }
 
 -- every note is made when the song starts and destroyed once judged: going back to t the ones left are destroyed and
--- those from t on (up to `to`) made again, unjudged
-local function renote(judge, t, to)
+-- those from t on (up to `to`) made again, unjudged. held: with the holds still running at t
+local function renote(judge, t, to, held)
   local Object = CS.UnityEngine.Object
   for _, name in ipairs(FIELD) do
     local list = judge.noteUpdateManager[name]
@@ -249,13 +253,17 @@ local function renote(judge, t, to)
   for i = 0, all._size - 1 do
     local line = all._items[i]
     line.nowSpeedIndex, line.nowDisappearIndex, line.nowMoveIndex, line.nowRotateIndex = 0, 0, 0, 0
+    -- UpdateInfo makes the notes past these on its own, every one of a new line
+    line.lastProductIndexAbove, line.lastProductIndexBelow = line.notesAbove._size - 1, line.notesBelow._size - 1
     for _, above in ipairs({ true, false }) do
       local notes = above and line.notesAbove or line.notesBelow
       for n = 0, notes._size - 1 do
         local note = notes._items[n]
-        local out = note.realTime < t or note.realTime > to
-        note.isJudged, note.isJudgedForFlick = out, false
-        if not out then line:CreateNote(n, above) end
+        -- a hold ending at t by lua's sum may have ended by the game's, in floats
+        local keep = note.realTime >= t and note.realTime <= to
+          or held and note.type == 3 and note.realTime < t and note.realTime + note.holdTime > t + 0.001
+        note.isJudged, note.isJudgedForFlick = not keep, false
+        if keep then line:CreateNote(n, above) end
       end
     end
   end
@@ -286,15 +294,17 @@ end
 -- instead, before the game reads it. AudioSource.time follows the pitch but moves a buffer at a time, so ours runs by
 -- itself, pulled to it while the music plays (once it ended the game still counts up to the level's end). a watched
 -- replay has its own times
+local function follow(time, source, rate)
+  time = time + CS.UnityEngine.Time.deltaTime * rate
+  if not source.isPlaying then return time end
+  local heard = source.time
+  return math.abs(heard - time) > 0.12 and heard or time + (heard - time) * 0.05
+end
+
 local function tick(progress)
   local music = progress.audioSource
   if not progress.isPlaying or music.CurrentStatus ~= 0 or replaying() then return end
-  local source = music.audioSource
-  clock = clock + CS.UnityEngine.Time.deltaTime * speed
-  if source.isPlaying then
-    local heard = source.time
-    clock = math.abs(heard - clock) > 0.12 and heard or clock + (heard - clock) * 0.05
-  end
+  clock = follow(clock, music.audioSource, speed)
   music.time = clock
 end
 
@@ -322,14 +332,20 @@ local function restartRun()
   return true
 end
 
--- puts the song being played back at its start in place, every note unjudged and nothing scored. the game then
--- waits before the music like a fresh start does, a replay plays its own recorded start instead
-function phigrospp.restart()
-  if nonstop then return false end
+-- the song played again from t in place, the notes from there unjudged and nothing scored. the game then waits before
+-- the music like a fresh start does, a replay plays its own recorded start instead
+local function anew(t)
   local progress = stage.progressControl
-  if progress._inChallengeMode and not replaying() then return restartRun() end
+  if preview then
+    for _, id in ipairs(preview.hooks) do unhook(id) end
+    preview = nil
+    progress.audioSource.audioSource:Pause()
+    progress.audioSource.audioSource.pitch = speed
+    progress.judgeControl.stopJudge = false
+    renote(progress.judgeControl, t, math.huge) -- without the holds it kept running
+  end
   if not replaying() and progress.isPlaying then progress:Play(false) end -- the music stops as the pause button does
-  phigrospp.jump(0)
+  phigrospp.jump(t)
   for _, field in ipairs(SCORE) do scorer[field] = fresh[field] end
   scorer._noteCodes:Clear()
   if scorer.comboBlocked then scorer:UnblockCombo() end -- Petrichor's blocks lock the combo when touched
@@ -344,6 +360,13 @@ function phigrospp.restart()
     progress.judgeControl.pauseTime = 0 -- the ring a first tap on the pause button shows
   end
   emit("restart")
+end
+
+-- puts the song being played back at its start in place
+function phigrospp.restart()
+  if nonstop then return false end
+  if stage.progressControl._inChallengeMode and not replaying() then return restartRun() end
+  anew(0)
   return true
 end
 
@@ -399,3 +422,163 @@ on("resume", function() collect(false) end)
 on("leave", function() collect(true) end)
 -- the collector is the game's, it outlives a reload
 on("unload", function() collect(true) end)
+
+-- the editor: the level shows any chart at any time ----------------------------------------------------------------
+
+-- a line without anything, standing before the line recharted alone so the game lays it out as the one at its index
+local EMPTY = '{"bpm":1,"speedEvents":[],"notesAbove":[],"notesBelow":[],"judgeLineDisappearEvents":[],' ..
+  '"judgeLineMoveEvents":[],"judgeLineRotateEvents":[]}'
+
+-- as many line objects as the chart has lines, made as the level makes them
+local function relines(count)
+  local info, judge, Object = stage.levelInformation, stage.judgeControl, CS.UnityEngine.Object
+  local all = judge.judgeLineControls
+  while all._size > count do
+    local i = all._size - 1
+    Object.Destroy(all._items[i].gameObject)
+    all:RemoveAt(i)
+    judge.judgeLines:RemoveAt(i)
+    info.judgeLines:RemoveAt(i)
+  end
+  while all._size < count do
+    local go = Object.Instantiate(stage.judgeLine)
+    go.transform.parent = stage.gameCanvas.transform
+    local line = go:GetComponent(CS.JudgeLineControl)
+    line.index, line.levelInformation, line.progressControl, line.scoreControl =
+      all._size, info, stage.progressControl, stage.scoreControl
+    line.Click, line.Drag, line.Hold, line.Flick = stage.Click, stage.Drag, stage.Hold, stage.Flick
+    line.ClickHL, line.HoldHL0, line.HoldHL1, line.DragHL, line.FlickHL =
+      stage.ClickHL, stage.HoldHL0, stage.HoldHL1, stage.DragHL, stage.FlickHL
+    info.judgeLines:Add(go)
+    judge.judgeLines:Add(go)
+    all:Add(line)
+  end
+end
+
+-- the level as the game lays out a chart: SetInformation rewrites it for the screen in place, so the json is read
+-- again. a line alone is laid out behind empty ones, its notes coded for its index, and the sorted notes are rebuilt
+function phigrospp.rechart(json, index)
+  phigrospp.counts(false)
+  local UE, info = CS.UnityEngine, stage.levelInformation
+  local mirror = CS.GameInformation.main.levelStartInfo.mirror
+  local real, sorted, list = info.judgeLineList, info.chartNoteSortByTime
+  if index then
+    local line, empty = CS.JudgeLine(), CS.JudgeLine()
+    UE.JsonUtility.FromJsonOverwrite(json, line)
+    UE.JsonUtility.FromJsonOverwrite(EMPTY, empty)
+    if mirror then line:Mirror(stage.chart.formatVersion == 1) end
+    list = il2cpp.classof(real)()
+    for _ = 1, index do list:Add(empty) end
+    list:Add(line)
+  else
+    stage.chart = CS.Chart()
+    UE.JsonUtility.FromJsonOverwrite(json, stage.chart)
+    if mirror then stage.chart:Mirror() end
+    list = stage.chart.judgeLineList
+  end
+  info.judgeLineList, info.chartNoteSortByTime = list, il2cpp.classof(sorted)()
+  stage:SortForNoteWithFloorPosition()
+  stage:SetCodeForNote()
+  stage:SetInformation()
+  if index then real:set_Item(index, list._items[index]) else real = list end
+  sorted:Clear()
+  for i = 0, real._size - 1 do
+    sorted:AddRange(real._items[i].notesAbove)
+    sorted:AddRange(real._items[i].notesBelow)
+  end
+  -- the score divides by the notes, each line moves its notes by its own floorPositions slot
+  info.judgeLineList, info.chartNoteSortByTime, info.numOfNotes = real, sorted, math.max(1, sorted._size)
+  if #info.floorPositions < real._size then
+    local slots = {}
+    for i = 1, real._size do slots[i] = 0 end
+    info.floorPositions = slots
+  end
+  recharting = true
+  stage:SortForAllNoteWithTime()
+  recharting = false
+  chart.notes, lines = sorted._size, nil
+  if not index then relines(real._size) end
+  -- Start reads its line's lists, and a new line needs it before notes are made on it
+  local all = stage.judgeControl.judgeLineControls
+  for i = index or 0, index or all._size - 1 do all._items[i]:Start() end
+  renote(stage.judgeControl, stage.progressControl.nowTime, math.huge, preview ~= nil)
+end
+
+-- the stage drawn in a part of the screen, { x, y, width, height } from 0 to 1 from its bottom left, or the whole
+-- screen. the level's one camera draws all of it, score and pause button too, and a camera under it clears the rest
+local clearing
+function phigrospp.viewport(rect)
+  local UE = CS.UnityEngine
+  UE.Camera.main.rect = rect or { 0, 0, 1, 1 }
+  if rect and not il2cpp.alive(clearing) then
+    clearing = UE.GameObject("phigrospp-viewport"):AddComponent(UE.Camera)
+    clearing.depth, clearing.clearFlags, clearing.cullingMask = -100, 2, 0 -- SolidColor
+    clearing.backgroundColor = { 0, 0, 0, 1 }
+  elseif not rect and clearing then
+    if il2cpp.alive(clearing) then UE.Object.Destroy(clearing.gameObject) end
+    clearing = nil
+  end
+end
+
+-- a reload destroys the clearing camera (at the frame's end), the stage gets the screen back with it
+on("unload", function()
+  if il2cpp.alive(clearing) then CS.UnityEngine.Camera.main.rect = { 0, 0, 1, 1 } end
+end)
+
+-- a note of the preview is hit when it comes, as touches would: Perfect, with the game's sounds and effects. a hold
+-- running is held even while the preview stands, or the game misses it, and one running from before it has its head
+-- hit already
+local AUTOPLAY = {
+  ClickControl = function(note) note.noteInfor.isJudged = true end,
+  DragControl = function(note) note.isJudged = true end,
+  FlickControl = function(note) note.noteInfor.isJudgedForFlick = true end,
+  HoldControl = function(note)
+    note.noteInfor.isJudged, note._safeFrame = true, 2
+    if note.noteInfor.realTime < preview.from then note.judged, note.isPerfect = true, true end
+  end,
+}
+
+-- while the preview runs, the song's time is ours, on the music when it plays. it stands at the music's end
+local function run(progress)
+  if not preview.rate then return end
+  local source, length = progress.audioSource.audioSource, progress._audioLength - progress._offset
+  -- the frame preview() ran in is long (the notes are made again), the song starts after it
+  if preview.held then preview.held = false else preview.clock = follow(preview.clock, source, preview.rate) end
+  if preview.clock - progress._offset >= length then return phigrospp.preview(length) end
+  progress.nowTime = preview.clock - progress._offset
+end
+
+function phigrospp.preview(t, rate, silent)
+  local progress = stage.progressControl
+  local source = progress.audioSource.audioSource
+  -- the game reads its music's length at the start, phigrospp.charts.music may have changed it since
+  if source.clip then progress._audioLength = source.clip.length end
+  if t == nil then return progress.nowTime, progress._audioLength - progress._offset, preview ~= nil and preview.rate ~= nil end
+  if t == false then return anew(progress.nowTime) end
+  phigrospp.counts(false)
+  if not preview then
+    if progress.isPlaying then progress:Play(false) end
+    progress.pauseBar:SetActive(false)
+    progress.pauseCamera.enabled = false
+    progress.judgeControl.stopJudge = true
+    preview = { hooks = { hook(CS.ProgressControl, "Update", { before = run }) } }
+    for class, hit in pairs(AUTOPLAY) do
+      preview.hooks[#preview.hooks + 1] = hook(CS[class], "NoteMove", {
+        after = function(note)
+          if (preview.rate or class == "HoldControl") and note.noteInfor.realTime <= progress.nowTime then hit(note) end
+        end,
+      })
+    end
+  end
+  preview.from, preview.rate, preview.clock, preview.held = t, rate, t + progress._offset, true
+  renote(progress.judgeControl, t, math.huge, true)
+  progress.nowTime = t
+  source.pitch = rate or 1
+  if rate and not silent then
+    source.time = math.max(0, preview.clock)
+    if not source.isPlaying then source:Play() end -- Play starts a playing source over from 0
+  else
+    source:Pause()
+  end
+  collect(not rate)
+end

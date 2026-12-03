@@ -20,10 +20,10 @@ local function credit(value, what, where)
 end
 
 -- a file a chapter uses: { path } on the device, with the url it's downloaded from and the sha-512 (hex) it must have
--- for a chapter from a url
+-- for a chapter from a url. a local chapter's path is next to its mod unless it's absolute
 local function locate(chapter, ref, folder, name)
   if not chapter.url then
-    local path = chapter.base .. ref
+    local path = ref:find("^/") and ref or chapter.base .. ref
     if not IO.File.Exists(path) then error(("%s: no file %s"):format(chapter.code, path), 0) end
     return { path = path }
   end
@@ -35,8 +35,9 @@ end
 
 -- the keys each table of a chapter takes: any other is a typo, an error rather than ignored
 local KEYS = {
-  chapter = { code = 1, title = 1, subtitle = 1, banner = 1, after = 1, cover = 1, blur = 1, songs = 1, files = 1 },
-  song = { folder = 1, title = 1, artist = 1, illustrator = 1, preview = 1, price = 1, music = 1, cover = 1, blur = 1,
+  chapter = { code = 1, title = 1, subtitle = 1, banner = 1, after = 1, cover = 1, blur = 1, songs = 1, files = 1,
+    private = 1 },
+  song = { id = 1, folder = 1, title = 1, artist = 1, illustrator = 1, preview = 1, price = 1, music = 1, cover = 1, blur = 1,
     levels = 1 },
   levels = { EZ = 1, HD = 1, IN = 1, AT = 1, SP = 1 },
   level = { difficulty = 1, charter = 1, chart = 1 },
@@ -53,7 +54,7 @@ local function define(def, base, url, key)
   known(def, "chapter", tostring(def.code))
   local c = { code = credit(def.code, "a code", "a chapter"), title = credit(def.title, "a title", "a chapter"),
     subtitle = def.subtitle or "", banner = def.banner or def.title, after = def.after, base = base, url = url, key = key,
-    files = def.files or {}, songs = {} }
+    files = def.files or {}, songs = {}, private = def.private == true }
   c.cover = locate(c, credit(def.cover, "a cover", c.code), c.code, "cover")
   c.blur = def.blur and locate(c, def.blur, c.code, "blur") or c.cover
   for _, d in ipairs(def.songs or {}) do
@@ -65,7 +66,7 @@ local function define(def, base, url, key)
     local s = { chapter = c, title = credit(d.title, "a title", where), artist = credit(d.artist, "an artist", where),
       illustrator = credit(d.illustrator, "an illustrator", where), preview = d.preview or { 0, 15 },
       price = d.price or 0, levels = {} }
-    s.id = ("%s_%s_%s"):format(c.code, s.title, s.artist):gsub('[%c/\\:*?"<>|]', "")
+    s.id = d.id or ("%s_%s_%s"):format(c.code, s.title, s.artist):gsub('[%c/\\:*?"<>|]', "")
     s.music = locate(c, credit(file(d.music, "music.webm"), "music", where), s.id, "music")
     s.cover = locate(c, credit(file(d.cover, "cover.jpg"), "a cover", where), s.id, "cover")
     local blur = file(d.blur, "blur.jpg")
@@ -87,6 +88,8 @@ local function define(def, base, url, key)
   return c
 end
 
+local forget -- drops the decoded music of a song (see music)
+
 -- a chapter replaces the one of the same code (a manifest downloaded again), its songs the same
 local function add(c)
   local old = byCode[c.code]
@@ -100,6 +103,7 @@ local function add(c)
   end
   byCode[c.code] = c
   for _, s in ipairs(c.songs) do byId[s.id] = s end
+  for _, s in ipairs(old and old.songs or {}) do forget(s.id) end
 end
 
 -- a chapter from a url: its manifest (and the signature of it when key is given) is kept, so it shows offline and
@@ -266,7 +270,11 @@ hook(GI, "CheckSongUnlock", {
 })
 hook(GI, "GetSongInformation", { after = function(_, id) return byId[id] and songsItem(byId[id]) end })
 
-phigrospp.charts = { custom = function(id) return byId[id] ~= nil end }
+phigrospp.charts = {
+  custom = function(id) return byId[id] ~= nil end,
+  chapter = function(id) return byId[id] and byId[id].chapter.code end,
+  private = function(id) return byId[id] ~= nil and byId[id].chapter.private end,
+}
 
 -- the song or chapter an asset key of the game is about, and which of its files: Assets/Tracks/<id>/music.wav,
 -- .../Illustration[Blur|LowRes].jpg, Assets/Tracks/#ChapterCover/<code>[Blur].jpg
@@ -362,6 +370,34 @@ local function want(s)
   get(s.music, function(ok)
     if ok and decoding == mine then decoding.job = phigrospp.decode(s.music.path) end
   end)
+end
+
+-- a song's music is decoded again, for the game's sources still playing it or when asked
+function forget(id, asked)
+  if music and music.id == id then
+    UE.Object.Destroy(music.clip)
+    music = nil
+  end
+  if decoding and decoding.id == id then decoding = nil end
+  refresh()
+  for _, s in ipairs(sources) do asked = asked or s.id == id end
+  if asked and byId[id] then want(byId[id]) end
+end
+
+function phigrospp.charts.music(id) forget(id, true) end
+
+-- a chapter of chapter{} gone with its songs, shown no more once the chapter screen starts again
+function phigrospp.charts.remove(code)
+  local c = byCode[code]
+  if not c then return end
+  for i, o in ipairs(chapters) do
+    if o == c then table.remove(chapters, i) end
+  end
+  byCode[code] = nil
+  for _, s in ipairs(c.songs) do
+    byId[s.id] = nil
+    forget(s.id)
+  end
 end
 
 hook(CS.AddressableAudioSource, "set_Clip", {

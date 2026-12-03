@@ -201,12 +201,6 @@ local function tile(parent, font, cell, pos, size)
     label.color, note.color, note.text = lit and DARK or { 1, 1, 1, 1 }, lit and DARK or { 1, 1, 1, 0.6 }, cell.note()
   end
 end
--- the panels, lists and videos of phigrospp.ui that are on screen
-local panels, lists, videos = {}, {}, {}
-local SLIDE = 0.35 -- seconds a panel takes to come and go
-local SCROLLBAR = 4 -- an upright list's scroll bar, wide
-local COVER = 2048 / 1080 -- how wide the game's illustrations are for their height
-
 -- calls each(item) for the ones whose object lives, an item whose object died with its scene or each() says is done
 -- (true) is forgotten
 local function live(items, each)
@@ -214,6 +208,62 @@ local function live(items, each)
     if not il2cpp.alive(items[i].transform) or each(items[i]) then table.remove(items, i) end
   end
 end
+-- the panels, lists, videos and touch areas of phigrospp.ui that are on screen
+local panels, lists, videos, areas = {}, {}, {}, {}
+local fingers, asking = {}, nil -- the area each finger landed on, and the keyboard ui.ask waits on
+
+-- buttons and dialogs take taps through an EventSystem, which a level has none of
+local function events()
+  if UE.EventSystems.EventSystem.current then return end
+  UE.GameObject("phigrospp-events"):AddComponent(UE.EventSystems.EventSystem).gameObject
+    :AddComponent(UE.EventSystems.StandaloneInputModule)
+end
+
+-- a finger's point in an area's units from its bottom left, the area being on an overlay canvas (world is pixels)
+local function inside(t, x, y)
+  local at, scale, r = t.position, t.lossyScale, t.rect
+  x, y = (x - at.x) / scale.x - r.m_XMin, (y - at.y) / scale.y - r.m_YMin
+  return x, y, x >= 0 and y >= 0 and x <= r.m_Width and y <= r.m_Height
+end
+
+-- each finger goes to the last made area it lands on, and stays with it until it lifts
+on("update", function()
+  if asking and asking.keyboard.status ~= 0 then -- not Visible
+    local done = asking
+    asking = nil
+    resume(done.co, done.keyboard.status == 1 and done.keyboard.text or nil) -- Done
+  end
+  live(areas, function() return false end)
+  if #areas == 0 then return end
+  local all, busy = UE.Input.touches, il2cpp.alive(phigrospp.ui.dialog)
+  for i = 0, #all - 1 do
+    local touch = all[i]
+    local id, phase, px, py = touch.m_FingerId, touch.m_Phase, touch.m_Position.x, touch.m_Position.y
+    if phase == 0 then -- Began
+      fingers[id] = nil
+      for a = #areas, 1, -1 do
+        local area = areas[a]
+        local x, y, hit = inside(area.transform, px, py)
+        local shown = area.transform.gameObject.activeInHierarchy and not phigrospp.ui.toasted(px, py)
+        if not fingers[id] and hit and not busy and shown then
+          fingers[id] = area
+          if area.on.began then resume(coroutine.create(area.on.began), x, y, id) end
+        end
+      end
+    elseif fingers[id] and il2cpp.alive(fingers[id].transform) then
+      local area = fingers[id]
+      local x, y = inside(area.transform, px, py)
+      local over = phase == 3 or phase == 4 -- Ended, Canceled
+      if over then fingers[id] = nil end
+      local fn = over and area.on.ended or phase == 1 and area.on.moved -- Moved
+      if fn then resume(coroutine.create(fn), x, y, id) end
+    end
+  end
+end)
+local SLIDE = 0.35 -- seconds a panel takes to come and go
+local SCROLLBAR = 4 -- an upright list's scroll bar, wide
+local COVER = 2048 / 1080 -- how wide the game's illustrations are for their height
+
 
 on("update", function()
   if drawBar then drawBar() end
@@ -270,6 +320,7 @@ phigrospp.ui = {
     local scaler = go:AddComponent(UE.UI.CanvasScaler)
     scaler.uiScaleMode, scaler.referenceResolution, scaler.matchWidthOrHeight = 1, { 1920, 1080 }, 1 -- ScaleWithScreenSize
     go:AddComponent(UE.UI.GraphicRaycaster)
+    events()
     return go.transform, 1080 * UE.Screen.width / UE.Screen.height
   end,
   -- a component on a new object under parent, from its bottom left corner
@@ -320,8 +371,8 @@ phigrospp.ui = {
   -- a song's illustration (the game's small one) cut to fill a bar slanted and placed like kit.bar's, the level's own
   -- when it has one
   cover = function(parent, name, pos, size, id, level)
-    local s = song(id)
-    level = level and s.charts[level].cover and level or s.cover or ""
+    local s = song(id) -- nil for a custom song, whose loader reads its cover
+    level = s and (level and s.charts[level].cover and level or s.cover) or ""
     local shape = phigrospp.ui.bar(parent, name, pos, size, { 1, 1, 1, 1 })
     shape.gameObject:AddComponent(UE.UI.Mask)
     local lean = size[2] * CS.SettingItemsManager.InverseSlope
@@ -508,10 +559,29 @@ phigrospp.ui = {
     if options.danger then phigrospp.find(yes, "Text"):GetComponent(UE.UI.Text).color = phigrospp.ui.danger end
     local no = choice("CancelButton", options.no or "Cancel", false)
     if options.no == false then no.gameObject:SetActive(false) end
+    events()
     go:SetActive(true)
     phigrospp.ui.dialog = go -- what reads touches itself leaves them alone while it's open
     return coroutine.yield()
   end,
   -- closes the open dialog, its confirm returning what's given
   close = function(...) closeDialog(...) end,
+  -- fingers on a shape of an overlay canvas: on.began(x, y, finger) as one lands on it, then on.moved and on.ended
+  -- with it, x and y in the shape's units from its bottom left. a finger goes to the shape made last under it
+  touch = function(shape, on)
+    areas[#areas + 1] = { transform = shape.transform, on = on }
+  end,
+  -- the system keyboard holding value, from a coroutine: what was typed, a number when value is one, nil when the
+  -- player backs out (or types no number)
+  ask = function(hint, value)
+    local co, main = coroutine.running()
+    assert(not main, "phigrospp.ui.ask waits for the player: call it from a button's function or a coroutine")
+    local number = type(value) == "number"
+    local keyboard = UE.TouchScreenKeyboard.Open(tostring(value or ""), number and 2 or 0, not number, false, false,
+      false, hint, 0) -- NumbersAndPunctuation, no length limit
+    asking = { co = co, keyboard = keyboard }
+    local text = coroutine.yield()
+    if number then return tonumber(text) end
+    return text
+  end,
 }

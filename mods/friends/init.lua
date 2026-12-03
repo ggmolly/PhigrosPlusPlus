@@ -67,6 +67,7 @@ end
 -- them is online to
 local function tellPlay()
   local chart = playing()
+  if chart and phigrospp.charts.private(chart.id) then return end -- the editor's songs never leave the device
   local watched = not invisible() and spectating() and not inRoom and #F.online() > 0
   play = chart and { told = online, frames = watched and 0 or nil }
   unsent = {}
