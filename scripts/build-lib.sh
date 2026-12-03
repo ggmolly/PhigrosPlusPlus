@@ -63,7 +63,8 @@ for file in "$LUA"/*.c "$OPUS"/src/*.c "$OPUS"/celt/*.c "$OPUS"/silk/*.c; do
   case $(basename "$file") in lua.c | ltests.c | onelua.c | *_demo.c | *_compare.c) ;; *) sources+=("$file") ;; esac
 done
 
-"${CC[@]}" -shared -fPIC -O2 -std=gnu11 -fvisibility=hidden -Wall -Wno-unused-function \
+# -ffile-prefix-map keeps the folder it's built in out of the lib (tinf's asserts name their file)
+"${CC[@]}" -shared -fPIC -O2 -std=gnu11 -fvisibility=hidden -Wall -Wno-unused-function -ffile-prefix-map="$MOD"=. \
   -DTHUNKS=1024 -DLUA_USE_POSIX -DOPUS_BUILD -DOPUS_EXPORT= -DUSE_ALLOCA -DHAVE_LRINTF -DHAVE_LRINT -DLUA_USE_DLOPEN -DNATIVE="$(cat "$SRC/NATIVE")" -DGAME="\"$GAME\"" \
   -I"$LUA" -I"$DOBBY/include" -I"$NACL" -I"$TINF/src" -I"$OPUS/include" -I"$OPUS/celt" -I"$OPUS/silk" -I"$OPUS/silk/float" -I"$OUT" \
   "${sources[@]}" "$TINF/src/tinflate.c" "$SRC/phigrospp.c" "$SRC/$PLATFORM.c" "$SRC/sync.c" "$SRC/bundle.c" "$SRC/phc.c" "$SRC/media.c" \
