@@ -36,7 +36,7 @@ end
 -- the keys each table of a chapter takes: any other is a typo, an error rather than ignored
 local KEYS = {
   chapter = { code = 1, title = 1, subtitle = 1, banner = 1, after = 1, cover = 1, blur = 1, songs = 1, files = 1,
-    private = 1 },
+    private = 1, empty = 1 },
   song = { id = 1, folder = 1, title = 1, artist = 1, illustrator = 1, preview = 1, price = 1, music = 1, cover = 1, blur = 1,
     levels = 1 },
   levels = { EZ = 1, HD = 1, IN = 1, AT = 1, SP = 1 },
@@ -54,7 +54,7 @@ local function define(def, base, url, key)
   known(def, "chapter", tostring(def.code))
   local c = { code = credit(def.code, "a code", "a chapter"), title = credit(def.title, "a title", "a chapter"),
     subtitle = def.subtitle or "", banner = def.banner or def.title, after = def.after, base = base, url = url, key = key,
-    files = def.files or {}, songs = {}, private = def.private == true }
+    files = def.files or {}, songs = {}, private = def.private == true, empty = def.empty }
   c.cover = locate(c, credit(def.cover, "a cover", c.code), c.code, "cover")
   c.blur = def.blur and locate(c, def.blur, c.code, "blur") or c.cover
   for _, d in ipairs(def.songs or {}) do
@@ -552,6 +552,16 @@ hook(CS.SongSelector, "NormalStart", {
       if fine and il2cpp.alive(selector) then return selector:NormalStart() end
       if failed then toast("The download failed") end
     end)()
+    return true
+  end,
+})
+
+-- a chapter without songs opens what its empty function shows instead of an empty song list
+hook(CS.ChapterSelector, "LoadSongSelector", {
+  skip = function(_, code)
+    local c = byCode[code]
+    if not (c and c.empty and #c.songs == 0) then return false end
+    coroutine.wrap(c.empty)()
     return true
   end,
 })

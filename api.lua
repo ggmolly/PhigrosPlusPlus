@@ -1574,6 +1574,8 @@ Cosmetics take files next to the mod's file. They change how the chart looks, ne
 ---A chapter of new songs ([[Custom charts]]): `{ code =, title =, cover =, songs = {...} }`, or one described by a
 ---manifest at a url, signed by the key: `{ url =, key = }`. Paths are next to the mod unless absolute. A song's `id`
 ---stays the same when its title changes. A `private` chapter's plays are never told to anyone (friends, phigros.tools).
+---`songs` may be empty: the card still shows, and tapping it runs `empty` (in a coroutine) instead of opening a
+---song list.
 ---```lua
 ---chapter{
 ---  code = "MyPack", title = "My pack", cover = "cover.jpg",
@@ -1586,6 +1588,9 @@ Cosmetics take files next to the mod's file. They change how the chart looks, ne
 ---  { id = "draft-1", folder = "/sdcard/draft", title = "Draft", artist = "Me", illustrator = "Me",
 ---    levels = { EZ = { difficulty = 1, charter = "Me" } } } } }
 ---chapter{ url = "https://example.com/mypack/index.json", key = "<hex ed25519 public key>" }
+---chapter{ code = "Inbox", title = "Inbox", cover = "cover.jpg", songs = {}, empty = function()
+---  toast("Nothing downloaded yet")
+---end }
 ---```
 ---@param def table
 function chapter(def) end
