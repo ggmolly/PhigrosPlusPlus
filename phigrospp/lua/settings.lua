@@ -414,7 +414,15 @@ local function refresh(rows)
   end
   if not changed then return end
   local page = rows.page
-  if not page then return rows.manager:RefreshItems() end
+  if not page then
+    -- the game's refresh also refits the viewport (the mask) to its own pages, cutting our rows: it keeps the one the
+    -- page opened with, the content its width
+    local viewport, content = rows.manager.viewport, rows.manager.content
+    local mask, width = viewport.sizeDelta, content.sizeDelta.x
+    rows.manager:RefreshItems()
+    viewport.sizeDelta, content.sizeDelta = mask, { width, content.sizeDelta.y }
+    return
+  end
   arrange(page.manager, page.holder)
   local grown = page.box.sizeDelta.y + PAGE_GAP
   for i, block in ipairs(page.moved) do
