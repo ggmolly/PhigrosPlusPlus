@@ -327,6 +327,8 @@ local function open(id, difficulty)
   end
   with = with and #entries > 0
   local s = #entries > 0 and show(id, difficulty, entries, with)
+  -- phigros.tools only keeps replays of the game's own charts
+  if phigrospp.charts.custom(id) then return s or toast("No replays of this chart yet") end
   loading = not s
   local function ask(board)
     online(id, difficulty, board, function(list, reached)
