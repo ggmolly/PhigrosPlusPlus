@@ -163,7 +163,7 @@ function takes the tab's name and a function saying whether the row shows as its
 ---local size = setting("Size", 1.0, { 0.5, 2 })                   -- a slider, whole numbers when the default is one
 ---local offset = setting("Offset", 0, { -100, 100, step = 5, unit = "ms", hint = "*Shown under it" })
 ---                                                                -- with a step: - and + buttons, the value on the right
----local style = setting("Style", "osu", { "osu", "classic" })     -- a choice, tapping it picks the next one
+---local style = setting("Style", "osu", { "osu", "classic" })     -- a choice, picked in a dropdown
 ---if enabled() then end
 ---enabled(false)
 ---```

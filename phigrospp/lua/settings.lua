@@ -136,26 +136,12 @@ local function text(s)
   return t
 end
 
--- the game's sliders and buttons show no value, so it goes in the title
+-- the game's sliders show no value, so it goes in the title
 local function title(label)
-  local kind, value = kinds[label].type, values[label]
+  local value = values[label]
   if type(label) == "function" then return text(label()) end
-  if kind == "slider" then
-    value = math.type(value) == "integer" and value or ("%.2f"):format(value)
-  elseif kind ~= "choice" then
-    return text(label)
-  end
-  return text(("%s: %s"):format(label, value))
-end
-
-local function cycle(label)
-  local choices, index = kinds[label].options, 1
-  for i, choice in ipairs(choices) do
-    if choice == values[label] then index = i % #choices + 1 end
-  end
-  values[label] = choices[index]
-  save()
-  phigrospp.emit("setting", label, values[label])
+  if kinds[label].type ~= "slider" then return text(label) end
+  return text(("%s: %s"):format(label, math.type(value) == "integer" and value or ("%.2f"):format(value)))
 end
 
 -- returns the item, and whether its Value follows the setting
@@ -163,6 +149,9 @@ end
 -- white on the track and black on the fill, which clips its copy to what it covers
 local SIDES = { left = 3, center = 4, right = 5 } -- TextAnchor.MiddleLeft, MiddleCenter, MiddleRight
 local BAR_PADDING = 48 -- keeps the side texts clear of the slanted ends
+local SELECT_GAP, SELECT_WIDTH = 32, 600 -- a choice's box, left of its arrow
+local DROP_ROW, DROP_GAP, DROP_PADDING = 84, 8, 56 -- a dropdown's rows: their height, the gap between, room each side
+local DROP_BACK = { 0.08, 0.08, 0.08, 1 }
 
 local function progressRow(manager)
   local item = manager:AddButton(text(""), {})
@@ -222,7 +211,71 @@ local function linkRow(manager, label, fn)
   click.m_PersistentCalls.m_Calls:Clear()
   click.m_CallsDirty = true
   phigrospp.click(arrow:GetComponent(UE.UI.Button), fn)
-  return item, false
+  return item, false, arrow
+end
+
+-- a select's choices dropped under its arrow, over the rows below: their own canvas draws them above those and
+-- outside the list's mask. a tap anywhere else closes them
+local function dropdown(arrow, font, fontSize, options, current, pick)
+  local ui, slope = phigrospp.ui, CS.SettingItemsManager.InverseSlope
+  local canvas = UE.GameObject(TAG .. "dropdown"):AddComponent(UE.Canvas)
+  local t = canvas.transform
+  t:SetParent(arrow, false)
+  t.anchorMin, t.anchorMax, t.pivot, t.anchoredPosition, t.sizeDelta = { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }
+  canvas.overrideSorting = true -- before its order, which it resets
+  canvas.sortingOrder = 30000
+  canvas.gameObject:AddComponent(UE.UI.GraphicRaycaster)
+  canvas.gameObject:AddComponent(UE.CanvasGroup).ignoreParentGroups = true -- the page is see-through
+  local icon = arrow:Find("Image")
+  local function close()
+    UE.Object.Destroy(canvas.gameObject)
+    icon.localEulerAngles = { 0, 0, -90 }
+  end
+  icon.localEulerAngles = { 0, 0, 90 }
+  local outside = ui.rect(t, "outside", { 0, 0 }, { 20000, 20000 }, { 0, 0, 0, 0 }, { 0.5, 0.5 })
+  outside.raycastTarget = true
+  phigrospp.click(outside.gameObject:AddComponent(UE.UI.Button), close)
+  local width, bars = 0, {}
+  for i, option in ipairs(options) do
+    local lit = option == current
+    local bar = ui.bar(t, option, { 0, 0 }, { 0, DROP_ROW }, lit and { 1, 1, 1, 1 } or DROP_BACK)
+    bar.raycastTarget = true
+    phigrospp.click(bar.gameObject:AddComponent(UE.UI.Button), function()
+      close()
+      pick(option)
+    end)
+    local name = ui.text(bar.transform, "Text", font, { 0, DROP_ROW / 2 }, { 0, 0 }, fontSize, 4, -- MiddleCenter
+      { 0.5, 0.5 })
+    name.text, name.color = option, lit and { 0, 0, 0, 1 } or { 1, 1, 1, 1 }
+    width = math.max(width, name.preferredWidth + 2 * DROP_PADDING)
+    bars[i] = { bar = bar.transform, text = name.transform }
+  end
+  -- stacked down the slant, the first one's right end under the arrow's
+  for i, b in ipairs(bars) do
+    local y = DROP_GAP + (i - 1) * (DROP_ROW + DROP_GAP)
+    b.bar.anchoredPosition, b.bar.sizeDelta = { arrow.rect.m_Width - width - y * slope, -y }, { width, DROP_ROW }
+    b.text.anchoredPosition = { (width - DROP_ROW * slope) / 2, DROP_ROW / 2 }
+  end
+end
+
+-- a link row writing the choice left of its arrow, which points down and drops the choices. it stands for a toggle
+-- item: Value is the choice shown
+local function selectRow(manager, label, options)
+  local item, value, arrow
+  local row, _, found = linkRow(manager, label, function()
+    dropdown(arrow, value.font, value.fontSize, options, item.Value, function(option) item.Value = option end)
+  end)
+  arrow = found
+  arrow:Find("Image").localEulerAngles = { 0, 0, -90 }
+  local name = row.title
+  value = phigrospp.ui.text(arrow, TAG .. "value", name.font, { -SELECT_GAP, arrow.rect.m_Height / 2 },
+    { SELECT_WIDTH, arrow.rect.m_Height }, name.fontSize, 5, { 1, 0.5 }) -- MiddleRight
+  value.color, value.text, value.raycastTarget = name.color, values[label], true -- a tap on it is the arrow's
+  item = setmetatable({ gameObject = row.gameObject }, {
+    __index = function() return value.text end,
+    __newindex = function(_, _, v) value.text = v end,
+  })
+  return item, true
 end
 
 -- a plain Text where the game has a MultiLanguageText, which writes its own translation back each time it's enabled
@@ -304,12 +357,10 @@ local function addItem(manager, label)
     local min, max = kind.options[1], kind.options[2]
     return manager:AddSlider(title(label), values[label], min, max, math.type(values[label]) == "integer", {}), true
   end
+  if kind.type == "choice" then return selectRow(manager, label, kind.options) end
   local item = manager:AddButton(title(label), {})
   if kind.danger then item.title.color = phigrospp.ui.danger end
-  phigrospp.click(item.button, kind.type == "button" and kind.fn or function()
-    cycle(label)
-    item:SetTitle(title(label))
-  end)
+  phigrospp.click(item.button, kind.fn)
   return item, false
 end
 
