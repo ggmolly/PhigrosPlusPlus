@@ -166,5 +166,5 @@ on("update", function()
   local waiting = picking
   picking = nil
   local ok, err = coroutine.resume(waiting, data, name)
-  if not ok then print("pick failed: " .. debug.traceback(waiting, err)) end
+  if not ok then print("pick failed: " .. phigrospp.fault(err, waiting)) end
 end)

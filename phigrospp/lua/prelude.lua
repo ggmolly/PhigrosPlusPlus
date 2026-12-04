@@ -342,6 +342,36 @@ il2cpp = {
   end,
 }
 
+-- the errors of the bundle's own code (its core and built-in mods) to tell phigros.tools, and the messages told since
+-- load, a few at most. a mod of phigros++/ (from GitHub, or being worked on) isn't ours to fix
+local faults, told, count, MOST = {}, {}, 0, 5
+
+-- whether a chunk, as a traceback names it, is one of the bundle's core files or mods
+local function ours(chunk) return chunk:find("^bundle/") or phigrospp.bundle["core/" .. chunk .. ".lua"] end
+
+-- the message handler of the code mods run: the error with its traceback (co's when it failed in one), to be told when
+-- every frame of it is the bundle's. one traced already, then passed on (see traced), stays as it is
+function phigrospp.fault(err, co)
+  if type(err) == "string" and err:find("\nstack traceback:\n", 1, true) then return err end
+  local traceback = co and debug.traceback(co, err) or debug.traceback(err, 2)
+  if type(traceback) ~= "string" then return traceback end -- an error that isn't a message
+  for chunk in traceback:gmatch("\n\t([^:\n]+):") do
+    if chunk ~= "[C]" and not ours(chunk) then return traceback end
+  end
+  local message = traceback:match("[^\n]*")
+  if told[message] or count == MOST then return traceback end
+  told[message], count = true, count + 1
+  faults[#faults + 1] = { kind = "lua", message = message:sub(1, 300), stack = traceback:sub(1, 4000) }
+  return traceback
+end
+
+-- runs fn through fault for a caller that logs and counts errors itself (the bridge), failing as fn did
+local function traced(fn, ...)
+  local ok, result = xpcall(fn, phigrospp.fault, ...)
+  if not ok then error(result, 0) end
+  return result
+end
+
 -- seconds each mod spent in its handlers and hooks since load, by its name ("hud", or "settings" for the core's)
 phigrospp.spent = {}
 
@@ -354,6 +384,13 @@ local function timed(fn)
     phigrospp.spent[name] = (phigrospp.spent[name] or 0) + now() - start
     return result
   end
+end
+
+-- the bundle's own hooks fail through fault, the others go to the bridge as they are
+local function hooked(fn)
+  local run = timed(fn)
+  if not run or not ours(debug.getinfo(fn, "S").short_src) then return run end
+  return function(...) return traced(run, ...) end
 end
 
 function hook(cls, name, params, callbacks)
@@ -372,7 +409,7 @@ function hook(cls, name, params, callbacks)
     error(("hook %s.%s: %d overloads match, pass params to pick one of %s"):format(info(k).fullname, name, #matches,
       describeAll(list)), 2)
   end
-  return raw.hook(matches[1].ptr, timed(callbacks.before), timed(callbacks.after), timed(callbacks.skip))
+  return raw.hook(matches[1].ptr, hooked(callbacks.before), hooked(callbacks.after), hooked(callbacks.skip))
 end
 
 unhook = raw.unhook
@@ -389,7 +426,7 @@ end
 local function emit(event, ...)
   for _, handler in ipairs(handlers[event] or {}) do
     if handler.errors < MAX_ERRORS then
-      local ok, err = xpcall(handler.fn, debug.traceback, ...)
+      local ok, err = xpcall(handler.fn, phigrospp.fault, ...)
       if not ok then
         handler.errors = handler.errors + 1
         print(("%s handler failed%s: %s"):format(event, handler.errors == MAX_ERRORS and " (disabled)" or "", err))
@@ -399,6 +436,38 @@ local function emit(event, ...)
 end
 
 phigrospp.emit = emit
+
+-- told once the scene is known, with what ran it (Phigros++, its app, the game, system, language and screen), the
+-- song played and the mods from GitHub that could be involved. a private chapter's songs are never named
+on("update", function()
+  if #faults == 0 or not scene() then return end
+  local chart, installed, Screen = playing(), {}, CS.UnityEngine.Screen
+  for repo, m in pairs(phigrospp.mods.installed) do
+    if m.enabled then installed[#installed + 1] = repo .. "@" .. m.version end
+  end
+  table.sort(installed)
+  local context = { path = scene(), phigrospp = phigrospp.version, app = phigrospp.app, native = phigrospp.native,
+    game = phigrospp.platform .. ":" .. phigrospp.game, os = phigrospp.system(), language = language(),
+    screen = ("%dx%d"):format(Screen.width, Screen.height),
+    installed = #installed > 0 and table.concat(installed, " ") or nil }
+  if chart then
+    context.song = phigrospp.charts.private(chart.id) and "private" or chart.id
+    context.difficulty, context.replay, context.modifiers = chart.difficulty, replaying(), phigrospp.modifiers.play()
+  end
+  for _, fault in ipairs(faults) do
+    for key, value in pairs(context) do fault[key] = value end
+    phigrospp.request("POST", "/api/errors", phigrospp.json.encode(fault), function() end)
+  end
+  faults = {}
+end)
+
+-- a game update breaks built-in mods as they load first, so they're required through fault. the bridge requires every
+-- mod, those of phigros++/mods/ are left to it
+local required = require
+function require(name)
+  if package.searchpath(name, package.path) then return required(name) end
+  return traced(required, name)
+end
 
 -- unity objects that died with their scene are forgotten
 on("scene", function()

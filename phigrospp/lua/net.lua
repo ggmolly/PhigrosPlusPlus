@@ -128,7 +128,7 @@ on("update", function()
       local data = request.downloadHandler.data
       local status, body = request.responseCode, data and il2cpp.unbytes(data) or ""
       request:Dispose()
-      local ok, err = xpcall(done, debug.traceback, status, body)
+      local ok, err = xpcall(done, phigrospp.fault, status, body)
       if not ok then print("request failed: " .. err) end
     end
   end
@@ -165,7 +165,7 @@ local function done(task)
 end
 
 local function tell(s, event, ...)
-  local ok, err = xpcall(s.handlers[event], debug.traceback, ...)
+  local ok, err = xpcall(s.handlers[event], phigrospp.fault, ...)
   if not ok then print(("socket %s failed: %s"):format(event, err)) end
 end
 

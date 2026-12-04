@@ -21,7 +21,7 @@ local function runTimers()
   for i = #timers, 1, -1 do
     local timer = timers[i]
     if not timer.cancelled and t >= timer.at then
-      local ok, err = xpcall(timer.fn, debug.traceback)
+      local ok, err = xpcall(timer.fn, phigrospp.fault)
       if not ok then print("timer failed: " .. err) end
       if ok and timer.period then timer.at = t + timer.period else timer.cancelled = true end
     end
@@ -88,7 +88,7 @@ function phigrospp.hold(on, seconds, fn) holds[#holds + 1] = { on = on, seconds 
 
 local function resume(co, ...)
   local ok, err = coroutine.resume(co, ...)
-  if not ok then print("button failed: " .. debug.traceback(co, err)) end
+  if not ok then print("button failed: " .. phigrospp.fault(err, co)) end
 end
 
 -- the game checks interactable after this hook runs
