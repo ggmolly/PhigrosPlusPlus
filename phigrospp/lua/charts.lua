@@ -477,7 +477,8 @@ local function slide(slider)
   colors = colors or { [0] = slider.levelColor[0], slider.levelColor[1], slider.levelColor[2], slider.levelColor[3],
     { 0.45, 0.45, 0.45, 1 } }
   list = il2cpp.alive(list) and list or UE.Object.FindObjectOfType(CS.SongSelector)
-  local s = byId[list.SongItems._items[list.nowSong].songInfo.songsId]
+  -- chapter 8 and 9 have song screens of their own, with a level slider but no SongSelector
+  local s = list and byId[list.SongItems._items[list.nowSong].songInfo.songsId]
   for i = 0, 3 do
     local name = s and s.item.levels[i] or LEVELS[i + 1]
     CS.LevelSliderController.LEVEL_NAMES[i], slider.levelColor[i] = name, colors[POSITION[name]]
