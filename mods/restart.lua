@@ -6,10 +6,13 @@ local HOLD = 0.3 -- seconds the pause button is held to restart
 
 local progress -- the song's ProgressControl
 
--- the pause menu's Retry (Pause.Update) is the only LoadScene("Level") while a song is played
+-- the pause menu's Retry (Pause.Update) loads the level while the menu shows. a game event can load it once the menu
+-- is gone, for another song (Back in Doppelganger's anomaly plays Evanescent)
 hook(CS.UnityEngine.SceneManagement.SceneManager, "LoadScene", { "System.String" }, {
   skip = function(name)
-    if name ~= "Level" or not progress or replaying() or not enabled() then return false end
+    if name ~= "Level" or not progress or not progress.pauseBar.activeSelf or replaying() or not enabled() then
+      return false
+    end
     phigrospp.restart()
     return true
   end,
