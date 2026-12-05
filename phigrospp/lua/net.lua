@@ -223,6 +223,10 @@ on("update", function()
   end
 end)
 
+-- what the game understands of the sockets, told in auth: the server sends newer messages only to games that do
+-- 1: "profile"
+local PROTOCOL = 1
+
 local function connect(path, domain, heard, closed)
   local socket
   socket = phigrospp.socket(path:find("^wss?://") and path or HOST:gsub("^http", "ws", 1) .. path, {
@@ -233,7 +237,7 @@ local function connect(path, domain, heard, closed)
       if m.t ~= "hello" then return heard[m.t](m) end
       local identity = phigrospp.identity
       socket.send({ t = "auth", key = phigrospp.hex(identity.public()),
-        sig = phigrospp.hex(identity.sign(domain .. m.nonce)) })
+        sig = phigrospp.hex(identity.sign(domain .. m.nonce)), protocol = PROTOCOL })
     end,
     close = closed,
   })
@@ -261,13 +265,14 @@ function phigrospp.channel(path, domain, heard, closed, kept)
     socket, ready = nil, false
     closed(moved)
   end
-  -- a welcome is a connection that works: the next drop waits the least again
+  -- a welcome is a connection that works: the next drop waits the least again. a profile changed elsewhere may come
+  -- on any channel, the core follows it
   local told = setmetatable({ welcome = function(m)
     fails, ready = 0, true
     for _, w in ipairs(waiting) do socket.send(w[1], w[2]) end
     waiting = {}
     heard.welcome(m)
-  end }, { __index = heard })
+  end, profile = phigrospp.followProfile }, { __index = heard })
   local function dial()
     local s
     s = connect(path, domain, told, function()
