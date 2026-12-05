@@ -87,10 +87,10 @@ phigrospp.modifiers = {
     end
   end,
   -- what the song list's Play starts: the replay it watches if any (or what a play is given: { mods =, seed = }), else
-  -- the picks, with a seed that shuffles
+  -- the picks. Random without a seed gets one that shuffles
   start = function(header)
     mods, seed = header and header.mods or picks, header and header.seed or 0
-    if header or mods & 2097152 == 0 then return end
+    if header and header.seed or mods & 2097152 == 0 then return end
     repeat
       seed = math.random(1, M)
     until table.concat(lanes(seed)) ~= "01234"

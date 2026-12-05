@@ -242,7 +242,7 @@ local function open()
     local level = picked[current.id]
     if not phigrospp.unlocked(current.id, level) then return toast(("%s %s is locked"):format(current.name, level)) end
     page:close()
-    phigrospp.play(current.id, level)
+    phigrospp.play(current.id, level, phigrospp.modifiers.pick())
   end)
   options = {
     count = #shown,

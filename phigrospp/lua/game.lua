@@ -92,7 +92,7 @@ end
 -- it isn't the open one. it plays with the modifiers and seed given (phigrospp.modifiers), not the player's picks
 function phigrospp.play(id, difficulty, mods, seed)
   local chapter = chapterOf(id)
-  starting = { id = id, difficulty = difficulty, mods = mods or 0, seed = seed or 0 }
+  starting = { id = id, difficulty = difficulty, mods = mods or 0, seed = seed }
   if scene() == "SongSelector" and CS.GameInformation.nowChapterCode == chapter then return end
   starting.loading = true
   CS.GameInformation.nowChapterCode = chapter

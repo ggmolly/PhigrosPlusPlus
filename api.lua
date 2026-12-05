@@ -1730,7 +1730,8 @@ function song(id) end
 function phigrospp.unlocked(id, difficulty) end
 
 ---Starts a chart of the game or of a custom song from any screen as its song list does, with these modifiers (none when
----left out) instead of the player's picks.
+---left out) instead of the player's picks. Random without a seed shuffles with a new one, as the song list's Play does.
+---`phigrospp.play(id, difficulty, phigrospp.modifiers.pick())` plays with the player's picks.
 ---```lua
 ---button("Play a random IN", function()
 ---  local list = songs()
