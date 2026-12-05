@@ -34,14 +34,20 @@ local function install()
   request = phigrospp.fetch("GET", source .. "phigrospp.bundle", nil, function(status, data)
     if not request then return end -- cancelled
     local version
-    if status == 200 then version, why = phigrospp.check(data) else why = ("error %d"):format(status) end
+    if status == 200 then
+      version, why = phigrospp.check(data)
+    elseif status == 0 then
+      why = (source:find(phigrospp.site, 1, true) and "phigros.tools" or "GitHub") .. " can't be reached"
+    else
+      why = ("error %d"):format(status)
+    end
     if version then
       phigrospp.write(phigrospp.root .. "/bundle", data)
       toast("Phigros++ updated to " .. version)
       phigrospp.reload()
     end
     ui.close(version ~= nil)
-  end)
+  end, 0)
   local installed = ui.confirm({ title = "Phigros++ " .. latest, message = "Downloading", yes = false, no = "Cancel",
     progress = function()
       local length, got = request:GetResponseHeader("Content-Length"), request.downloadedBytes // 1024
