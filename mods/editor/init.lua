@@ -194,7 +194,7 @@ local function remove(doc)
     yes = "Delete", danger = true }) then return end
   if cur and cur.doc.id == doc.id then
     flush()
-    cur = nil
+    cur, wanted = nil, nil
     link.opened()
   end
   P.delete(doc)
