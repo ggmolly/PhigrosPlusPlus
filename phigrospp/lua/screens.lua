@@ -4,12 +4,8 @@
 
 local UE = CS.UnityEngine
 local kit = phigrospp.ui
-local WHITE, DIM, FAINT, DARK = { 1, 1, 1, 1 }, { 1, 1, 1, 0.5 }, { 1, 1, 1, 0.08 }, { 0.02, 0.13, 0.17, 1 }
-
--- EZ, HD, IN and AT are what a level's plate is drawn in
-kit.colours = { white = WHITE, dim = DIM, faint = FAINT, dark = DARK, gold = { 1, 0.82, 0.3, 1 },
-  green = { 0.6, 0.92, 0.55, 1 }, red = { 1, 0.5, 0.5, 1 }, EZ = { 0.29, 0.66, 0.29, 1 }, HD = { 0.23, 0.47, 0.75, 1 },
-  IN = { 0.77, 0.23, 0.2, 1 }, AT = { 0.29, 0.29, 0.32, 1 } }
+local C = kit.colours
+local WHITE, DIM, FAINT, DARK = C.white, C.dim, C.faint, C.dark
 
 -- the song list reads the touches itself: it's off under a view's panel (a page turns it off for itself), and back
 -- on once none shows

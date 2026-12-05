@@ -4,7 +4,6 @@
 local UE = CS.UnityEngine
 local Input, Screen = UE.Input, UE.Screen
 local kit, find = phigrospp.ui, phigrospp.find
-local SLIDE = 0.35 -- seconds
 local STAY = { PlayerBar = true, Money = true } -- the player's bar and data stay over both pages
 -- the song list's parts by name: where they are under its content canvas, or its buttons canvas
 local PARTS = {
@@ -119,7 +118,6 @@ local function sliding(p)
 end
 
 local function slide(p, f)
-  f = f * f * (3 - 2 * f)
   for _, r in ipairs(p.moving) do r.t.anchoredPosition = { r.x - r.width * f, r.t.anchoredPosition.y } end
   for _, canvas in ipairs({ p.content, p.buttons }) do
     canvas.container.anchoredPosition = { canvas.width * (1 - f), 0 }
@@ -337,7 +335,7 @@ on("update", function()
   local t = now()
   local dt = t - page.last
   page.last = t
-  local f = math.min(1, (t - page.start) / SLIDE)
+  local f = kit.slide(page.start)
   if page.closing or not page.open then
     slide(page, page.closing and 1 - f or f)
     page.open = f == 1

@@ -6,7 +6,6 @@
 
 local ui = phigrospp.ui
 local EASIER, HARDER, OTHER = { 0.7, 1, 0.4, 1 }, { 1, 0.4, 0.4, 1 }, { 0.55, 0.4, 1, 1 } -- osu!'s colours
-local DARK = { 0.02, 0.13, 0.17, 1 }
 local M = 0xFFFFFFFF
 local LANES = 5 -- Random's, 3 wide and centred on the positions charts put most notes at
 
@@ -125,7 +124,7 @@ phigrospp.modifiers = {
     for _, m in ipairs(LIST) do
       if mask & m.bit ~= 0 then
         local back = ui.rect(row.transform, m.id, { n * size * 1.15, 0 }, { size, size }, m.colour, { 0, 0 })
-        local glyph = ui.rect(back.transform, "Glyph", { size / 2, size / 2 }, { size * 0.8, size * 0.8 }, DARK, { 0.5, 0.5 })
+        local glyph = ui.rect(back.transform, "Glyph", { size / 2, size / 2 }, { size * 0.8, size * 0.8 }, ui.colours.dark, { 0.5, 0.5 })
         back.sprite, glyph.sprite, n = plate, ui.icon(m.icon), n + 1
         -- a canvas a camera draws only shows its own layer
         back.gameObject.layer, glyph.gameObject.layer = parent.gameObject.layer, parent.gameObject.layer

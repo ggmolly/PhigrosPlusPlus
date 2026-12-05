@@ -625,6 +625,17 @@ phigrospp.ui = ui
 ---@type { white: Colour, dim: Colour, faint: Colour, dark: Colour, gold: Colour, green: Colour, red: Colour, EZ: Colour, HD: Colour, IN: Colour, AT: Colour }
 ui.colours = {}
 
+---How far a move begun at `start` (a `now()`) and lasting `seconds` went, from 0 to 1, slow at both ends: 0.35 seconds
+---when left out, as panels and pages slide.
+---```lua
+---local start = now()
+---on("update", function() box.color = { 1, 1, 1, ui.slide(start, 2) } end) -- fades in over 2 seconds
+---```
+---@param start number
+---@param seconds? number
+---@return number
+function ui.slide(start, seconds) end
+
 ---A Lucide icon (lucide.dev) as a white Sprite tinted by its Image: one of the names listed, or another icon's svg.
 ---```lua
 ---local star = ui.icon("star")

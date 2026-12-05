@@ -187,7 +187,6 @@ end
 -- the open dialogs, only the last one shown: { transform =, draw = what it redraws every frame (its bar, its
 -- tiles), close = what closes it }
 local dialogs = {}
-local DARK = { 0.02, 0.13, 0.17, 1 } -- what's drawn on a lit tile
 
 -- a tile of a dialog's grid: a plate to tap, an icon over a label and a note. returns what repaints it, lit in its
 -- colour while cell.on() says so
@@ -202,8 +201,9 @@ local function tile(parent, font, cell, pos, size)
   label.text = cell.label
   return function()
     local lit = cell.on()
-    plate.color, icon.color = lit and cell.colour or { 1, 1, 1, 0.08 }, lit and DARK or cell.colour
-    label.color, note.color, note.text = lit and DARK or { 1, 1, 1, 1 }, lit and DARK or { 1, 1, 1, 0.6 }, cell.note()
+    local dark = ui.colours.dark -- what's drawn on a lit tile
+    plate.color, icon.color = lit and cell.colour or { 1, 1, 1, 0.08 }, lit and dark or cell.colour
+    label.color, note.color, note.text = lit and dark or { 1, 1, 1, 1 }, lit and dark or { 1, 1, 1, 0.6 }, cell.note()
   end
 end
 -- calls each(item) for the ones whose object lives, an item whose object died with its scene or each() says is done
@@ -265,7 +265,7 @@ on("update", function()
     end
   end
 end)
-local SLIDE = 0.35 -- seconds a panel takes to come and go
+local SLIDE = 0.35 -- seconds a panel or page takes to come and go
 local SPIN = 360 -- degrees a spinner turns in a second
 local SCROLLBAR = 4 -- an upright list's scroll bar, wide
 local COVER = 2048 / 1080 -- how wide the game's illustrations are for their height
@@ -276,8 +276,7 @@ on("update", function()
     if d.draw then d.draw() end
   end)
   live(panels, function(p)
-    local f = math.min(1, (now() - p.start) / SLIDE)
-    f = f * f * (3 - 2 * f)
+    local f = phigrospp.ui.slide(p.start)
     local shown = p.closing and 1 - f or f
     p.group.alpha, p.group.blocksRaycasts = shown, not p.closing
     p.transform.anchoredPosition = { 160 * (1 - shown), 0 }
@@ -315,7 +314,16 @@ end)
 
 -- the Phigros++ screens (replay player and picker): canvases over everything, pieces placed in screen pixels from the
 -- bottom left, and icons (icons.lua)
+-- EZ, HD, IN and AT are what a level's plate is drawn in
 phigrospp.ui = {
+  colours = { white = { 1, 1, 1, 1 }, dim = { 1, 1, 1, 0.5 }, faint = { 1, 1, 1, 0.08 }, dark = { 0.02, 0.13, 0.17, 1 },
+    gold = { 1, 0.82, 0.3, 1 }, green = { 0.6, 0.92, 0.55, 1 }, red = { 1, 0.5, 0.5, 1 }, EZ = { 0.29, 0.66, 0.29, 1 },
+    HD = { 0.23, 0.47, 0.75, 1 }, IN = { 0.77, 0.23, 0.2, 1 }, AT = { 0.29, 0.29, 0.32, 1 } },
+  -- how far a move begun at start and lasting seconds (a panel's when left out) went, from 0 to 1, slow at both ends
+  slide = function(start, seconds)
+    local f = math.min(1, (now() - start) / (seconds or SLIDE))
+    return f * f * (3 - 2 * f)
+  end,
   overlay = function(name, order)
     local go = UE.GameObject(name)
     local canvas = go:AddComponent(UE.Canvas)

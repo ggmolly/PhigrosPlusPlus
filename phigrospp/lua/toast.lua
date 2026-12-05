@@ -93,8 +93,6 @@ function kit.toasted(x, y)
   return false
 end
 
-local function smooth(f) return f * f * (3 - 2 * f) end
-
 on("update", function()
   if #waiting + #shown == 0 or not ready() then return end
   -- a song has the screen to itself: the toasts on it go as it starts, the others wait until it's left
@@ -115,9 +113,9 @@ on("update", function()
   for _, t in ipairs(shown) do
     local age = time - t.start
     if age >= t.seconds then leave(t) end
-    t.gone = t.leaving and math.min(1, (time - t.leaving) / OUT) or 0
+    t.gone = t.leaving and kit.slide(t.leaving, OUT) or 0
     -- it slides in from the left edge and back out, and down to its place as the ones under it go
-    local there = smooth(math.min(1, age / IN)) * (1 - smooth(t.gone))
+    local there = kit.slide(t.start, IN) * (1 - t.gone)
     t.y = t.y and t.y + (y - t.y) * eased or y
     t.root.anchoredPosition = { -(t.wide + t.high) * (1 - there), t.y }
     t.group.alpha, t.group.blocksRaycasts = there, not t.leaving
