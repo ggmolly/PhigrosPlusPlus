@@ -2,7 +2,7 @@
 
 APKS ?= ../apks/Phigros-4.1.0.1
 # the game's decrypted ipa, for make ipa
-IPA ?= ../apks/Phigros-ios-4.0.4/Phigros.ipa
+IPA ?= ../apks/Phigros-ios-4.0.5/Phigros.ipa
 # Phigros++ installs as its own app, next to the game
 export PACKAGE := sh.molly.phigrosplusplus
 LIB := build/libphigrospp.so

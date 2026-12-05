@@ -27,7 +27,7 @@ export PHIGROSPP_SIGNING_KEY
 HOOKS=$(cat "$MOD/phigrospp/HOOKS")
 if [ "$HOOKS" != "$(cat "$MOD/phigrospp/VERSION")" ]; then
   gh release download "v$HOOKS" -R ggmolly/PhigrosPlusPlus -p phigrospp.ios -O "$MOD/build/hooks.ios" --clobber
-  NEW=$(node "$MOD/scripts/hooks.ts" "${IPA:-$MOD/../apks/Phigros-ios-4.0.4/Phigros.ipa}" "$MOD/build/phigrospp.ios" \
+  NEW=$(node "$MOD/scripts/hooks.ts" "${IPA:-$MOD/../apks/Phigros-ios-4.0.5/Phigros.ipa}" "$MOD/build/phigrospp.ios" \
     "$MOD/build/hooks.ios")
   [ -z "$NEW" ] || { printf 'a game patched with %s cant hook:\n%s\nset phigrospp/HOOKS to phigrospp/VERSION\n' \
     "$HOOKS" "$NEW" >&2; exit 1; }
