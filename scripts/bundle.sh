@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # writes build/phigrospp.bundle (see bundle.c): the core lua in load order, the recovery words, the file picker's dex
-# (make builds it) and the built-in mods, behind a "phigros++ <native> <version> <platform>:<game>... hooks:<version>" line.
-# build-lib.sh and release.sh run this
+# (make builds it) and the built-in mods, behind a "phigros++ <native> <version> <platform>:<game>... hooks:<version>" line
+# and the size of the files, which follow as raw deflate. build-lib.sh and release.sh run this
 set -euo pipefail
 MOD=$(dirname "$(dirname "$(realpath "$0")")")
 SRC=$MOD/phigrospp
@@ -9,7 +9,7 @@ CORE="prelude ios settings net engine android icons toast screens identity pages
 mkdir -p "$MOD/build"
 
 node -e '
-  const fs = require("fs");
+  const fs = require("fs"), zlib = require("zlib");
   const [here, mods, out, ...core] = process.argv.slice(1);
   const words = (file) => fs.readFileSync(`${here}/${file}`, "utf8").trim().split(/\s+/).join(" ");
   const files = core.map((name) => [`core/${name}.lua`, `${here}/lua/${name}.lua`]);
@@ -21,10 +21,12 @@ node -e '
   });
   walk(mods, "mods/");
   const header = `phigros++ ${words("NATIVE")} ${words("VERSION")} ${words("GAMES")} hooks:${words("HOOKS")}\n`;
-  const parts = [Buffer.from(header)];
+  const parts = [];
   for (const [name, file] of files) {
     const data = fs.readFileSync(file);
     parts.push(Buffer.from(`${name}\n${data.length}\n`), data);
   }
-  fs.writeFileSync(out, Buffer.concat(parts));
+  const all = Buffer.concat(parts);
+  const deflated = zlib.deflateRawSync(all, { level: 9 });
+  fs.writeFileSync(out, Buffer.concat([Buffer.from(`${header}${all.length}\n`), deflated]));
 ' "$SRC" "$MOD/mods" "$MOD/build/phigrospp.bundle" $CORE
