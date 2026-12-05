@@ -201,7 +201,7 @@ end
 function heard.error(m)
   local why = ERRORS[m.code]
   if why then
-    return coroutine.wrap(ui.confirm)({ title = why[1], message = why[2], yes = "OK", no = false })
+    return ui.confirm({ title = why[1], message = why[2], yes = "OK", no = false })
   end
   socket.close()
 end

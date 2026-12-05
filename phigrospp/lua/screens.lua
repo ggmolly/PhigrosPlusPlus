@@ -7,11 +7,11 @@ local kit = phigrospp.ui
 local C = kit.colours
 local WHITE, DIM, FAINT, DARK = C.white, C.dim, C.faint, C.dark
 
--- the song list reads the touches itself: it's off under a view's panel (a page turns it off for itself), and back
--- on once none shows
+-- the song list reads the touches itself: it's off under a view's panel or a dialog (a page turns it off for
+-- itself), and back on once none shows
 local views, covered = {}
 on("update", function()
-  local showing = false
+  local showing = il2cpp.alive(kit.dialog)
   for _, view in ipairs(views) do showing = showing or view.shown() ~= nil end
   if showing and not il2cpp.alive(covered) then
     covered = scene() == "SongSelector" and UE.Object.FindObjectOfType(CS.SongSelector) or nil
@@ -42,14 +42,16 @@ function kit.checkbox(parent, name, font, pos, size, label, checked, fn)
 end
 
 -- a popup of tiles to pick one of, each { icon = one of kit.icon's, label =, colour =, value = }: called like confirm,
--- it returns the value of the tile tapped, nothing when the player backs out
-function kit.choose(title, choices)
+-- it returns the value of the tile tapped, nothing when the player backs out. outside of a coroutine, done(value)
+-- gets it
+function kit.choose(title, choices, done)
   local cells = {}
   for i, choice in ipairs(choices) do
     cells[i] = { icon = kit.icon(choice.icon), label = choice.label, colour = choice.colour,
       tap = function() kit.close(choice.value) end, on = function() return false end, note = function() return "" end }
   end
-  return kit.confirm({ title = title, yes = false, grid = { columns = #cells, height = 190, cells = cells } }) or nil
+  return kit.confirm({ title = title, yes = false, grid = { columns = #cells, height = 190, cells = cells },
+    done = done and function(value) done(value or nil) end }) or nil
 end
 
 function kit.view(name)

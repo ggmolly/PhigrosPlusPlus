@@ -408,6 +408,7 @@ Pages over the song list are made of copies of its own parts, so they look and m
 ---@field grid? { cells: (string|ConfirmTile)[], columns: integer, height: number } # aligned columns, one is centered
 ---@field input? string # a text box's placeholder: its text is returned second
 ---@field progress? fun(): number, string # a bar from 0 to 1 and its message, redrawn
+---@field done? fun(yes: boolean, text: string?) # gets the choice of a popup asked for outside of a coroutine
 
 ---@class ChooseTile
 ---@field icon Icon
@@ -718,9 +719,15 @@ function ui.shortcut(icon, fn) end
 ---@return Page
 function ui.page() end
 
----The game's popup, from a button's function or a coroutine: waits for the choice and returns true for yes.
+---The game's popup. From a button's function or a coroutine, it waits for the game's loading screen to go, then for
+---the choice, and returns true for yes. From anywhere else (`on("update")`, a socket's message...), it waits for a menu
+---without a popup, one after the other, and gives the choice to `done`. The song list is off under it.
 ---```lua
 ---if ui.confirm({ title = "Delete replay", message = "...", yes = "Delete", danger = true }) then end
+---on("room", function(room)
+---  if not room then ui.confirm({ title = "You left the room", yes = "OK", no = false }) end
+---end)
+---ui.confirm({ title = "Join?", done = function(yes) if yes then print("joining") end end })
 ---```
 ---@param options ConfirmOptions
 ---@return boolean yes
@@ -738,14 +745,15 @@ function ui.confirm(options) end
 function ui.close(...) end
 
 ---A popup of tiles to pick one of, called like confirm: returns the value of the one tapped, nothing when the player
----backs out.
+---backs out. Outside of a coroutine, `done` gets it.
 ---```lua
 ---local value = ui.choose("ggmolly#0042", { { icon = "eye", label = "Watch", colour = ui.colours.green, value = "watch" } })
 ---```
 ---@param title string
 ---@param choices ChooseTile[]
+---@param done? fun(value: any)
 ---@return any
-function ui.choose(title, choices) end
+function ui.choose(title, choices, done) end
 
 ---A bar slanted like the game's, from its top left corner.
 ---```lua

@@ -187,6 +187,8 @@ end
 -- the open dialogs, only the last one shown: { transform =, draw = what it redraws every frame (its bar, its
 -- tiles), close = what closes it }
 local dialogs = {}
+local asked = {} -- the options of the dialogs asked for outside of a coroutine, shown one at a time in a menu
+local MENUS = { ChapterSelector = true, SongSelector = true }
 
 -- a tile of a dialog's grid: a plate to tap, an icon over a label and a note. returns what repaints it, lit in its
 -- colour while cell.on() says so
@@ -275,6 +277,13 @@ on("update", function()
   live(dialogs, function(d)
     if d.draw then d.draw() end
   end)
+  if asked[1] and MENUS[scene()] and not CS.Loading.IsActive and not il2cpp.alive(phigrospp.ui.dialog) then
+    local options = table.remove(asked, 1)
+    resume(coroutine.create(function()
+      local yes, input = phigrospp.ui.confirm(options)
+      if options.done then options.done(yes, input) end
+    end))
+  end
   live(panels, function(p)
     local f = phigrospp.ui.slide(p.start)
     local shown = p.closing and 1 - f or f
@@ -485,11 +494,16 @@ phigrospp.ui = {
   -- { icon = a Sprite, label =, colour =, tap = what a tap runs, on = whether it's lit and note = the text under
   -- its label, both functions asked every frame } in rows grid.height high, input = a text box's placeholder, its text
   -- returned after the choice, progress = a function returning how much is done (0 to 1) and the message, a bar
-  -- redrawn every frame }. called from a coroutine (a button's function is one), it waits and returns whether yes was
-  -- picked
+  -- redrawn every frame }. called from a coroutine (a button's function is one), it waits for the loading screen to go
+  -- and returns whether yes was picked. called from anywhere else, it waits for a menu without another dialog, then
+  -- runs options.done(yes, input) if given
   confirm = function(options)
     local waiting, main = coroutine.running()
-    assert(not main, "phigrospp.ui.confirm waits for the player: call it from a button's function or a coroutine")
+    if main then
+      asked[#asked + 1] = options
+      return
+    end
+    while CS.Loading.IsActive do phigrospp.wait(function(back) after(0, back) end) end
     local prefab = UE.Resources.FindObjectsOfTypeAll(il2cpp.typeof(CS.ConfirmationPopup))[0]
     assert(prefab, "the game's confirmation popup isn't loaded")
     local go = UE.Object.Instantiate(prefab.gameObject)

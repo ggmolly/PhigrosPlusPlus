@@ -41,14 +41,7 @@ local checked -- the chart, and the level picked, this game last said it has or 
 local match -- the match being played: { at =, started =, done =, sent = the score last sent, frames = those sent }
 -- the player of the match this spectator watches: { id =, parts = those heard, started = once their play shows }
 local spectating
-local dialogs = {} -- what waits for a menu to show its popup
-
--- a function showing dialogs runs once a menu can show the game's popup, after the ones before it
-local function ask(fn) dialogs[#dialogs + 1] = fn end
-
-local function say(why)
-  ask(function() ui.confirm({ title = why[1], message = why[2], yes = "OK", no = false }) end)
-end
+local function say(why) ui.confirm({ title = why[1], message = why[2], yes = "OK", no = false }) end
 
 local function send(message) socket.send(message) end
 
@@ -181,12 +174,11 @@ function heard.error(m)
     return
   end
   local id = entering
-  ask(function()
-    local ok, typed = ui.confirm({ title = "This room has a password", input = "Password", yes = "Join" })
+  ui.confirm({ title = "This room has a password", input = "Password", yes = "Join", done = function(ok, typed)
     if ok then return join(id, typed) end
     entering = nil
     if not mp.room then hang() end
-  end)
+  end })
 end
 
 -- the song list's Play adds the chart to the room's queue instead of starting it, until the room starts it for
@@ -304,17 +296,6 @@ end)
 on("link", function(url)
   local id = url:match("^phigrospp://room/(%w+)")
   if id then join(id:upper()) end
-end)
-
--- a dialog waits for the game's loading screen to go. the song list reads the touches itself, so it's off under one
-on("update", function()
-  if #dialogs == 0 or not MENUS[scene()] or il2cpp.alive(ui.dialog) or CS.Loading.IsActive then return end
-  coroutine.wrap(function(dialog)
-    local selector = scene() == "SongSelector" and not ui.paging() and UE.Object.FindObjectOfType(CS.SongSelector)
-    if selector then selector.enabled = false end
-    dialog()
-    screen.refresh()
-  end)(table.remove(dialogs, 1))
 end)
 
 -- shown: whether the room's screen has its place, in a menu while no match is played

@@ -261,9 +261,7 @@ local function open()
   if ui.paging() or selector.locked.activeSelf then return end
   -- a chart with effects of its own plays without modifiers (see phigrospp/lua/modifiers.lua)
   if not M.fits(phigrospp.selected()) then return ui.confirm({ title = "Modifiers", yes = "OK", no = false, message = PLAIN }) end
-  selector.enabled = false -- the song list reads the touches itself
   choose()
-  if il2cpp.alive(selector) then selector.enabled = true end
 end
 
 on("scene", function(name)
