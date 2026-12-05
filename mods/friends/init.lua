@@ -16,15 +16,19 @@ local ERRORS = {
   slow = { "Not so fast", "You asked for a lot in a short time, try again in a minute." },
 }
 -- seconds before the same news of the same player is told again: a request once, however often it's made again
-local QUIET = { request = math.huge, friend = 0, presence = 60, invite = 30 }
+local QUIET = { request = math.huge, friend = 0, presence = 60, invite = 30, beaten = 0 }
 
 local INVISIBLE, SPECTATING = "Appear invisible to my friends", "Allow my friends to spectate me"
 local invisible, spectating = setting(INVISIBLE, false), setting(SPECTATING, true)
 local notify = setting("Tell me when a friend comes online or leaves", true)
+-- whose replays passing the player's best on a chart they hear of, as the server knows them
+local RIVALS = { Everyone = "everyone", ["Friends only"] = "friends", None = "none" }
+local RIVALRY = "Tell me when someone beats my best"
+local rivals = setting(RIVALRY, "Everyone", { "Everyone", "Friends only", "None" })
 
 -- friends: the player's friends and requests as the server last sent them, nil until it did. each is { player =,
 -- state = "friend", "incoming" or "outgoing", online =, playing = { id =, level =, play = }, watch = whether their play
--- can be watched }
+-- can be watched, room = { id =, name = } of the room without a password they sit in }
 local F = { invisible = invisible, spectating = spectating }
 local screen
 local socket, online = nil, false -- online: the server knows who this is
@@ -41,7 +45,9 @@ local function send(message, keep)
   if keep then unsent[#unsent + 1] = message end
 end
 
-local function status() send({ t = "status", visible = not invisible(), spectating = spectating() }) end
+local function status()
+  send({ t = "status", visible = not invisible(), spectating = spectating(), rivals = RIVALS[rivals()] })
+end
 
 local function friend(id)
   for _, f in ipairs(F.friends or {}) do
@@ -79,6 +85,19 @@ local function stream()
   if data then send({ t = "frames", data = phigrospp.base64(data) }, true) end
 end
 
+-- what keeps a play of the chart from being watched, told in a dialog: true when there's something
+local function blocked(id, level)
+  if inRoom then
+    ui.confirm({ title = "You're in a room", message = "Leave it to watch a play.", yes = "OK", no = false })
+    return true
+  end
+  if not phigrospp.unlocked(id, level) then
+    ui.confirm({ title = "You don't have this chart", yes = "OK", no = false,
+      message = "A play is watched in your own game, which needs the chart unlocked." })
+    return true
+  end
+end
+
 -- watches a friend's play from where it is, until it ends or the player leaves it (nil)
 local function watch(f)
   watching = f and { id = f.player.id, play = f.playing.play, parts = 0 }
@@ -109,9 +128,9 @@ function heard.welcome(m)
   if watching then send({ t = "follow", player = watching.id, from = watching.parts }) end
 end
 
--- those online first, the ones playing before them, then the requests to answer
+-- those online first, the ones playing or in a room before them, then the requests to answer
 local function rank(f)
-  return f.state == "incoming" and 1 or f.state == "outgoing" and 5 or f.playing and 2 or f.online and 3 or 4
+  return f.state == "incoming" and 1 or f.state == "outgoing" and 5 or (f.playing or f.room) and 2 or f.online and 3 or 4
 end
 
 -- what changed since the last list: a request, an answer to one, a friend coming or going
@@ -173,6 +192,19 @@ function heard.invite(m)
   end)
 end
 
+-- a player passed the player's best on a chart: the toast watches their replay
+function heard.beaten(m)
+  local chart = song(m.song) or song(m.song .. ".0") -- the site's ids drop the game's .0
+  tell(m.player, "beaten", ("beat your %07d on %s %s"):format(m.was, chart.name, m.level), 10, function()
+    if blocked(chart.id, m.level) then return end
+    screen.close()
+    phigrospp.replay.download(m.replay, function(path, why)
+      if not path then return toast(why) end
+      phigrospp.replay.start(path, ("%s#%04d"):format(m.player.name, m.player.number))
+    end)
+  end)
+end
+
 -- a friend refused is told why. anything else ends the connection for good: the player joined from another device,
 -- or the server doesn't know this one. opening the screen makes it again
 function heard.error(m)
@@ -213,7 +245,7 @@ end)
 
 on("room", function(room) inRoom = room ~= nil end)
 on("setting", function(label)
-  if label == INVISIBLE or label == SPECTATING then status() end
+  if label == INVISIBLE or label == SPECTATING or label == RIVALRY then status() end
 end)
 
 -- what the screen and the rooms do with friends ---------------------------------------------------------------------
@@ -243,16 +275,15 @@ function F.invite(id) send({ t = "invite", player = id }) end
 
 -- watches the play of a friend (an entry of F.friends), once nothing is in the way
 function F.watch(f)
-  local chart = f.playing
-  if inRoom then
-    return ui.confirm({ title = "You're in a room", message = "Leave it to watch a friend play.", yes = "OK", no = false })
-  end
-  if not phigrospp.unlocked(chart.id, chart.level) then
-    return ui.confirm({ title = "You don't have this chart", yes = "OK", no = false,
-      message = "A play is watched in your own game, which needs the chart unlocked." })
-  end
+  if blocked(f.playing.id, f.playing.level) then return end
   screen.close()
   watch(f)
+end
+
+-- joins the room a friend sits in, as its link does
+function F.join(f)
+  screen.close()
+  phigrospp.emit("link", "phigrospp://room/" .. f.room.id)
 end
 
 -- turns one of the player's two switches (F.invisible, F.spectating) the other way

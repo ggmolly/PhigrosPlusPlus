@@ -27,6 +27,7 @@ return function(F)
     if f.state == "incoming" then return "Wants to be your friend", GOLD end
     if f.state == "outgoing" then return "Request sent", DIM end
     if not f.online then return "Offline", DIM end
+    if f.room then return "In " .. f.room.name, GREEN end
     if not f.playing then return "Online", GREEN end
     local chart = song(f.playing.id)
     return ("Playing %s  %s"):format(chart and chart.name or "a custom chart", f.playing.level), f.watch and GREEN or WHITE
@@ -41,11 +42,12 @@ return function(F)
     elseif f.state == "outgoing" then
       choices[1] = { icon = "x", label = "Take back", colour = RED, value = F.remove }
     else
-      if f.watch then choices[1] = { icon = "eye", label = "Watch", colour = GREEN, value = F.watch } end
+      if f.room then choices[1] = { icon = "users", label = "Join", colour = GREEN, value = F.join } end
+      if f.watch then choices[#choices + 1] = { icon = "eye", label = "Watch", colour = GREEN, value = F.watch } end
       choices[#choices + 1] = { icon = "trash-2", label = "Remove", colour = RED, value = F.remove }
     end
     local chosen = kit.choose(("%s#%04d"):format(f.player.name, f.player.number), choices)
-    if chosen == F.watch then return F.watch(f) end
+    if chosen == F.watch or chosen == F.join then return chosen(f) end
     if chosen then chosen(id) end
   end
 
@@ -75,8 +77,8 @@ return function(F)
     local list, keys = F.friends or {}, { tostring(F.connected()) }
     for i, f in ipairs(list) do
       local playing = f.playing or {}
-      keys[i + 1] = ("%s %s %s %s %s %s %s"):format(f.player.id, f.player.name, f.player.avatar, f.state, f.online,
-        playing.play, f.watch)
+      keys[i + 1] = ("%s %s %s %s %s %s %s %s"):format(f.player.id, f.player.name, f.player.avatar, f.state, f.online,
+        playing.play, f.watch, f.room and f.room.name)
     end
     part("list", table.concat(keys, "\n"), function(root)
       if #list == 0 then

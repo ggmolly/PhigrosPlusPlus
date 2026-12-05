@@ -20,7 +20,7 @@ local record = setting("Record replays", true)
 
 local level, mode
 local armed, watchNext -- the replay the next song start watches
-local whose -- the name#number of the player of the replay started from the song list
+local whose -- the name#number of the player of the replay started by watch() or start()
 local judged = {} -- the replays (by path) played through once since the game started, see on("song")
 local recorded, events, kept -- recording, and the play just kept until its result screen compares it with the record
 local playback, serving, hooks, simulating, enabled, cross -- watching
@@ -281,6 +281,12 @@ phigrospp.replay = {
     local selector = UE.Object.FindObjectOfType(CS.SongSelector)
     selector.enabled = true -- a page over the song list turns it off
     selector:NormalStart()
+  end,
+  -- starts that replay from any menu, as phigrospp.play starts its chart
+  start = function(path, player)
+    local h = file.header(phigrospp.read(path))
+    armed, whose = path, player
+    phigrospp.play(h.id, h.difficulty, h.mods, h.seed)
   end,
   -- plays another player's play as it's streamed (rooms): feed() takes each part chunk() made of it, the first one
   -- starts its chart, feed() with nothing says it's over. follow() with nothing stops following
@@ -622,6 +628,13 @@ hook(CS.SongSelector, "NormalStart", {
   before = function()
     watchNext, armed = armed, nil
     phigrospp.modifiers.start(watchedHeader()) -- a replay's modifiers, else the player's picks
+  end,
+})
+
+-- phigrospp.play starts its chart without the song list's Play
+hook(CS.SongSelector, "GameStart", {
+  before = function()
+    if armed then watchNext, armed = armed, nil end
   end,
 })
 
