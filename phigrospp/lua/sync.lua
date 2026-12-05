@@ -690,7 +690,7 @@ local function signOut()
     return
   end
   if profile.linked then
-    call("DELETE", "/api/devices", (identity.public():gsub(".", function(c) return ("%02x"):format(c:byte()) end)))
+    call("DELETE", "/api/devices", phigrospp.hex(identity.public()))
   end
   leave()
   toast("Signed out of phigros.tools")

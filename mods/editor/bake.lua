@@ -59,6 +59,7 @@ local function f32(x) return (string.unpack("f", string.pack("f", x))) end
 
 -- every list runs from FIRST to LAST: the game crashes on an empty list or past the last end
 local FIRST, LAST = -999999, 1000000000
+M.FIRST, M.LAST = FIRST, LAST
 
 -- a knot is an event in official ticks: { s, e, from, to, ease }
 local function value(p, k)
@@ -149,6 +150,7 @@ local MOVE = '{"startTime":%d,"endTime":%d,"start":%.9g,"end":%.9g,"start2":%.9g
 local SEGMENT = '{"startTime":%d,"endTime":%d,"start":%.9g,"end":%.9g}'
 local LINE = '{"bpm":%.9g,"notesAbove":[%s],"notesBelow":[%s],"speedEvents":[%s],"judgeLineMoveEvents":[%s],'
   .. '"judgeLineRotateEvents":[%s],"judgeLineDisappearEvents":[%s]}'
+M.NOTE, M.LINE = NOTE, LINE
 
 -- a line's json text by its table, kept until forget(): it changes with the line, the bpm list and the base bpm
 local cache = setmetatable({}, { __mode = "k" })

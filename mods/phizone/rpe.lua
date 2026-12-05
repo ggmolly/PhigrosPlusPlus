@@ -1,20 +1,17 @@
 -- a Re:PhiEdit chart as an official chart (version 3), the same as phira-converter/rpe.py: eased events, event layers
 -- and parent lines are baked into linear events, fake notes and decorations (textures, texts, UI anchors) are dropped
 
-local ease = require("editor/bake").ease -- by its path: the bundle's searcher takes no dotted name
+local editor = require("editor/bake") -- by its path: the bundle's searcher takes no dotted name
+local ease, FIRST, LAST, NOTE, LINE = editor.ease, editor.FIRST, editor.LAST, editor.NOTE, editor.LINE
 
 local W, H = 1350, 900 -- RPE canvas
 local TOL = { x = 0.5, y = 0.5, r = 0.1, a = 0.004 } -- the most a baked event is off by, in px, degrees and alpha
 local TYPES = { 1, 3, 4, 2 } -- RPE tap, hold, flick, drag
-local FIRST, LAST = -999999, 1000000000 -- every official event list runs from one to the other
 local abs = math.abs
 
-local NOTE = '{"type":%d,"time":%d,"positionX":%.9g,"holdTime":%d,"speed":%.9g,"floorPosition":%.9g}'
 local SPEED = '{"startTime":%.9g,"endTime":%.9g,"value":%.9g}'
 local MOVE = '{"startTime":%.9g,"endTime":%.9g,"start":%.9g,"end":%.9g,"start2":%.9g,"end2":%.9g}'
 local SEGMENT = '{"startTime":%.9g,"endTime":%.9g,"start":%.9g,"end":%.9g}'
-local LINE = '{"bpm":%.9g,"notesAbove":[%s],"notesBelow":[%s],"speedEvents":[%s],"judgeLineMoveEvents":[%s],'
-  .. '"judgeLineRotateEvents":[%s],"judgeLineDisappearEvents":[%s]}'
 
 -- to the nearest integer, a half to the even one as Python does
 local function round(x)
