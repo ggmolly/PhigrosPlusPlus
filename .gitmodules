@@ -10,3 +10,9 @@
 [submodule "vendor/tinf"]
 	path = vendor/tinf
 	url = https://github.com/jibsen/tinf.git
+[submodule "vendor/ogg"]
+	path = vendor/ogg
+	url = https://github.com/xiph/ogg.git
+[submodule "vendor/tremor"]
+	path = vendor/tremor
+	url = https://github.com/libsdl-org/tremor.git

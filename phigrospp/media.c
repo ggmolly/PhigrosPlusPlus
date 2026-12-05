@@ -1,5 +1,5 @@
-// decodes a song (opus in webm, or anything else the system reads) into samples for an AudioClip, since the game has
-// no audio decoder of its own. it runs on a thread so the game keeps drawing meanwhile
+// decodes a song (opus in webm, ogg vorbis, or anything else the system reads) into samples for an AudioClip, since
+// the game has no audio decoder of its own. it runs on a thread so the game keeps drawing meanwhile
 #include <fcntl.h>
 #include <pthread.h>
 #include <stdatomic.h>
@@ -16,12 +16,13 @@
 #include <media/NdkMediaExtractor.h>
 #endif
 
+#include "ivorbisfile.h"
 #include "lauxlib.h"
 #include "opus.h"
 #include "phigrospp.h"
 
 static const char *DECODE_MT = "phigrospp.Decode";
-static const char NOT_OPUS[] = "not opus in webm";
+static const char OTHER[] = "another format";  // what a decoder says of a file that isn't its own
 
 typedef struct {
   pthread_t thread;
@@ -63,7 +64,7 @@ static bool vint(const uint8_t **at, const uint8_t *end, bool id, uint64_t *valu
 }
 
 // decodes opus in webm in the process with libopus, the system's decoder is much slower on android. the encoder's
-// first pre-skip samples are dropped, as players do. NOT_OPUS for any other file
+// first pre-skip samples are dropped, as players do. OTHER for any other file
 static const char *webm(Job *job, const uint8_t *at, const uint8_t *end) {
   const uint8_t *head = NULL;  // OpusHead: "OpusHead", version, channels, pre-skip (u16le)...
   uint64_t id, size, number = 0, track = 0, scale = 1000000;
@@ -74,7 +75,7 @@ static const char *webm(Job *job, const uint8_t *at, const uint8_t *end) {
   const char *why = NULL;
   for (bool first = true; at < end && !why && !atomic_load(&job->cancel); first = false) {
     bool read = vint(&at, end, true, &id) && vint(&at, end, false, &size);
-    if (first && (!read || id != EBML)) return NOT_OPUS;
+    if (first && (!read || id != EBML)) return OTHER;
     if (!read) why = "broken webm";
     else if (id == SEGMENT || id == INFO || id == TRACKS || id == TRACK || id == CLUSTER || id == GROUP) continue;
     // also catches a leaf of unknown size, all ones
@@ -100,7 +101,7 @@ static const char *webm(Job *job, const uint8_t *at, const uint8_t *end) {
       head = data;
     } else if (id == SIMPLE_BLOCK || id == BLOCK) {
       if (!decoder) {
-        if (!track || !head) return NOT_OPUS;
+        if (!track || !head) return OTHER;
         int error;
         job->channels = head[9], job->rate = 48000;
         if (job->channels > 2) why = "more than 2 channels";
@@ -128,6 +129,38 @@ static const char *webm(Job *job, const uint8_t *at, const uint8_t *end) {
   }
   if (decoder) opus_decoder_destroy(decoder);
   return why ? why : decoder ? NULL : "no audio";
+}
+
+typedef struct {
+  const uint8_t *at, *end;
+} Bytes;
+
+static size_t read_bytes(void *to, size_t size, size_t count, void *from) {
+  Bytes *bytes = from;
+  size_t n = (size_t)(bytes->end - bytes->at) / size;
+  if (n > count) n = count;
+  memcpy(to, bytes->at, n * size);
+  bytes->at += n * size;
+  return n;
+}
+
+// decodes ogg vorbis in the process with tremor: ios doesn't read it and android's decoder is much slower. OTHER for
+// any other file
+static const char *vorbis(Job *job, const uint8_t *at, const uint8_t *end) {
+  Bytes bytes = {at, end};
+  OggVorbis_File file;
+  if (ov_open_callbacks(&bytes, &file, NULL, 0, (ov_callbacks){.read_func = read_bytes})) return OTHER;
+  vorbis_info *info = ov_info(&file, -1);
+  job->channels = info->channels, job->rate = (int32_t)info->rate;
+  char buffer[16384];
+  const char *why = NULL;
+  for (long got = 1; !why && got && !atomic_load(&job->cancel);) {
+    got = ov_read(&file, buffer, sizeof buffer, NULL);
+    if (got > 0) append(job, buffer, (size_t)got);
+    else if (got && got != OV_HOLE) why = "broken vorbis";  // a hole is data lost in the file: what follows plays
+  }
+  ov_clear(&file);
+  return why;
 }
 
 #ifdef __APPLE__
@@ -248,8 +281,10 @@ static void *decode(void *arg) {
   if (fd < 0 || fstat(fd, &st) || (data = mmap(NULL, st.st_size, PROT_READ, MAP_PRIVATE, fd, 0)) == MAP_FAILED) {
     job->error = "can't open the file";
   } else {
-    job->error = webm(job, data, (uint8_t *)data + st.st_size);
-    if (job->error == NOT_OPUS) job->error = system_decode(job, fd, st.st_size);
+    const uint8_t *end = (uint8_t *)data + st.st_size;
+    job->error = webm(job, data, end);
+    if (job->error == OTHER) job->error = vorbis(job, data, end);
+    if (job->error == OTHER) job->error = system_decode(job, fd, st.st_size);
     if (!job->error && atomic_load(&job->cancel)) job->error = "cancelled";
   }
   if (data != MAP_FAILED) munmap(data, st.st_size);

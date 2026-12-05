@@ -11,8 +11,22 @@ DOBBY=$MOD/vendor/dobby # github.com/jmpews/Dobby at b0176de574, later commits d
 NACL=$MOD/vendor/tweetnacl # tweetnacl.cr.yp.to 20140427
 OPUS=$MOD/vendor/opus # github.com/xiph/opus at v1.6.1, the linker drops all but the decoder
 TINF=$MOD/vendor/tinf # github.com/jibsen/tinf at v1.2.1, inflates the block areas of .phc charts
+OGG=$MOD/vendor/ogg # github.com/xiph/ogg at v1.3.6, the pages tremor reads its packets from
+# gitlab.xiph.org/xiph/tremor at 820fb3237e (it has no releases), from github.com/libsdl-org/tremor since xiph's gitlab
+# is often down. decodes ogg vorbis with integers, at half the size of libvorbis
+TREMOR=$MOD/vendor/tremor
 OUT=$MOD/build
-mkdir -p "$OUT"
+mkdir -p "$OUT/ogg"
+# the integer types libogg's configure would write, its os_types.h asks for them on android
+cat > "$OUT/ogg/config_types.h" <<'TYPES'
+#include <stdint.h>
+typedef int16_t ogg_int16_t;
+typedef uint16_t ogg_uint16_t;
+typedef int32_t ogg_int32_t;
+typedef uint32_t ogg_uint32_t;
+typedef int64_t ogg_int64_t;
+typedef uint64_t ogg_uint64_t;
+TYPES
 
 if [[ $GAME == ios:* ]]; then
   SDK=${IOS_SDK:?run it in the nix shell of shell.nix}
@@ -32,7 +46,9 @@ if [[ $GAME == ios:* ]]; then
 else
   NDK=${ANDROID_NDK:?run it in the nix shell of shell.nix}
   PLATFORM=android LIB=libphigrospp.so
-  CC=("$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android24-clang")
+  # android's sys/types.h doesn't say the byte order tremor's misc.h takes from it (the vendored code stays as it is)
+  CC=("$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android24-clang" -DBYTE_ORDER=1234
+    -DLITTLE_ENDIAN=1234)
   DOBBY_FLAGS=(-DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" -DANDROID_ABI=arm64-v8a
     -DANDROID_PLATFORM=android-24 -DPlugin.SymbolResolver=OFF)
   LINK=(-l:libc++_static.a -l:libc++abi.a -llog -lmediandk -ldl -Wl,--gc-sections -Wl,--exclude-libs,ALL
@@ -59,14 +75,19 @@ node -e '
 ' "$OUT/phigrospp.bundle" "$SRC/release.pub" > "$OUT/bundle.h"
 
 sources=()
-for file in "$LUA"/*.c "$OPUS"/src/*.c "$OPUS"/celt/*.c "$OPUS"/silk/*.c; do
-  case $(basename "$file") in lua.c | ltests.c | onelua.c | *_demo.c | *_compare.c) ;; *) sources+=("$file") ;; esac
+for file in "$LUA"/*.c "$OPUS"/src/*.c "$OPUS"/celt/*.c "$OPUS"/silk/*.c "$OGG"/src/*.c "$TREMOR"/*.c; do
+  case $(basename "$file") in
+    lua.c | ltests.c | onelua.c | *_demo.c | *_compare.c | *_example.c) ;;
+    *) sources+=("$file") ;;
+  esac
 done
 
-# -ffile-prefix-map keeps the folder it's built in out of the lib (tinf's asserts name their file)
+# -ffile-prefix-map keeps the folder it's built in out of the lib (tinf's asserts name their file). the last two
+# warnings are tremor's: its tables are const twice and it takes abs() of a long
 "${CC[@]}" -shared -fPIC -O2 -std=gnu11 -fvisibility=hidden -Wall -Wno-unused-function -ffile-prefix-map="$MOD"=. \
+  -Wno-duplicate-decl-specifier -Wno-absolute-value \
   -DTHUNKS=1024 -DLUA_USE_POSIX -DOPUS_BUILD -DOPUS_EXPORT= -DUSE_ALLOCA -DHAVE_LRINTF -DHAVE_LRINT -DLUA_USE_DLOPEN -DNATIVE="$(cat "$SRC/NATIVE")" -DGAME="\"$GAME\"" \
-  -I"$LUA" -I"$DOBBY/include" -I"$NACL" -I"$TINF/src" -I"$OPUS/include" -I"$OPUS/celt" -I"$OPUS/silk" -I"$OPUS/silk/float" -I"$OUT" \
+  -I"$LUA" -I"$DOBBY/include" -I"$NACL" -I"$TINF/src" -I"$OPUS/include" -I"$OPUS/celt" -I"$OPUS/silk" -I"$OPUS/silk/float" -I"$OGG/include" -I"$TREMOR" -I"$OUT" \
   "${sources[@]}" "$TINF/src/tinflate.c" "$SRC/phigrospp.c" "$SRC/$PLATFORM.c" "$SRC/sync.c" "$SRC/bundle.c" "$SRC/phc.c" "$SRC/media.c" \
   "$SRC/thunks.S" "$OUT/dobby-$PLATFORM/libdobby.a" -o "$OUT/${LIB/./.sym.}" -lm "${LINK[@]}"
 # the symbols stay in build/libphigrospp.sym.*, for make profile to name its functions

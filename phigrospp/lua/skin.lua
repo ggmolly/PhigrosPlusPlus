@@ -16,7 +16,7 @@ local SOUNDS = { tap = 7, drag = 8, flick = 9 }
 -- by SEPlayer index: the files being decoded, their clips once they are, and the game's own sounds they replaced
 local decoding, clips, original = {}, {}, {}
 
--- hitsound("tap", "tap.ogg"), a file of any format android plays
+-- hitsound("tap", "tap.ogg"), ogg vorbis or any other format the device plays
 function hitsound(kind, file) decoding[SOUNDS[kind]] = phigrospp.decode(phigrospp.resolve(file, 2)) end
 
 -- the game loads its sounds once, in SEPlayer.Start, which may not have run yet when a clip is ready

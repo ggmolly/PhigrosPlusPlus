@@ -1631,7 +1631,7 @@ function phigrospp.charts.remove(code) end
 ---@param id string
 function phigrospp.charts.music(id) end
 
----Any sound Android plays, for tap (also holds), drag or flick.
+---An Ogg Vorbis sound, or any other the device plays, for tap (also holds), drag or flick.
 ---```lua
 ---hitsound("tap", "tap.ogg")
 ---hitsound("flick", "flick.wav")
