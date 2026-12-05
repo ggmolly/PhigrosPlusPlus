@@ -1,6 +1,6 @@
 -- the friends' screen, over the menus: the player's friends and the requests, those online first with what they play.
 -- its top bar goes to the rooms and adds a friend, the bottom right says how the player shows to them (invisible or
--- not, their plays watched or not)
+-- not, their plays watched or not). S.open(pick) shows the friends alone, to pick one
 
 local kit = phigrospp.ui
 local SLOPE = CS.SettingItemsManager.InverseSlope -- the game's slant: sideways per unit of height
@@ -15,6 +15,7 @@ return function(F)
   local TOP = V.top
   local text, action, part = V.text, V.action, V.part
   local open -- whether the player opened it
+  local picking -- what the friend tapped is given, while the screen picks one (S.pick)
 
   local function add()
     local ok, typed = kit.confirm({ title = "Add a friend", input = "Name#0042", yes = "Add",
@@ -53,28 +54,40 @@ return function(F)
 
   local function draw()
     local width, tag = V.width, phigrospp.tag()
-    part("top", tostring(tag), function(root)
-      V.back(root, S.close)
-      V.titles(root, { "Rooms", "Friends" }, "Friends", function()
-        S.close()
-        F.rooms()
+    if picking then
+      part("top", picking.title, function(root)
+        V.back(root, S.close)
+        V.titles(root, { picking.title }, picking.title)
       end)
-      if not tag then
-        return text(root, { width / 2, V.height / 2 }, 44, "Friends need a phigros.tools profile, turn on Sync in the "
-          .. "settings", DIM, 4, { 0.5, 0.5 }) -- MiddleCenter
+    else
+      part("top", tostring(tag), function(root)
+        V.back(root, S.close)
+        V.titles(root, { "Rooms", "Friends" }, "Friends", function()
+          S.close()
+          F.rooms()
+        end)
+        if not tag then
+          return text(root, { width / 2, V.height / 2 }, 44, "Friends need a phigros.tools profile, turn on Sync in "
+            .. "the settings", DIM, 4, { 0.5, 0.5 }) -- MiddleCenter
+        end
+        action(root, { width - 360, TOP + 38 }, 300, "Add a friend", add)
+        text(root, { V.left, 120 }, 28, ("Your friends add you as %s"):format(tag), DIM)
+      end)
+      -- how the player shows to their friends
+      if tag then
+        part("status", ("%s %s"):format(F.invisible(), F.spectating()), function(root)
+          local _, wide = V.checkbox(root, { width - V.left, 120 }, "Allow spectating", F.spectating(),
+            function() F.flip(F.spectating) end)
+          V.checkbox(root, { width - V.left - wide - 48, 120 }, "Appear invisible", F.invisible(),
+            function() F.flip(F.invisible) end)
+        end)
       end
-      action(root, { width - 360, TOP + 38 }, 300, "Add a friend", add)
-      text(root, { V.left, 120 }, 28, ("Your friends add you as %s"):format(tag), DIM)
-    end)
+    end
     if not tag then return end
-    -- how the player shows to their friends
-    part("status", ("%s %s"):format(F.invisible(), F.spectating()), function(root)
-      local _, wide = V.checkbox(root, { width - V.left, 120 }, "Allow spectating", F.spectating(),
-        function() F.flip(F.spectating) end)
-      V.checkbox(root, { width - V.left - wide - 48, 120 }, "Appear invisible", F.invisible(),
-        function() F.flip(F.invisible) end)
-    end)
-    local list, keys = F.friends or {}, { tostring(F.connected()) }
+    local list, keys = {}, { tostring(F.connected()) }
+    for _, f in ipairs(F.friends or {}) do
+      if not picking or f.state == "friend" then list[#list + 1] = f end
+    end
     for i, f in ipairs(list) do
       local playing = f.playing or {}
       keys[i + 1] = ("%s %s %s %s %s %s %s %s"):format(f.player.id, f.player.name, f.player.avatar, f.state, f.online,
@@ -96,7 +109,11 @@ return function(F)
         text(shape.transform, { 138 + name.preferredWidth, ROW / 2 }, 30, ("#%04d"):format(f.player.number), DIM)
         local says, colour = state(f)
         text(shape.transform, { rows.width - 48, ROW / 2 }, 30, says, colour, 5, { 1, 0.5 }, rows.width * 0.5) -- MiddleRight
-        V.tappable(shape, function() tapped(f) end)
+        V.tappable(shape, function()
+          if not picking then return tapped(f) end
+          picking.done(f)
+          S.close()
+        end)
       end
       rows.content.sizeDelta = { 0, #list * STEP + 32 }
     end)
@@ -105,15 +122,16 @@ return function(F)
   -- what shows follows the friends and the scene: the mod calls it at each change
   function S.refresh()
     if not open then return V.hide() end
-    V.show("friends")
+    V.show(picking and "pick" or "friends")
     draw()
   end
 
   -- the rooms' screen leaves its place while this one shows ("friends" tells it)
   function S.showing() return open == true end
 
-  function S.open()
-    open = true
+  -- pick = { title =, done = } shows the friends alone under the title, done(f) gets the one tapped
+  function S.open(pick)
+    open, picking = true, pick
     phigrospp.emit("friends")
     F.wake()
     S.refresh()
@@ -121,7 +139,7 @@ return function(F)
 
   function S.close()
     if not open then return end
-    open = false
+    open, picking = false, nil
     phigrospp.emit("friends")
     S.refresh()
   end

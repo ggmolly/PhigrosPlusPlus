@@ -114,7 +114,7 @@ used most.
 | `finish` | the song ended | its `Stats` |
 | `jump` | the song jumped (`phigrospp.jump`) | the time jumped to |
 | `restart` | the song was put back at its start (`phigrospp.restart`), or a preview became a play (`phigrospp.preview(false)`) | |
-| `replays` | a replay was recorded or deleted | |
+| `replays` | a replay was recorded or deleted | its path |
 | `best` | a recorded play beat or tied the chart's record (with modifiers: the best of the player's replays with the same ones) | its replay's path |
 | `link` | the app was opened or brought back by a `phigrospp://` link (the core plays `play/<song>/<level>?mods=&seed=` and watches `replay/<sha256>` ones, see [[Replays]]) | the url |
 | `room` | the room the player is in changed ([[Rooms]]) | the room, nil once out of it |
@@ -141,6 +141,7 @@ used most.
 ---@overload fun(event: "finish", fn: fun(result: Stats))
 ---@overload fun(event: "jump", fn: fun(t: number))
 ---@overload fun(event: "best", fn: fun(path: string))
+---@overload fun(event: "replays", fn: fun(path: string))
 ---@overload fun(event: "link", fn: fun(url: string))
 function on(event, fn) end
 
@@ -1297,6 +1298,17 @@ function phigrospp.replay.list(id, difficulty) end
 ---@param list table
 ---@return table
 function phigrospp.replay.bests(list) end
+
+---A button of the replays' page (the clock next to the song list's Play), left of its bin, shown for the player's
+---own replays: the function gets the chosen one's header.
+---```lua
+---phigrospp.replay.action("send", function(header)
+---  toast(("%s %s: %07d"):format(header.id, header.difficulty, header.score))
+---end)
+---```
+---@param icon Icon
+---@param fn fun(header: table)
+function phigrospp.replay.action(icon, fn) end
 
 ---The frames of the song being played after the first `from`, as a replay of their own, and how many there are now
 ---(nil, from when none is new): a play streams with it, Rooms sends one twice a second.

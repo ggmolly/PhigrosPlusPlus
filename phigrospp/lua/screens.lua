@@ -1,6 +1,7 @@
--- Phigros++'s own screens over the menus (the rooms, the friends). phigrospp.ui.view(name) is one: a canvas made again
--- in each menu with that menu's font, showing one panel at a time whose parts are drawn again only when what they
--- show changed. pieces are placed in the canvas's units from its bottom left corner: 1080 high and view.width wide
+-- Phigros++'s own screens over the menus and the result screen (the rooms, the friends). phigrospp.ui.view(name) is
+-- one: a canvas made again in each of them with its font, showing one panel at a time whose parts are drawn again
+-- only when what they show changed. pieces are placed in the canvas's units from its bottom left corner: 1080 high
+-- and view.width wide
 
 local UE = CS.UnityEngine
 local kit = phigrospp.ui
@@ -134,8 +135,9 @@ function kit.view(name)
   function V.stage()
     if not il2cpp.alive(canvas) then
       canvas, V.width = kit.screen(name, 32000)
-      local chapters = UE.Object.FindObjectOfType(CS.ChapterSelector)
-      font = chapters and chapters.nowLevel.font or UE.Object.FindObjectOfType(CS.SongSelector).songName.font
+      local chapters, songs = UE.Object.FindObjectOfType(CS.ChapterSelector), UE.Object.FindObjectOfType(CS.SongSelector)
+      font = chapters and chapters.nowLevel.font or songs and songs.songName.font
+        or UE.Object.FindObjectOfType(CS.LevelOverControl).songsName.font
     end
     return canvas
   end

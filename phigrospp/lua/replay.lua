@@ -303,7 +303,7 @@ phigrospp.replay = {
   end,
   delete = function(path)
     assert(os.remove(path))
-    phigrospp.emit("replays")
+    phigrospp.emit("replays", path)
   end,
   -- the best entry of a list() for each set of modifiers its replays were played with, by their bits
   bests = function(list)
@@ -564,7 +564,7 @@ on("finish", function(result)
   local path, data = ("%s/%d.pigeon"):format(dir, h.date), file.encode(h, recorded, events)
   phigrospp.write(path, data)
   print(("replay: %s, %d frames, %d bytes"):format(path, #recorded, #data))
-  phigrospp.emit("replays")
+  phigrospp.emit("replays", path)
   if mods == 0 then
     kept = { path = path, score = h.score, chart = chart }
   elseif not phigrospp.charts.custom(chart.id) and (not best or h.score >= best.header.score) then

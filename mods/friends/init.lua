@@ -1,6 +1,6 @@
--- friends: players of phigros.tools who see each other online and what they play, watch each other's plays live and
--- invite each other into their room. the game keeps one socket to phigros.tools while it runs (its server/friends.ts
--- says what goes through it). their screen (screen.lua) goes with the rooms': the chapter screen's tab opens both, and
+-- friends: players of phigros.tools who see each other online and what they play, watch each other's plays live,
+-- invite each other into their room and challenge each other to beat a replay. the game keeps one socket to
+-- phigros.tools while it runs (its server/friends.ts says what goes through it). their screen (screen.lua) goes with the rooms': the chapter screen's tab opens both, and
 -- so does the avatar at the top right of the song list
 
 local UE = CS.UnityEngine
@@ -14,9 +14,14 @@ local ERRORS = {
   self = { "You can't add yourself", "Type a friend's name and number instead." },
   full = { "Your friends list is full", "It takes 200 friends and requests, remove some first." },
   slow = { "Not so fast", "You asked for a lot in a short time, try again in a minute." },
+  unsent = { "This replay isn't on phigros.tools", "A challenge is a replay phigros.tools verified. A new one is "
+    .. "sent right after its play while Sync uploads replays: try again in a moment." },
+  unverified = { "This replay wasn't verified", "phigros.tools judged its touches to another result than the one "
+    .. "recorded, so it can't be a challenge." },
 }
 -- seconds before the same news of the same player is told again: a request once, however often it's made again
-local QUIET = { request = math.huge, friend = 0, presence = 60, invite = 30, beaten = 0 }
+local QUIET = { request = math.huge, friend = 0, presence = 60, invite = 30, beaten = 0, challenge = 0, settled = 0 }
+local KEPT = { settled = true } -- told once the song ends instead of dropped: phigros.tools kept it for the player
 
 local INVISIBLE, SPECTATING = "Appear invisible to my friends", "Allow my friends to spectate me"
 local invisible, spectating = setting(INVISIBLE, false), setting(SPECTATING, true)
@@ -38,11 +43,14 @@ local play
 local watching
 local inRoom -- a room streams its plays itself, and its matches come before a friend's play
 local told = {} -- when each news of each player was last told
+local accepted -- the challenge the player started: { id =, level =, mods =, seed = }
+local challenges = {} -- those heard outside of a menu, told in the next one, where their toast can be tapped
 
 local function send(message) socket.send(message) end
 
 local function status()
-  send({ t = "status", visible = not invisible(), spectating = spectating(), rivals = RIVALS[rivals()] })
+  send({ t = "status", visible = not invisible(), spectating = spectating(), rivals = RIVALS[rivals()],
+    challenges = true })
 end
 
 local function friend(id)
@@ -52,10 +60,10 @@ local function friend(id)
 end
 
 -- what a player did (news: a key of QUIET), after their avatar, name and number. what happens during a song is old
--- news once it ends, and nobody fills the screen by doing the same thing over and over
+-- news once it ends (but what's KEPT), and nobody fills the screen by doing the same thing over and over
 local function tell(player, news, did, seconds, tap)
   local key = player.id .. news
-  if playing() or now() - (told[key] or -math.huge) < QUIET[news] then return end
+  if playing() and not KEPT[news] or now() - (told[key] or -math.huge) < QUIET[news] then return end
   told[key] = now()
   toast(("%s#%04d %s"):format(player.name, player.number, did), { avatar = player.avatar, seconds = seconds,
     tap = tap and function()
@@ -196,6 +204,50 @@ function heard.beaten(m)
   end)
 end
 
+-- 1234567 as 1,234,567
+local function thousands(n) return (tostring(n):reverse():gsub("(%d%d%d)", "%1,"):reverse():gsub("^,", "")) end
+
+-- the game's chart of a song of the site, whose ids drop the game's .0
+local function chartOf(id) return song(id) or song(id .. ".0") end
+
+-- a friend challenges the player to beat their replay: the toast plays its chart with its modifiers and seed
+function heard.challenge(m)
+  if not MENUS[scene()] then
+    challenges[#challenges + 1] = m
+    return
+  end
+  local chart = chartOf(m.song)
+  local score = phigrospp.modifiers.total(m.score, m.mods)
+  tell(m.player, "challenge", ("challenges you: %07d on %s %s"):format(score, chart and chart.name or m.song, m.level),
+    10, function()
+      if inRoom or not chart or not phigrospp.unlocked(chart.id, m.level) then
+        return toast(inRoom and "Leave your room to play a challenge"
+          or "You don't have this chart unlocked, so the challenge can't be played")
+      end
+      screen.close()
+      accepted = { id = chart.id, level = m.level, mods = m.mods, seed = m.seed }
+      phigrospp.play(chart.id, m.level, m.mods, m.seed)
+    end)
+end
+
+-- a challenge was settled by the verified play of the one challenged
+function heard.settled(m)
+  local chart = chartOf(m.song)
+  local on = ("%s %s"):format(chart and chart.name or m.song, m.level)
+  local margin = m.result - m.score
+  local by = thousands(math.abs(margin))
+  local did
+  if m.sent then
+    did = margin > 0 and ("beat your challenge on %s by %s"):format(on, by)
+      or margin < 0 and ("fell %s short of your challenge on %s"):format(by, on)
+      or ("tied your challenge on %s"):format(on)
+  else
+    did = ("challenged you on %s: %s"):format(on, margin > 0 and "you beat it by " .. by
+      or margin < 0 and ("you fell %s short"):format(by) or "you tied")
+  end
+  tell(m.player, "settled", did, 8)
+end
+
 -- a friend refused is told why. anything else ends the connection for good: the player joined from another device,
 -- or the server doesn't know this one. opening the screen makes it again
 function heard.error(m)
@@ -214,6 +266,7 @@ end, true)
 -- the player's own plays: a replay watched isn't one, nor a friend's play
 on("song", function()
   if watching then watching.started = true end
+  if accepted then accepted.started = true end
   if not phigrospp.replay.state() then tellPlay() end
 end)
 
@@ -228,9 +281,62 @@ end)
 every(0.5, stream)
 on("finish", stream)
 
--- back in a menu, the play watched is over
+-- back in a menu, the play watched is over, and so is the challenge played
 on("scene", function(name)
   if watching and watching.started and MENUS[name] then watch(nil) end
+  if accepted and accepted.started and MENUS[name] then accepted = nil end
+  if not MENUS[name] then return end
+  local queued = challenges
+  challenges = {}
+  for _, m in ipairs(queued) do heard.challenge(m) end
+end)
+
+-- a challenge's play goes to phigros.tools even when it's no best: its verdict settles the challenge
+on("replays", function(path)
+  local chart, mods, seed = playing(), phigrospp.modifiers.play()
+  local c = accepted
+  if c and chart and chart.id == c.id and chart.difficulty == c.level and mods == c.mods and seed == c.seed then
+    phigrospp.emit("best", path)
+  end
+end)
+
+-- a friend picked on the friends' screen is challenged to beat a replay of the player's (its header)
+local function challenge(h)
+  if phigrospp.charts.custom(h.id) then return toast("Only the game's own charts can be challenges") end
+  if not phigrospp.tag() then return toast("Challenges need a phigros.tools profile, turn on Sync in the settings") end
+  screen.open({ title = "Challenge a friend", done = function(f)
+    send({ t = "challenge", player = f.player.id, song = h.id, level = h.difficulty, mods = h.mods, score = h.score })
+    toast(("%s#%04d is challenged to beat your %07d"):format(f.player.name, f.player.number,
+      phigrospp.modifiers.total(h.score, h.mods)), { avatar = f.player.avatar })
+  end })
+end
+
+phigrospp.replay.action("trophy", challenge)
+
+-- the result screen of a play whose replay goes to phigros.tools offers it as a challenge, right of its retry button
+local offered -- that replay's path, until the result screen shows
+local function offer()
+  local over = offered and scene() == "LevelOver" and UE.Object.FindObjectOfType(CS.LevelOverControl)
+  if not over then return end
+  local path = offered
+  offered = nil
+  local retry = over.retryButton:GetComponent(UE.RectTransform)
+  if retry:Find("phigrospp-challenge") then return end -- a challenge's play is told best twice
+  local high = retry.rect.m_Height
+  local plate = ui.bar(retry, "phigrospp-challenge", { retry.rect.m_Width + 24, high }, { 420, high }, ui.colours.faint)
+  local label = ui.text(plate.transform, "Text", over.songsName.font, { 210, high / 2 }, { 0, 0 }, 34, 4,
+    { 0.5, 0.5 }) -- MiddleCenter
+  label.text = "Challenge a friend"
+  ui.tappable(plate, function() challenge(phigrospp.replayfile.header(phigrospp.read(path))) end)
+end
+
+on("best", function(path)
+  offered = path
+  offer()
+end)
+
+on("scene", function(name)
+  if name == "LevelOver" then offer() elseif name ~= "Level" then offered = nil end
 end)
 
 on("room", function(room) inRoom = room ~= nil end)

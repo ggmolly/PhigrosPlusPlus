@@ -1,8 +1,8 @@
 -- the replays of a chart: a clock next to the song list's play button slides in a page made like the song list, with
 -- the player's replays and the chart's top 50 on phigros.tools where the songs are (date, time, accuracy and grade)
 -- and the chosen one's result on the right. its play button watches the replay, the bin left of it deletes one of the
--- player's. checkboxes in the top bar show only the player's, or the plays with modifiers: those have their own top
--- 50, by the total their modifiers give
+-- player's, the buttons mods add (phigrospp.replay.action) go left of it. checkboxes in the top bar show only the
+-- player's, or the plays with modifiers: those have their own top 50, by the total their modifiers give
 
 local UE = CS.UnityEngine
 local replay, kit, find, modifiers = phigrospp.replay, phigrospp.ui, phigrospp.find, phigrospp.modifiers
@@ -20,6 +20,11 @@ local sort, descending, onlyMine = "date", true, false
 local modded -- whether the page lists the plays with modifiers, or the ones without
 
 local chart = phigrospp.selected
+
+local actions = {} -- what mods do with the player's own replays: { icon =, fn = }
+
+-- a button of the replays' page for the player's own replays, left of its bin: fn(header) gets the chosen one's
+function replay.action(icon, fn) actions[#actions + 1] = { icon = icon, fn = fn } end
 
 -- what a play counts for: its score, times what its modifiers give
 local function total(h) return modifiers.total(h.score, h.mods) end
@@ -206,7 +211,7 @@ local function show(id, difficulty, entries, with)
   local s = { stats = {}, page = page, entries = entries, asked = { [with] = true } }
   local shown -- the entries listed, sorted
   local levelY -- where the game puts the selected row's level, the grade replacing it moves up from there when it's φ
-  local bin
+  local bin, own -- the bin and the actions, shown for the player's replays
   local rows = {
     row = function(row, i)
       local entry = shown[i]
@@ -230,7 +235,7 @@ local function show(id, difficulty, entries, with)
     select = function(i)
       s.selected = shown[i]
       result(s, s.selected)
-      bin:SetActive(s.selected.mine == true)
+      for _, button in ipairs(own) do button:SetActive(s.selected.mine == true) end
       download(s)
     end,
   }
@@ -308,6 +313,10 @@ local function show(id, difficulty, entries, with)
   end)
   bin:GetComponent(CS.Lean.Gui.LeanPolygon).color = kit.danger
   find(bin.transform, "phigrospp-icon"):GetComponent(UE.UI.Image).color = { 1, 1, 1, 1 }
+  own = { bin }
+  for i, action in ipairs(actions) do
+    own[i + 1] = kit.sideButton(play, i + 1, kit.icon(action.icon), function() action.fn(s.selected.header) end)
+  end
   judgements(cover, selector.songName.font, s.stats)
   s.refill()
   return s
