@@ -88,9 +88,7 @@ end
 -- a check on a downloaded chart, Update when PhiZone has a newer file of it
 local function mark(row, width)
   if row.mark then UE.Object.Destroy(row.mark.gameObject) end
-  row.mark = UE.GameObject("phigrospp-phizone-mark"):AddComponent(UE.RectTransform)
-  row.mark:SetParent(row.shape.transform, false)
-  row.mark.anchorMin, row.mark.anchorMax, row.mark.pivot, row.mark.sizeDelta = { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }
+  row.mark = kit.group(row.shape.transform, "phigrospp-phizone-mark")
   local mine = have[row.chart.id]
   if not mine then return end
   if mine.fileChecksum == row.chart.fileChecksum then

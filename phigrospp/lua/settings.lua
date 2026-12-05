@@ -233,14 +233,12 @@ local function dropdown(arrow, font, fontSize, options, current, pick)
   end
   icon.localEulerAngles = { 0, 0, 90 }
   local outside = ui.rect(t, "outside", { 0, 0 }, { 20000, 20000 }, { 0, 0, 0, 0 }, { 0.5, 0.5 })
-  outside.raycastTarget = true
-  phigrospp.click(outside.gameObject:AddComponent(UE.UI.Button), close)
+  ui.tappable(outside, close)
   local width, bars = 0, {}
   for i, option in ipairs(options) do
     local lit = option == current
     local bar = ui.bar(t, option, { 0, 0 }, { 0, DROP_ROW }, lit and { 1, 1, 1, 1 } or DROP_BACK)
-    bar.raycastTarget = true
-    phigrospp.click(bar.gameObject:AddComponent(UE.UI.Button), function()
+    ui.tappable(bar, function()
       close()
       pick(option)
     end)

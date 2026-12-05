@@ -40,9 +40,7 @@ local function show(t)
     -- of its scene
     canvas:GetComponent(UE.Canvas).sortingOrder = 32766
   end
-  local root = UE.GameObject("phigrospp-toast"):AddComponent(UE.RectTransform)
-  root:SetParent(canvas, false)
-  root.anchorMin, root.anchorMax, root.pivot, root.sizeDelta = { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }
+  local root = kit.group(canvas, "phigrospp-toast")
   local art = t.avatar and AVATAR or t.icon and ICON
   local left = PAD + (art and art + 20 or 0)
   local label = kit.text(root, "Text", font, { left, 0 }, { 0, 0 }, TEXT, 3) -- MiddleLeft
@@ -55,8 +53,7 @@ local function show(t)
   t.root, t.group, t.high, t.wide = root, root.gameObject:AddComponent(UE.CanvasGroup), high, left + wide + PAD
   local bar = kit.bar(root, "Bar", { -OFF, high }, { OFF + t.wide + lean, high }, { 0, 0, 0, 0.92 })
   bar.transform:SetAsFirstSibling()
-  bar.raycastTarget = true
-  phigrospp.click(bar.gameObject:AddComponent(UE.UI.Button), function()
+  kit.tappable(bar, function()
     leave(t)
     if t.tap then t.tap() end
   end)

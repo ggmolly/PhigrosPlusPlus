@@ -194,8 +194,7 @@ local DARK = { 0.02, 0.13, 0.17, 1 } -- what's drawn on a lit tile
 local function tile(parent, font, cell, pos, size)
   local ui = phigrospp.ui
   local plate = ui.rect(parent, "phigrospp-dialog-tile", pos, size, { 1, 1, 1, 1 }, { 0, 0 })
-  plate.raycastTarget = true
-  phigrospp.click(plate.gameObject:AddComponent(UE.UI.Button), cell.tap)
+  ui.tappable(plate, cell.tap)
   local icon = ui.rect(plate.transform, "Icon", { size[1] / 2, size[2] - 14 }, { 76, 76 }, cell.colour, { 0.5, 1 })
   icon.sprite = cell.icon
   local label = ui.text(plate.transform, "Label", font, { size[1] / 2, 46 }, { size[1], 36 }, 30, 4, { 0.5, 0 })
@@ -343,6 +342,18 @@ phigrospp.ui = {
     component.raycastTarget = false
     return component
   end,
+  -- an empty object at its parent's bottom left, to hold others
+  group = function(parent, name)
+    local t = UE.GameObject(name):AddComponent(UE.RectTransform)
+    t:SetParent(parent, false)
+    t.anchorMin, t.anchorMax, t.sizeDelta = { 0, 0 }, { 0, 0 }, { 0, 0 }
+    return t
+  end,
+  -- makes a graphic a button running fn
+  tappable = function(shape, fn)
+    shape.raycastTarget = true
+    phigrospp.click(shape.gameObject:AddComponent(UE.UI.Button), fn)
+  end,
   rect = function(parent, name, pos, size, colour, pivot)
     local image = phigrospp.ui.place(parent, name, UE.UI.Image, pos, size, pivot)
     image.color = colour
@@ -355,6 +366,8 @@ phigrospp.ui = {
     spinners[#spinners + 1] = { transform = image.transform }
     return image
   end,
+  -- the font of the score, in a song
+  scoreFont = function() return UE.Object.FindObjectOfType(CS.ScoreControl).score.font end,
   -- alignment is a TextAnchor, text overflows its box
   text = function(parent, name, font, pos, size, fontSize, alignment, pivot)
     local text = phigrospp.ui.place(parent, name, UE.UI.Text, pos, size, pivot)

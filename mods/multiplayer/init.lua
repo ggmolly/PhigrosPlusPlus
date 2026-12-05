@@ -241,7 +241,7 @@ on("song", function()
   if not scores() then return end
   local u = UE.Screen.height / 1080
   local canvas = ui.overlay("phigrospp-room-scores", 32000).transform
-  local font = UE.Object.FindObjectOfType(CS.ScoreControl).score.font
+  local font = ui.scoreFont()
   board = {}
   for i = 1, 8 do
     board[i] = ui.text(canvas, "phigrospp-room-score", font, { 36 * u, (700 - i * 44) * u }, { 0, 0 }, 28 * u, 3) -- MiddleLeft

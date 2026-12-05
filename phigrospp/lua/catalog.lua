@@ -164,10 +164,7 @@ local function facts(parent, pos, fontSize, values, repo, stars)
   text(parent, { x + fontSize * 1.15, pos[2] }, fontSize, tostring(stars), DIM)
 end
 
-local function tappable(shape, fn)
-  shape.raycastTarget = true
-  phigrospp.click(shape.gameObject:AddComponent(UE.UI.Button), fn)
-end
+local tappable = kit.tappable
 
 -- how many characters the game counts in a text: its strings are utf-16
 local function units(value)

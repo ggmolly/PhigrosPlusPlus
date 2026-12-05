@@ -58,13 +58,7 @@ local function visible(notes, from, to, longest, each)
   end
 end
 
--- an empty object at its parent's bottom left, to hold others
-local function group(parent, name)
-  local t = UE.GameObject(name):AddComponent(UE.RectTransform)
-  t:SetParent(parent, false)
-  t.anchorMin, t.anchorMax, t.sizeDelta = { 0, 0 }, { 0, 0 }, { 0, 0 }
-  return t
-end
+local group = kit.group
 
 -- rects made once and placed again each frame, only those placed showing: { put(x, y, w, h, colour), done() }. a
 -- pool draws over the ones made before it
@@ -170,8 +164,7 @@ end
 -- a plate running fn when tapped, with a text or one of ICONS (or kit.icon's): { plate, text or icon, light(on) }
 local function button(parent, x, y, w, h, label, fn)
   local b = { plate = kit.rect(parent, "editor-button", { x, y }, { w, h }, FAINT, { 0, 0.5 }) }
-  b.plate.raycastTarget = true
-  phigrospp.click(b.plate.gameObject:AddComponent(UE.UI.Button), fn)
+  kit.tappable(b.plate, fn)
   if label.icon then
     local size = math.min(w, h) * 0.6
     b.icon = kit.rect(b.plate.transform, "editor-icon", { w / 2, h / 2 }, { size, size }, WHITE, { 0.5, 0.5 })
@@ -484,7 +477,7 @@ local function build()
   local stageW, stageH = W * s, H * s
   local low = H - TOP - stageH -- the strip under the stage
   ed.canvas, ed.viewport = canvas, { 0, low / H, s, s }
-  ed.font = UE.Object.FindObjectOfType(CS.ScoreControl).score.font
+  ed.font = kit.scoreFont()
   phigrospp.viewport(ed.viewport)
 
   -- the top bar

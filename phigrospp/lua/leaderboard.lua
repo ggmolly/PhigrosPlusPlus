@@ -51,7 +51,6 @@ local function row(s, entry)
   local y = #s.rows * STEP
   local shape = kit.bar(s.list.rows, "phigrospp-leaderboard-row", { -y * SLOPE, -y }, { s.list.width, ROW },
     mine and WHITE or { 1, 1, 1, 0.08 })
-  shape.raycastTarget = true
   local function text(x, size, alignment, pivot, value, colour)
     local t = kit.text(shape.transform, "phigrospp-leaderboard-text", font, { x, ROW / 2 }, { 0, 0 }, size, alignment, pivot)
     t.text, t.color, t.supportRichText = value, colour, false
@@ -62,7 +61,7 @@ local function row(s, entry)
   local name = text(212, 40, 3, { 0, 0.5 }, player.name, ink) -- MiddleLeft
   text(220 + name.preferredWidth, 32, 3, { 0, 0.5 }, ("#%04d"):format(player.number), mine and { 0, 0, 0, 0.5 } or DIM)
   text(s.list.width - 48, 40, 5, { 1, 0.5 }, ("%.2f"):format(entry.rks), ink)
-  phigrospp.click(shape.gameObject:AddComponent(UE.UI.Button), function()
+  kit.tappable(shape, function()
     UE.Application.OpenURL(("%s/players/%s"):format(phigrospp.site, player.id))
   end)
   s.rows[#s.rows + 1] = shape.gameObject

@@ -578,7 +578,7 @@ function View.action(parent, pos, width, label, fn, lit) end
 ---@param fn fun()
 function View.back(root, fn) end
 
----Makes anything a button.
+---Makes anything a button, as `ui.tappable` does.
 ---```lua
 ---local box = ui.rect(parent, "my-tap", { 0, 0 }, { 200, 80 }, { 0, 0, 0, 0 })
 ---view.tappable(box, function() toast("Tapped") end)
@@ -801,6 +801,24 @@ function ui.place(parent, name, kind, pos, size, pivot) end
 ---@return Image image
 function ui.rect(parent, name, pos, size, colour, pivot) end
 
+---An empty object at its parent's bottom left, to hold others: destroying it takes them all.
+---```lua
+---local row = ui.group(parent, "my-row")
+---ui.rect(row, "my-dot", { 20, 20 }, { 10, 10 }, ui.colours.red)
+---```
+---@param parent Unity
+---@param name string
+---@return RectTransform group
+function ui.group(parent, name) end
+
+---Makes a graphic (`ui.rect`, `ui.text`...) a button running `fn` when tapped.
+---```lua
+---ui.tappable(ui.rect(parent, "my-tap", { 0, 0 }, { 200, 80 }, { 0, 0, 0, 0 }), function() toast("Tapped") end)
+---```
+---@param shape Unity
+---@param fn fun()
+function ui.tappable(shape, fn) end
+
 ---A Text in white, placed like `ui.place`, its text overflowing its box. `alignment` is a TextAnchor.
 ---```lua
 ---local label = ui.text(parent, "my-label", font, { 40, 40 }, { 0, 0 }, 32, 3) -- MiddleLeft
@@ -816,6 +834,13 @@ function ui.rect(parent, name, pos, size, colour, pivot) end
 ---@param pivot? Vector
 ---@return Text text
 function ui.text(parent, name, font, pos, size, fontSize, alignment, pivot) end
+
+---The font of the score, in a song.
+---```lua
+---on("song", function() ui.text(canvas, "my-label", ui.scoreFont(), { 40, 40 }, { 0, 0 }, 32, 3).text = "Hi" end)
+---```
+---@return Unity font
+function ui.scoreFont() end
 
 ---A canvas over everything in any scene, 1080 units high like the game's menus and `width` wide, whose buttons take
 ---taps.

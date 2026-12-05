@@ -94,10 +94,7 @@ local function keyOf(items)
   return table.concat(parts, "\n")
 end
 
-local function tappable(image, fn)
-  image.raycastTarget = true
-  phigrospp.click(image.gameObject:AddComponent(UE.UI.Button), fn)
-end
+local tappable = kit.tappable
 
 local function label(parent, font, pos, size, value, colour, alignment, pivot)
   local t = kit.text(parent, "editor-pair-text", font, pos, { 0, 0 }, size, alignment or 3, pivot) -- MiddleLeft
@@ -158,9 +155,7 @@ on("update", function()
   if key == shown.key then return end
   shown.key = key
   if shown.root then UE.Object.Destroy(shown.root.gameObject) end
-  local root = UE.GameObject("editor-pair-content"):AddComponent(UE.RectTransform)
-  root:SetParent(shown.panel.transform, false)
-  root.anchorMin, root.anchorMax, root.sizeDelta = { 0, 0 }, { 0, 0 }, { 0, 0 }
+  local root = kit.group(shown.panel.transform, "editor-pair-content")
   shown.root = root
   draw(root, shown.font, shown.width, items)
 end)

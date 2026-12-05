@@ -38,8 +38,7 @@ end
 
 -- text in the score's font
 local function label(parent, name, pos, size, fontSize, alignment, pivot)
-  local font = UE.Object.FindObjectOfType(CS.ScoreControl).score.font
-  return kit.text(parent, name, font, pos, size, fontSize, alignment, pivot)
+  return kit.text(parent, name, kit.scoreFont(), pos, size, fontSize, alignment, pivot)
 end
 
 -- a screen space canvas over the song, under the taps

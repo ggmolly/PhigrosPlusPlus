@@ -41,8 +41,7 @@ function kit.checkbox(parent, name, font, pos, size, label, checked, fn)
   tick(checked)
   local area = kit.rect(parent, name .. "-area", { pos[1] + size * 0.8, pos[2] }, { wide + size * 3.4, size * 2.8 },
     { 0, 0, 0, 0 }, { 1, 0.5 })
-  area.raycastTarget = true
-  phigrospp.click(area.gameObject:AddComponent(UE.UI.Button), fn)
+  kit.tappable(area, fn)
   return tick, wide + size * 1.7
 end
 
@@ -82,10 +81,7 @@ function kit.view(name)
     return image
   end
 
-  function V.tappable(shape, fn)
-    shape.raycastTarget = true
-    phigrospp.click(shape.gameObject:AddComponent(UE.UI.Button), fn)
-  end
+  V.tappable = kit.tappable
 
   -- a slanted bar from its top left corner with a text in its middle, which is left of its box's: its bottom leans
   function V.plate(parent, pos, size, colour, fontSize, label, ink)
@@ -131,9 +127,7 @@ function kit.view(name)
     local p = parts[part]
     if p and p.key == key then return end
     if p then UE.Object.Destroy(p.root.gameObject) end
-    local root = UE.GameObject(("%s-%s"):format(name, part)):AddComponent(UE.RectTransform)
-    root:SetParent(panel.transform, false)
-    root.anchorMin, root.anchorMax, root.sizeDelta = { 0, 0 }, { 0, 0 }, { 0, 0 } -- the panel's bottom left corner
+    local root = kit.group(panel.transform, ("%s-%s"):format(name, part))
     parts[part] = { key = key, root = root }
     draw(root)
   end
