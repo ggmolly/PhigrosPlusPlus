@@ -1439,7 +1439,7 @@ function stats() end
 ---@return Touch[]
 function touches() end
 
----True while a replay plays.
+---True while a replay plays, from its `on("song")` (its Preparing screen) on.
 ---```lua
 ---on("hit", function(hit)
 ---  if replaying() then return end -- only the player's own plays

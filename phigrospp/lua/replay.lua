@@ -49,7 +49,8 @@ function touches()
   return level.progressControl.isPlaying and not playback.judging and serving.touches or {}
 end
 
-function replaying() return serving ~= nil end
+-- from on("song") on: its frames are only served once the replay plays
+function replaying() return mode == "watch" end
 
 -- what every replay was played with, read once: see replayfile.lua's header
 local environment
