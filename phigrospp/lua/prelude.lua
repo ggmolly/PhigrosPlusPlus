@@ -462,10 +462,11 @@ on("update", function()
 end)
 
 -- a game update breaks built-in mods as they load first, so they're required through fault. the bridge requires every
--- mod, those of phigros++/mods/ are left to it
+-- mod, those of phigros++/mods/ are left to it, and so is a name the bundle doesn't have (a folder still being pushed)
 local required = require
 function require(name)
-  if package.searchpath(name, package.path) then return required(name) end
+  local builtin = phigrospp.bundle["mods/" .. name .. ".lua"] or phigrospp.bundle["mods/" .. name .. "/init.lua"]
+  if not builtin or package.searchpath(name, package.path) then return required(name) end
   return traced(required, name)
 end
 
