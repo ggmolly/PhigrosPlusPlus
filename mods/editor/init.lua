@@ -11,7 +11,6 @@ local ROW, STEP = 96, 112
 local MUSIC = 8 * 1024 * 1024 -- the largest song file
 local LEVELS = { "EZ", "HD", "IN", "AT" }
 local SAVE_AFTER = 3 -- seconds after the open project's last change
-local RELAY = phigrospp.root .. "/editor/relay" -- a relay of one's own while developing it: its ws:// url
 
 local V = kit.view("phigrospp-editor")
 local list = P.list()
@@ -251,7 +250,7 @@ end
 
 function draw()
   -- the socket opens with the editor, and stays for the pair to come back after a reload
-  link = link or newLink(host, CS.System.IO.File.Exists(RELAY) and phigrospp.read(RELAY):match("%S+") or "/api/editor")
+  link = link or newLink(host, "/api/editor")
   V.show("list")
   top()
   V.part("list", #list, function(root)
