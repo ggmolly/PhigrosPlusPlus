@@ -18,9 +18,9 @@ local identity, json, ui = phigrospp.identity, phigrospp.json, phigrospp.ui
 local sync = setting("Sync to phigros.tools", false, { tab = TAB })
 local uploadSave, uploadReplays, uploadPlays, mobileData, unlisted -- the player's toggles, made with the tab's rows
 local chunk = loadfile(PROFILE, "t", {})
--- { id =, name =, number = (as the server has them), intro = the self-introduction the game last showed, linked = this
--- device joined with a code (its key isn't the recovery phrase's), sent = { name =, intro =, avatar =, background =,
--- unlisted = } as they were when last sent }
+-- { id =, name =, number = (as the server has them), intro = the self-introduction the game last showed, siteIntro =
+-- the one the server has (cleaned, nil until it says), linked = this device joined with a code (its key isn't the
+-- recovery phrase's), sent = { name =, intro =, avatar =, background =, unlisted = } as they were when last sent }
 local profile = chunk and chunk()
 local name, intro -- what the game shows, seen each time it reads them
 -- the self-introduction of a player who never wrote one (GameInformation.GetSelfIntro), sent as none
@@ -88,11 +88,14 @@ local FIELDS = { "name", "intro", "avatar", "background", "unlisted" }
 local function saveProfile(p, sent, linked)
   local known = intro or profile and profile.intro or ""
   if linked == nil then linked = profile and profile.linked or false end
-  profile = { id = p.id, name = p.name, number = math.tointeger(p.number), intro = known, linked = linked, sent = sent }
+  local siteIntro = p.intro or profile and profile.siteIntro
+  profile = { id = p.id, name = p.name, number = math.tointeger(p.number), intro = known, siteIntro = siteIntro,
+    linked = linked, sent = sent }
   local fields = {}
   for _, field in ipairs(FIELDS) do fields[#fields + 1] = ("%s = %q"):format(field, sent[field]) end
-  phigrospp.write(PROFILE, ("return { id = %q, name = %q, number = %d, intro = %q, linked = %s, sent = { %s } }\n")
-    :format(profile.id, profile.name, profile.number, known, linked, table.concat(fields, ", ")))
+  phigrospp.write(PROFILE, ("return { id = %q, name = %q, number = %d, intro = %q, siteIntro = %q, linked = %s, "
+    .. "sent = { %s } }\n"):format(profile.id, profile.name, profile.number, known, siteIntro, linked,
+    table.concat(fields, ", ")))
 end
 
 -- the profile as it goes to phigros.tools now: the name and intro as last sent until the game reads them
@@ -238,6 +241,21 @@ hook(CS.GameInformation, "GetSelfIntro", {
     update()
   end,
 })
+
+-- the profile as phigros.tools has it, from /api/me or a channel's "profile". a name or intro changed there (on the
+-- site, another device) shows in the game, unless the player changed it here since it was last sent: theirs goes
+function phigrospp.followProfile(p, linked)
+  local now, sent = current(), profile.sent
+  if sync() and p.name ~= profile.name and now.name == sent.name then
+    rename(p.name)
+    sent.name = p.name
+  end
+  if sync() and p.intro and profile.siteIntro and p.intro ~= profile.siteIntro and now.intro == sent.intro then
+    CS.GameInformation.SetSelfIntro(p.intro)
+    intro, sent.intro = p.intro, p.intro
+  end
+  saveProfile(p, sent, linked)
+end
 
 local function saveOutbox()
   local lines = {}
@@ -407,7 +425,7 @@ on("scene", function()
     end
     if status ~= 200 then return end
     local me = json.decode(body)
-    saveProfile(me, profile.sent, me.phrase == false)
+    phigrospp.followProfile(me, me.phrase == false)
     siteOffer = me.offer ~= nil
   end)
 end)
