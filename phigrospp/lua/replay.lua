@@ -20,7 +20,7 @@ local record = setting("Record replays", true)
 
 local level, mode
 local armed, watchNext -- the replay the next song start watches
-local whose -- the name#number of the player of the replay started by watch() or start()
+local whose -- the name#number of the player of the replay started by watch()
 local judged = {} -- the replays (by path) played through once since the game started, see on("song")
 local recorded, events, kept -- recording, and the play just kept until its result screen compares it with the record
 local playback, serving, hooks, simulating, enabled, cross -- watching
@@ -276,15 +276,8 @@ phigrospp.replay = {
       done(path)
     end)
   end,
-  -- starts the selected chart in the song list as that replay of player (name#number, nil when unknown)
+  -- starts that replay of player (name#number, nil when unknown) from any screen, as phigrospp.play does its chart
   watch = function(path, player)
-    armed, whose = path, player
-    local selector = UE.Object.FindObjectOfType(CS.SongSelector)
-    selector.enabled = true -- a page over the song list turns it off
-    selector:NormalStart()
-  end,
-  -- starts that replay from any menu, as phigrospp.play starts its chart
-  start = function(path, player)
     local h = file.header(phigrospp.read(path))
     armed, whose = path, player
     phigrospp.play(h.id, h.difficulty, h.mods, h.seed)
@@ -624,23 +617,26 @@ on("leave", function()
   mode = nil
 end)
 
--- a song started by watch() is that replay. the flag lives from there to the song, through the scenes in between
-hook(CS.SongSelector, "NormalStart", {
-  before = function()
-    watchNext, armed = armed, nil
-    phigrospp.modifiers.start(watchedHeader()) -- a replay's modifiers, else the player's picks
-  end,
-})
+-- the song list's Play plays the player's picks
+hook(CS.SongSelector, "NormalStart", { before = function() phigrospp.modifiers.start() end })
 
--- phigrospp.play starts its chart without the song list's Play
-hook(CS.SongSelector, "GameStart", {
-  before = function()
-    if armed then watchNext, armed = armed, nil end
-  end,
-})
+-- a song started by watch() is that replay. the flag lives from there to the song, through the scenes in between
+hook(CS.SongSelector, "GameStart", { before = function() watchNext, armed = armed, nil end })
 
 on("scene", function(name)
   if name ~= "SongSelector" then return end
   watchNext = nil
   unprotect()
+end)
+
+-- a link to a replay of phigros.tools (phigrospp://replay/<sha256>) watches it, on a chart the player has unlocked
+on("link", function(url)
+  local sha = url:match("^phigrospp://replay/(%x+)")
+  if not sha then return end
+  phigrospp.replay.download(sha, function(path, why)
+    if not path then return toast(why) end
+    local h = file.header(phigrospp.read(path))
+    if not phigrospp.unlocked(h.id, h.difficulty) then return toast("This chart isn't unlocked in your game") end
+    phigrospp.replay.watch(path)
+  end)
 end)

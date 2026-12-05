@@ -125,6 +125,16 @@ on("update", function()
   error(("the song list has no %s %s"):format(wanted.id, wanted.difficulty))
 end)
 
+-- a link to a chart (phigrospp://play/<song id without .0>/<level>?mods=<bits>&seed=<n>) plays it with those
+-- modifiers, on a chart the player has unlocked
+on("link", function(url)
+  local id, difficulty = url:match("^phigrospp://play/([^/?]+)/(%u%u)")
+  if not id then return end
+  id = id:gsub("%%(%x%x)", function(hex) return string.char(tonumber(hex, 16)) end) .. ".0"
+  if not phigrospp.unlocked(id, difficulty) then return toast("This chart isn't unlocked in your game") end
+  phigrospp.play(id, difficulty, tonumber(url:match("[?&]mods=(%d+)")), tonumber(url:match("[?&]seed=(%d+)")))
+end)
+
 -- a value of the game's save as SaveManagement.LoadString reads it, without the rewrite LoadString makes of a value
 -- saved the old way (DES). nil when the save has none
 local function saved(key)

@@ -191,7 +191,7 @@ function heard.beaten(m)
     screen.close()
     phigrospp.replay.download(m.replay, function(path, why)
       if not path then return toast(why) end
-      phigrospp.replay.start(path, ("%s#%04d"):format(m.player.name, m.player.number))
+      phigrospp.replay.watch(path, ("%s#%04d"):format(m.player.name, m.player.number))
     end)
   end)
 end

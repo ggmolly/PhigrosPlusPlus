@@ -116,7 +116,7 @@ used most.
 | `restart` | the song was put back at its start (`phigrospp.restart`), or a preview became a play (`phigrospp.preview(false)`) | |
 | `replays` | a replay was recorded or deleted | |
 | `best` | a recorded play beat or tied the chart's record (with modifiers: the best of the player's replays with the same ones) | its replay's path |
-| `link` | the app was opened or brought back by a `phigrospp://` link | the url |
+| `link` | the app was opened or brought back by a `phigrospp://` link (the core plays `play/<song>/<level>?mods=&seed=` and watches `replay/<sha256>` ones, see [[Replays]]) | the url |
 | `room` | the room the player is in changed ([[Rooms]]) | the room, nil once out of it |
 | anything else | `phigrospp.emit` was called with it, for mods talking to each other | what it was given |
 ]=]
