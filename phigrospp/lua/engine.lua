@@ -79,6 +79,7 @@ end)
 -- the game's Button calls listeners we can't make from lua, so clicks on buttons we made are caught here. a button's
 -- function runs in a coroutine, so it can wait for a choice in a dialog (phigrospp.ui.confirm)
 local clicks = {}
+local running = {} -- the coroutine each button's function last ran in
 local holds = {} -- what phigrospp.hold waits on
 
 function phigrospp.click(button, fn) clicks[button] = fn end
@@ -94,8 +95,11 @@ end
 -- the game checks interactable after this hook runs
 hook(UE.UI.Button, "OnPointerClick", {
   before = function(clicked)
-    local click = clicks[clicked]
-    if click and clicked:IsInteractable() then resume(coroutine.create(click)) end
+    local click, co = clicks[clicked], running[clicked]
+    -- a function still waiting (for an answer, a dialog) isn't started again by a second tap
+    if not click or not clicked:IsInteractable() or co and coroutine.status(co) == "suspended" then return end
+    running[clicked] = coroutine.create(click)
+    resume(running[clicked])
   end,
 })
 
@@ -116,8 +120,9 @@ on("update", function()
   end
 end)
 
--- buttons that died with their scene are forgotten
+-- buttons that died with their scene are forgotten, and so is what still waits: a dialog gone with it never answers
 on("scene", function()
+  running = {}
   for button in pairs(clicks) do
     if not il2cpp.alive(button) then clicks[button] = nil end
   end
@@ -179,8 +184,9 @@ function phigrospp.sprite(n, shape)
   return phigrospp.asset(UE.Sprite.Create(texture, { 0, 0, n, n }, { 0.5, 0.5 }))
 end
 
--- what the open dialog redraws every frame (its bar, its tiles), and what closes it
-local drawBar, closeDialog
+-- the open dialogs, only the last one shown: { transform =, draw = what it redraws every frame (its bar, its
+-- tiles), close = what closes it }
+local dialogs = {}
 local DARK = { 0.02, 0.13, 0.17, 1 } -- what's drawn on a lit tile
 
 -- a tile of a dialog's grid: a plate to tap, an icon over a label and a note. returns what repaints it, lit in its
@@ -267,7 +273,9 @@ local COVER = 2048 / 1080 -- how wide the game's illustrations are for their hei
 
 
 on("update", function()
-  if drawBar then drawBar() end
+  live(dialogs, function(d)
+    if d.draw then d.draw() end
+  end)
   live(panels, function(p)
     local f = math.min(1, (now() - p.start) / SLIDE)
     f = f * f * (3 - 2 * f)
@@ -464,6 +472,7 @@ phigrospp.ui = {
     local prefab = UE.Resources.FindObjectsOfTypeAll(il2cpp.typeof(CS.ConfirmationPopup))[0]
     assert(prefab, "the game's confirmation popup isn't loaded")
     local go = UE.Object.Instantiate(prefab.gameObject)
+    local dialog = { transform = go.transform }
     UE.Object.Destroy(go:GetComponent(CS.ConfirmationPopup))
     local canvas = phigrospp.find(go.transform, "ContentCanvas")
     local c = canvas:GetComponent(UE.Canvas)
@@ -506,7 +515,7 @@ phigrospp.ui = {
         end
       end
       if #tiles > 0 then
-        drawBar = function()
+        dialog.draw = function()
           for _, paint in ipairs(tiles) do paint() end
         end
       end
@@ -540,7 +549,7 @@ phigrospp.ui = {
       local width = subtitle.rect.m_Width - 150
       phigrospp.ui.rect(subtitle, "phigrospp-dialog-track", { 0, 0 }, { width, BAR }, { 1, 1, 1, 0.15 }, { 0, 0 })
       local fill = phigrospp.ui.rect(subtitle, "phigrospp-dialog-fill", { 0, 0 }, { 0, BAR }, { 1, 1, 1, 1 }, { 0, 0 })
-      drawBar = function()
+      dialog.draw = function()
         local done, text = options.progress()
         fill.transform.sizeDelta = { width * math.max(0, math.min(1, done)), BAR }
         message.text = text
@@ -555,12 +564,17 @@ phigrospp.ui = {
       text.text, text.color = label, { 1, 1, 1, 1 } -- the popup greys its yes until its own checks pass
       local button = t:GetComponent(UE.UI.Button)
       button.onClick, button.interactable = UE.UI.Button.ButtonClickedEvent(), true -- the popup can start it disabled
-      phigrospp.click(button, function() closeDialog(answer, field and field.text) end)
+      phigrospp.click(button, function() dialog.close(answer, field and field.text) end)
       return t
     end
-    closeDialog = function(...)
+    -- once: it's gone at the end of the frame only, its buttons can be tapped until then
+    function dialog.close(...)
+      if dialogs[#dialogs] ~= dialog then return end
+      dialogs[#dialogs] = nil
       UE.Object.Destroy(go)
-      phigrospp.ui.dialog, drawBar, closeDialog = nil, nil, nil
+      local under = dialogs[#dialogs]
+      phigrospp.ui.dialog = under and under.transform.gameObject
+      if under then phigrospp.ui.dialog:SetActive(true) end
       resume(waiting, ...)
     end
     local yes = choice("OkButton", options.yes or "", true)
@@ -570,11 +584,17 @@ phigrospp.ui = {
     if options.no == false then no.gameObject:SetActive(false) end
     events()
     go:SetActive(true)
+    -- the game draws the first of two popups on top: the ones open wait hidden until this one closes
+    live(dialogs, function(d) d.transform.gameObject:SetActive(false) end)
+    dialogs[#dialogs + 1] = dialog
     phigrospp.ui.dialog = go -- what reads touches itself leaves them alone while it's open
     return coroutine.yield()
   end,
-  -- closes the open dialog, its confirm returning what's given
-  close = function(...) closeDialog(...) end,
+  -- closes the dialog shown, its confirm returning what's given
+  close = function(...)
+    local top = dialogs[#dialogs]
+    if top then top.close(...) end
+  end,
   -- fingers on a shape of an overlay canvas: on.began(x, y, finger) as one lands on it, then on.moved and on.ended
   -- with it, x and y in the shape's units from its bottom left. a finger goes to the shape made last under it
   touch = function(shape, on)
