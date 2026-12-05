@@ -31,19 +31,15 @@ local rivals = setting(RIVALRY, "Everyone", { "Everyone", "Friends only", "None"
 -- can be watched, room = { id =, name = } of the room without a password they sit in }
 local F = { invisible = invisible, spectating = spectating }
 local screen
-local socket, online = nil, false -- online: the server knows who this is
-local play -- the play of this game: { told = the server heard of it, frames = those streamed, nil when it isn't }
-local unsent = {} -- its frames the connection couldn't take
-local watching -- the friend's play watched: { id =, play =, parts = those heard, started = once it shows }
+local socket
+-- the play of this game: { told = the server heard of it before the connection dropped, frames = those streamed }
+local play
+-- the friend's play watched: { id =, play =, parts = those heard, told = as play's, started = once it shows }
+local watching
 local inRoom -- a room streams its plays itself, and its matches come before a friend's play
 local told = {} -- when each news of each player was last told
 
--- frames wait for the connection (keep), a part missing would break what a friend watches. the rest is said again
--- once it's back
-local function send(message, keep)
-  if online then return socket.send(message) end
-  if keep then unsent[#unsent + 1] = message end
-end
+local function send(message) socket.send(message) end
 
 local function status()
   send({ t = "status", visible = not invisible(), spectating = spectating(), rivals = RIVALS[rivals()] })
@@ -73,8 +69,7 @@ local function tellPlay()
   local chart = playing()
   if chart and phigrospp.charts.private(chart.id) then return end -- the editor's songs never leave the device
   local watched = not invisible() and spectating() and not inRoom and #F.online() > 0
-  play = chart and { told = online, frames = watched and 0 or nil }
-  unsent = {}
+  play = chart and { told = socket.ready(), frames = watched and 0 or nil }
   send({ t = "playing", song = chart and chart.id or "", level = chart and chart.difficulty or "" })
 end
 
@@ -82,7 +77,7 @@ local function stream()
   if not (play and play.frames) then return end
   local data
   data, play.frames = phigrospp.replay.chunk(play.frames)
-  if data then send({ t = "frames", data = phigrospp.base64(data) }, true) end
+  if data then send({ t = "frames", data = phigrospp.base64(data) }) end
 end
 
 -- what keeps a play of the chart from being watched, told in a dialog: true when there's something
@@ -100,32 +95,28 @@ end
 
 -- watches a friend's play from where it is, until it ends or the player leaves it (nil)
 local function watch(f)
-  watching = f and { id = f.player.id, play = f.playing.play, parts = 0 }
+  watching = f and { id = f.player.id, play = f.playing.play, parts = 0, told = socket.ready() }
   send({ t = "follow", player = f and f.player.id or "", from = 0 })
   phigrospp.replay.follow(f and ("%s#%04d"):format(f.player.name, f.player.number))
 end
 
 local heard = {} -- what the server says, by its t
 
+-- what was said while the connection was down went just before
 function heard.welcome(m)
-  F.me, online = m.player, true
+  F.me = m.player
   status()
-  -- a play the server still has goes on with the frames it missed, one it never heard of is told with all of them.
-  -- one it forgot lost its first frames: it's told without any
-  local kept, known = unsent, play and play.told
-  unsent = {}
-  if play then
-    if not (known and m.playing) then
-      send({ t = "playing", song = playing().id, level = playing().difficulty })
-      play.told = true
-    end
-    if known and not m.playing then play.frames = nil end
-    for _, message in ipairs(play.frames and kept or {}) do send(message) end
-  elseif m.playing then
+  -- a play the server forgot since it was told lost its first frames: it's told again without any
+  if play and play.told and not m.playing then
+    send({ t = "playing", song = playing().id, level = playing().difficulty })
+    play.frames = nil
+  elseif m.playing and not play then
     send({ t = "playing", song = "", level = "" })
   end
   -- the play watched goes on from the part missed
-  if watching then send({ t = "follow", player = watching.id, from = watching.parts }) end
+  if watching and watching.told then send({ t = "follow", player = watching.id, from = watching.parts }) end
+  if play then play.told = true end
+  if watching then watching.told = true end
 end
 
 -- those online first, the ones playing or in a room before them, then the requests to answer
@@ -217,7 +208,6 @@ end
 
 -- the socket follows the profile, the friends heard go with it
 socket = phigrospp.channel("/api/friends", DOMAIN, heard, function(moved)
-  online = false
   if moved then F.friends = nil else screen.refresh() end
 end, true)
 
@@ -250,7 +240,7 @@ end)
 
 -- what the screen and the rooms do with friends ---------------------------------------------------------------------
 
-function F.connected() return online end
+function F.connected() return socket.ready() end
 
 -- the friends who are online
 function F.online()

@@ -244,32 +244,26 @@ local RETRY, SLOWEST = 1, 60 -- seconds before a dropped kept channel is made ag
 -- a socket of phigros.tools that knows who this is (rooms, friends, the editor), carrying json objects named by their
 -- t: the server greets with a nonce, signed with the profile's key after `domain` so the signature is good for nothing
 -- else. heard[t](message) runs for what it says next ("welcome" first), heard.part(data) for a binary message, closed()
--- once it ended. path may be a whole ws:// or wss:// url. send takes a table, or a string sent as it is (as bytes when
--- binary). a kept channel follows the profile instead: made once there's one, again a while after it dropped, closed
--- when it changes (closed(true)). its send does nothing while it's down, close() ends it until open() or another profile
+-- once it dropped. path may be a whole ws:// or wss:// url. send takes a table, or a string sent as it is (as bytes when
+-- binary): what's sent before the welcome waits for it, even across a drop, and goes before what heard.welcome sends.
+-- open() makes a dropped channel again, close() ends it and forgets what waits. a kept channel follows the profile
+-- instead: made once there's one, again a while after it dropped, closed when it changes (closed(true)), and close()
+-- ends it until open() or another profile
 function phigrospp.channel(path, domain, heard, closed, kept)
-  if not kept then return connect(path, domain, heard, closed) end
-  local socket, signed, parked, fails, retry = nil, nil, false, 0, 0
+  local socket, ready, waiting, signed, parked, fails, retry = nil, false, {}, nil, false, 0, 0
   local channel = {}
   local function down(moved)
-    socket = nil
+    socket, ready = nil, false
     closed(moved)
   end
   -- a welcome is a connection that works: the next drop waits the least again
   local told = setmetatable({ welcome = function(m)
-    fails = 0
+    fails, ready = 0, true
+    for _, w in ipairs(waiting) do socket.send(w[1], w[2]) end
+    waiting = {}
     heard.welcome(m)
   end }, { __index = heard })
-  every(1, function()
-    local tag = phigrospp.tag()
-    if tag ~= signed then
-      signed, parked, fails, retry = tag, false, 0, 0
-      if socket then
-        socket.close()
-        down(true)
-      end
-    end
-    if not tag or socket or parked or now() < retry then return end
+  local function dial()
     local s
     s = connect(path, domain, told, function()
       if socket ~= s then return end
@@ -278,17 +272,40 @@ function phigrospp.channel(path, domain, heard, closed, kept)
       down(false)
     end)
     socket = s
-  end)
-  function channel.send(message, binary)
-    if socket then socket.send(message, binary) end
   end
+  function channel.send(message, binary)
+    if ready then return socket.send(message, binary) end
+    waiting[#waiting + 1] = { message, binary }
+  end
+  -- whether the server knows who this is: what's sent goes now
+  function channel.ready() return ready end
   function channel.close()
-    parked = true
+    parked, waiting = true, {}
     if not socket then return end
     socket.close()
-    down(false)
+    if kept then down(false) else socket, ready = nil, false end
   end
-  function channel.open() parked, retry = false, 0 end
+  function channel.open()
+    parked, retry = false, 0
+    if not kept and not socket then dial() end
+  end
+  if not kept then
+    dial()
+    return channel
+  end
+  every(1, function()
+    local tag = phigrospp.tag()
+    if tag ~= signed then
+      if signed then waiting = {} end -- what the last profile said isn't the next one's
+      signed, parked, fails, retry = tag, false, 0, 0
+      if socket then
+        socket.close()
+        down(true)
+      end
+    end
+    if not tag or socket or parked or now() < retry then return end
+    dial()
+  end)
   return channel
 end
 

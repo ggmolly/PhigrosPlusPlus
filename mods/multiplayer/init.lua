@@ -35,7 +35,7 @@ local scores = setting("Show the room's scores while playing", true)
 -- followed while none of their play came yet
 local mp = { chat = {} }
 local screen
-local socket, online, unsent, tries = nil, false, {}, 0 -- online: the server knows who this is
+local socket, tries = nil, 0
 local entering -- the id of the room being joined (it may ask a password), true while one is made
 local checked -- the chart, and the level picked, this game last said it has or not
 local match -- the match being played: { at =, started =, done =, sent = the score last sent, frames = those sent }
@@ -50,46 +50,46 @@ local function say(why)
   ask(function() ui.confirm({ title = why[1], message = why[2], yes = "OK", no = false }) end)
 end
 
--- what waits for the connection goes once the server knows who this is
-local function send(message)
-  if online then return socket.send(message) end
-  unsent[#unsent + 1] = message
-end
+local function send(message) socket.send(message) end
 
 local function hang()
   if socket then socket.close() end
-  socket, online, unsent, tries = nil, false, {}, 0
+  socket, tries = nil, 0
 end
 
 local heard = {} -- what the server says, by its t
 
 local function connect()
   if socket then return end
-  -- the server keeps a player's place for a while: the connection is made again, a few times
-  socket = phigrospp.channel("/api/room", DOMAIN, heard, function()
-    socket, online, tries = nil, false, tries + 1
-    if mp.room and tries <= TRIES then return after(RETRY, connect) end
-    entering = nil
+  local s
+  -- the server keeps a player's place for a while: the connection is made again, a few times, unless it hung up
+  s = phigrospp.channel("/api/room", DOMAIN, heard, function()
+    tries = tries + 1
+    if mp.room and tries <= TRIES then
+      return after(RETRY, function()
+        if socket == s then s.open() end
+      end)
+    end
+    socket, entering = nil, nil
     say(UNREACHABLE)
     heard.room({})
   end)
+  socket = s
 end
 
 -- makes or joins a room, which takes a profile
 local function enter(message)
   if not phigrospp.tag() then return say(NO_PROFILE) end
   entering = message.room or true
-  send(message)
   connect()
+  send(message)
 end
 
 local function join(id, password) enter({ t = "join", room = id, password = password or "" }) end
 
+-- what was said while the connection was down went just before
 function heard.welcome(m)
-  mp.me, online, tries = m.player, true, 0
-  local waiting = unsent
-  unsent = {}
-  for _, message in ipairs(waiting) do send(message) end
+  mp.me, tries = m.player, 0
   -- back from a dropped connection, the play followed goes on from the part missed
   if spectating then send({ t = "follow", player = spectating.id, from = spectating.parts }) end
 end
@@ -268,7 +268,7 @@ every(0.5, function()
     stream()
     local s = stats()
     -- a score the connection can't take now is dropped, the next one says more
-    if online and s.score ~= match.sent then
+    if socket.ready() and s.score ~= match.sent then
       match.sent = s.score
       send({ t = "score", score = s.score, accuracy = s.accuracy, combo = s.combo })
     end
