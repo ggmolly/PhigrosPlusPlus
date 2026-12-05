@@ -11,7 +11,7 @@ local MENUS = { ChapterSelector = true, SongSelector = true } -- where the scree
 local ERRORS = {
   unknown = { "No player has this name and number", "Ask your friend for both: they show on the Profile page of "
     .. "their settings and at the top of their friends, like Name#0042." },
-  self = { "That's you", "Type a friend's name and number instead." },
+  self = { "You can't add yourself", "Type a friend's name and number instead." },
   full = { "Your friends list is full", "It takes 200 friends and requests, remove some first." },
   slow = { "Not so fast", "You asked for a lot in a short time, try again in a minute." },
 }
