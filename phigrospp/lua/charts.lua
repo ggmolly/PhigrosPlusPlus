@@ -331,6 +331,8 @@ local function imageHook(class, method, sharp)
       if sharp then key = key:gsub("LowRes(%.jpg)$", "%1"):gsub("Blur(%.jpg)$", "%1") end
       local file, music = asset(key)
       if not file or music then return false end
+      -- a chapter card closing sets its key to "", which loads the low-res key again: ours is the one it shows
+      if method == "SetLowResImage" then loader.lowResImageCode = key end
       show(loader, key, file)
       return true
     end,
