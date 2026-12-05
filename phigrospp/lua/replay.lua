@@ -18,7 +18,7 @@ if IO.Directory.Exists(ONLINE) then IO.Directory.Delete(ONLINE, true) end
 
 local record = setting("Record replays", true)
 
-local level, mode
+local level, mode = UE.Object.FindObjectOfType(CS.LevelControl) -- the song a reload comes during, which isn't recorded
 local armed, watchNext -- the replay the next song start watches
 local whose -- the name#number of the player of the replay started by watch()
 local judged = {} -- the replays (by path) played through once since the game started, see on("song")

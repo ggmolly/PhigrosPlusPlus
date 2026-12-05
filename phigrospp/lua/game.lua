@@ -180,20 +180,28 @@ function stats()
   }
 end
 
+local function enter(level)
+  local info = CS.GameInformation.main.levelStartInfo
+  chart = { id = info.songsId, name = info.songsName, difficulty = info.songsLevel, level = info.songsDifficulty,
+    composer = info.composer, charter = info.charter, illustrator = info.illustrator, mirror = info.mirror,
+    notes = level.levelInformation.numOfNotes }
+  scorer, paused, lines, stage = level.scoreControl, false, nil, level
+  fresh = {}
+  for _, field in ipairs(SCORE) do fresh[field] = scorer[field] end
+end
+
 -- the chart is loaded and sorted, the song is about to start
 hook(CS.LevelControl, "SortForAllNoteWithTime", {
   after = function(level)
     if recharting then return end
-    local info = CS.GameInformation.main.levelStartInfo
-    chart = { id = info.songsId, name = info.songsName, difficulty = info.songsLevel, level = info.songsDifficulty,
-      composer = info.composer, charter = info.charter, illustrator = info.illustrator, mirror = info.mirror,
-      notes = level.levelInformation.numOfNotes }
-    scorer, paused, lines, stage = level.scoreControl, false, nil, level
-    fresh = {}
-    for _, field in ipairs(SCORE) do fresh[field] = scorer[field] end
+    enter(level)
     emit("song", chart)
   end,
 })
+
+-- a reload during a song (make push) keeps playing it
+local during = CS.UnityEngine.Object.FindObjectOfType(CS.LevelControl)
+if during then enter(during) end
 
 hook(CS.LevelControl, "OnDestroy", {
   before = function()
