@@ -657,6 +657,17 @@ function ui.clone(button, offset, fn) end
 ---@return GameObject
 function ui.sideButton(play, slot, sprite, fn) end
 
+---A button like the song list's Random one, left of it in its bar: the bar has room for one.
+---```lua
+---on("scene", function(name)
+---  if name == "SongSelector" then ui.barButton("search", "Search", function() toast("Searching") end) end
+---end)
+---```
+---@param icon Icon
+---@param label string
+---@param fn fun()
+function ui.barButton(icon, label, fn) end
+
 ---A switch like the song list's Mirror one, after it and those already there: lit while `lit` says so, `fn` runs on
 ---a tap.
 ---```lua

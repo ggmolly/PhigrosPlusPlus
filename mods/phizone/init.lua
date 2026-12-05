@@ -278,7 +278,7 @@ end)
 on("scene", function(name)
   if name == "ChapterSelector" then kit.shortcut(SEARCH, browse) end
   if name ~= "SongSelector" or CS.GameInformation.nowChapterCode ~= CODE then return end
-  kit.sideButton(UE.Object.FindObjectOfType(CS.SongSelector).startButton, 2, kit.icon(SEARCH), browse)
+  kit.barButton(SEARCH, "Search", browse)
   if playing then
     phigrospp.play(playing[1], playing[2])
     playing = nil

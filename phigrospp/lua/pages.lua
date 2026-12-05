@@ -69,6 +69,23 @@ on("update", function()
   end
 end)
 
+-- a button like Random in the song list's bar, left of it behind a stripe like theirs: the bar has room for one
+local BAR = "phigrospp-bar-button"
+
+function kit.barButton(icon, label, fn)
+  local random = find(selector.topBar, "Random")
+  local made = UE.Object.Instantiate(random.gameObject, selector.topBar, false).transform
+  made.name, made.anchoredPosition = BAR, { random.anchoredPosition.x - random.rect.m_Width, 0 }
+  UE.Object.Instantiate(find(selector.topBar, "Image").gameObject, made, false).transform.anchoredPosition = { 0, 0 }
+  local text, image = find(made, "Text"), find(made, "Icon")
+  UE.Object.Destroy(text:GetComponent(UE.UI.MultiLanguageFromTextBase)) -- it would translate the text back
+  text:GetComponent(UE.UI.Text).text = label
+  image.sizeDelta, image:GetComponent(UE.UI.Image).sprite = { 34, 34 }, kit.icon(icon)
+  local button = made:GetComponent(UE.UI.Button)
+  button.onClick = UE.UI.Button.ButtonClickedEvent()
+  phigrospp.click(button, fn)
+end
+
 -- a canvas set up like the song list's one, and a container that slides in it
 local function mirror(original)
   local go = UE.GameObject("phigrospp-page")
@@ -181,7 +198,10 @@ Page.__index = Page
 -- a copy of a part of the song list (see PARTS and BUTTONS) where it is on the song list
 function Page:part(name)
   if BUTTONS[name] then return copy(find(self.buttons.root, BUTTONS[name]), self.buttons) end
-  return copy(find(self.content.root, PARTS[name]), self.content)
+  local part = copy(find(self.content.root, PARTS[name]), self.content)
+  local added = part.transform:Find(BAR) -- the bar is copied as the game made it, without kit.barButton's
+  if added then UE.Object.Destroy(added.gameObject) end
+  return part
 end
 
 -- the back button closing the page, the play button running fn
