@@ -9,25 +9,26 @@
 -- positions are on the 1/1024 pixel grid (replay.lua snaps them to it)
 -- event: { kind = "pause" or "resume", frame = frames recorded before it, mono = when }, nothing is recorded in a pause
 
-local MAGIC, VERSION = "PIGEON", 6
+local MAGIC = "PIGEON"
 -- the header, in order: the chart, the screen it was played on, when, the result (the picker reads only this), then
 -- what it was played with: the game (its update count), phigros++, the device, its system ("iOS 17.5"), its refresh
 -- rate, the target frame rate, the song's offset in seconds, every mods/ and core/ file with the start of its
 -- sha-512, and what the game's judgement depends on: the screen's dpi (flicks), mirror and challenge mode (1 when on),
--- the modifiers it was played with (their bits, modifiers.lua) and the seed Random shuffled the chart from
+-- the modifiers it was played with (their bits, modifiers.lua) and the seed Random shuffled the chart from, then for
+-- a fan chart the site it's from, its id there and the sha-512 (hex) of its file as published
 local FIELDS = {
   { "version", "B" }, { "id", "s1" }, { "difficulty", "s1" }, { "width", "I2" }, { "height", "I2" }, { "date", "i8" },
   { "score", "i4" }, { "accuracy", "f" }, { "maxcombo", "I2" }, { "perfect", "I2" }, { "good", "I2" },
   { "bad", "I2" }, { "miss", "I2" }, { "early", "I2" }, { "late", "I2" }, { "duration", "f" },
   { "game", "I4" }, { "phigrospp", "s1" }, { "device", "s1" }, { "os", "s1" }, { "refresh", "d" },
   { "fps", "i2" }, { "offset", "f" }, { "files", "s2" }, { "dpi", "f" }, { "mirror", "B" }, { "challenge", "B" },
-  { "mods", "I4" }, { "seed", "I4" },
+  { "mods", "I4" }, { "seed", "I4" }, { "site", "s1" }, { "chart", "s1" }, { "hash", "s1" },
 }
 local EVENTS = { "pause", "resume" }
--- the header's format by version: 5 has no modifiers, so not the last two fields, and the same frames. a play without
--- modifiers is still written as 5, which every Phigros++ and phigros.tools since reads
+-- the header's format by version: 5 has no modifiers and 6 no fan chart, so not the last fields, and the same
+-- frames. a play is written as the oldest version that says it all, which every Phigros++ and phigros.tools since reads
 local HEADERS = {}
-for version, fields in pairs({ [5] = #FIELDS - 2, [VERSION] = #FIELDS }) do
+for version, fields in pairs({ [5] = #FIELDS - 5, [6] = #FIELDS - 3, [7] = #FIELDS }) do
   HEADERS[version] = "<c6"
   for i = 1, fields do HEADERS[version] = HEADERS[version] .. FIELDS[i][2] end
 end
@@ -344,7 +345,7 @@ local function version(data) return data:sub(1, #MAGIC) == MAGIC and data:byte(#
 local function header(data)
   local format = assert(HEADERS[version(data)], "replay: not a Phigros++ replay of a version this one reads")
   local values = table.pack(format:unpack(data)) -- the magic, the fields, where they end
-  local h = { mods = 0, seed = 0 }
+  local h = { mods = 0, seed = 0, site = "", chart = "", hash = "" }
   for i = 1, #values - 2 do h[FIELDS[i][1]] = values[i + 1] end
   return h, values[#values]
 end
@@ -356,10 +357,10 @@ phigrospp.replayfile = {
   encode = function(h, list, events)
     local values = {}
     for i, field in ipairs(FIELDS) do values[i] = h[field[1]] end
-    values[1] = h.mods == 0 and 5 or VERSION
+    values[1] = h.site ~= "" and 7 or h.mods == 0 and 5 or 6
     local c = coder()
     frames(c, list, events)
-    return HEADERS[values[1]]:pack(MAGIC, table.unpack(values, 1, #FIELDS)) .. c:finish() -- 5 leaves the last two
+    return HEADERS[values[1]]:pack(MAGIC, table.unpack(values, 1, #FIELDS)) .. c:finish() -- pack leaves the rest
   end,
   -- the replay as it's uploaded, signed with the player's key. what's signed starts with the file's version
   sign = function(data)

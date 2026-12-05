@@ -271,7 +271,7 @@ on("scene", function(name)
   if name ~= "SongSelector" then return end
   selector = UE.Object.FindObjectOfType(CS.SongSelector)
   -- the bar has room for one button, PhiZone's chapter has its Search there
-  if CS.GameInformation.nowChapterCode ~= "PhiZone" then ui.barButton("star", "Favourites", open) end
+  if CS.GameInformation.nowChapterCode ~= "FanCharts" then ui.barButton("star", "Favourites", open) end
   sync()
 end)
 sync()

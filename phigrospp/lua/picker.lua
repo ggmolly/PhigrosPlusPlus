@@ -41,16 +41,20 @@ local function sorted(list)
 end
 
 -- the chart's top 50 with a verified replay on phigros.tools, played with modifiers or without, and not the player's
--- own (those are on the device). done(entries, reached)
+-- own (those are on the device). done(entries, reached). a fan chart has no plays with modifiers there, and its
+-- leaderboard may hold plays of another file of it, which this one's notes can't replay
 local function online(id, difficulty, with, done)
+  local source = phigrospp.charts.source(id, difficulty)
+  if source and with then return done({}, true) end
   local song = id:gsub("%.0$", ""):gsub("[^%w%.%-_]", function(c) return ("%%%02X"):format(c:byte()) end)
   local board = with and "mods" or "verified"
-  phigrospp.request("GET", ("/api/charts/%s/%s?%s=1"):format(song, difficulty, board), nil, function(status, body)
+  local url = source and "/api/fancharts/" .. source.hash or ("/api/charts/%s/%s?%s=1"):format(song, difficulty, board)
+  phigrospp.request("GET", url, nil, function(status, body)
     if status ~= 200 then return done({}, false) end
     local list, me = {}, phigrospp.tag()
     for _, play in ipairs(phigrospp.json.decode(body).plays) do
       local player = ("%s#%04d"):format(play.player.name, play.player.number)
-      if player ~= me then
+      if player ~= me and (not source or play.file == source.hash) then
         list[#list + 1] = { header = { date = play.date // 1000, score = play.score, accuracy = play.accuracy,
           mods = play.mods }, fc = play.fc, player = player, sha = play.replay, modded = with }
       end
@@ -333,8 +337,10 @@ local function open(id, difficulty)
   end
   with = with and #entries > 0
   local s = #entries > 0 and show(id, difficulty, entries, with)
-  -- phigros.tools only keeps replays of the game's own charts
-  if phigrospp.charts.custom(id) then return s or toast("No replays of this chart yet") end
+  -- phigros.tools only keeps replays of the game's own charts and of fan charts
+  if phigrospp.charts.custom(id) and not phigrospp.charts.source(id, difficulty) then
+    return s or toast("No replays of this chart yet")
+  end
   loading = not s
   local function ask(board)
     online(id, difficulty, board, function(list, reached)

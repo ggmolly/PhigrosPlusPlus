@@ -158,6 +158,30 @@ function phigrospp.texture(bytes)
   return texture
 end
 
+-- a jpg of an image (a png's or jpg's bytes) width by height: scaled to cover them and cut around its middle. the
+-- gpu scales it, and softens it for `blur` by drawing it small first, then larger step by step
+function phigrospp.jpg(bytes, width, height, blur)
+  local source, RT = UE.Texture2D(2, 2), UE.RenderTexture
+  UE.ImageConversion.LoadImage(source, il2cpp.bytes(bytes))
+  local cover = math.max(width / source.width, height / source.height)
+  local drawn = source
+  for _, size in ipairs(blur and { 1 / 8, 1 / 16, 1 / 8, 1 / 4, 1 / 2, 1 } or { 1 }) do
+    local target = RT.GetTemporary(math.ceil(source.width * cover * size), math.ceil(source.height * cover * size))
+    UE.Graphics.Blit(drawn, target)
+    if drawn ~= source then RT.ReleaseTemporary(drawn) end
+    drawn = target
+  end
+  local out = UE.Texture2D(width, height)
+  RT.active = drawn
+  out:ReadPixels({ (drawn.width - width) // 2, (drawn.height - height) // 2, width, height }, 0, 0)
+  RT.active = nil
+  RT.ReleaseTemporary(drawn)
+  local jpg = il2cpp.unbytes(UE.ImageConversion.EncodeToJPG(out, 85))
+  UE.Object.Destroy(source)
+  UE.Object.Destroy(out)
+  return jpg
+end
+
 function image(path)
   path = phigrospp.resolve(path, 2)
   if not images[path] then

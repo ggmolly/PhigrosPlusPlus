@@ -754,28 +754,35 @@ static void put_varint(luaL_Buffer *b, size_t n) {
   luaL_addchar(b, (char)n);
 }
 
+// adds a deflated text, which says its size first
+static void add_inflated(lua_State *L, luaL_Buffer *b, const uint8_t *data, size_t n, size_t at) {
+  unsigned int size = (unsigned int)varint(data, n, &at);
+  char *text = luaL_prepbuffsize(b, size);
+  if (tinf_uncompress(text, &size, data + at, (unsigned int)(n - at)) != TINF_OK) luaL_error(L, "broken .phc file");
+  luaL_addsize(b, size);
+}
+
 // pushes the chart's json. modes 2 and 4 carry a patch that only restores how some numbers were written in the raw
-// text, the values don't need it. mode 5 is another mode's chart, then the text of its block areas deflated
+// text, the values don't need it. modes 5 and 6 are another mode's chart then a deflated text: the chart's block
+// areas, glued to its json (5), or its extras' json, pushed after it (6)
 static int decode(lua_State *L, const uint8_t *data, size_t n) {
   size_t at = 1;
   int mode = n ? data[0] : -1;
   size_t length = n ? n - 1 : 0;
-  if (mode == 5) {
+  if (mode == 5 || mode == 6) {
     length = varint(data, n, &at);
-    if (length > n - at || !length || data[at] == 5) return luaL_error(L, "broken .phc file");
+    if (length > n - at || !length || data[at] >= mode) return luaL_error(L, "broken .phc file");
     decode(L, data + at, length);
-    at += length;
-    unsigned int size = (unsigned int)varint(data, n, &at);
     luaL_Buffer b;
     luaL_buffinit(L, &b);
-    size_t chart;
-    const char *json = lua_tolstring(L, -2, &chart);
-    luaL_addlstring(&b, json, chart - 1);  // without its closing brace, which ends the tail
-    char *tail = luaL_prepbuffsize(&b, size);
-    if (tinf_uncompress(tail, &size, data + at, (unsigned int)(n - at)) != TINF_OK) return luaL_error(L, "broken .phc file");
-    luaL_addsize(&b, size);
+    if (mode == 5) {
+      size_t chart;
+      const char *json = lua_tolstring(L, -2, &chart);
+      luaL_addlstring(&b, json, chart - 1);  // without its closing brace, which ends the tail
+    }
+    add_inflated(L, &b, data, n, at + length);
     luaL_pushresult(&b);
-    return 1;
+    return mode - 4;
   }
   if (mode == 2 || mode == 4) {
     length = varint(data, n, &at);
@@ -799,17 +806,43 @@ static int decode(lua_State *L, const uint8_t *data, size_t n) {
   return 1;
 }
 
-// phc(data) -> the chart's json
+// phc(data) -> the chart's json, and its extras' json when it has some
 static int l_phc(lua_State *L) {
   size_t n;
   const uint8_t *data = (const uint8_t *)luaL_checklstring(L, 1, &n);
   return decode(L, data, n);
 }
 
-// tophc(json) -> the chart's .phc file: mode 1, in mode 5 with the text of its block areas when it has some
+// replaces the file and the text on top with the file in `mode`: its length, the file, then the text's length and
+// the text as stored deflate blocks (a last-block flag, the length and its complement, then the bytes)
+static void wrap(lua_State *L, int mode) {
+  size_t ninner, ntail;
+  const char *inner = lua_tolstring(L, -2, &ninner), *tail = lua_tolstring(L, -1, &ntail);
+  luaL_Buffer b;
+  luaL_buffinit(L, &b);
+  luaL_addchar(&b, mode);
+  put_varint(&b, ninner);
+  luaL_addlstring(&b, inner, ninner);
+  put_varint(&b, ntail);
+  do {
+    size_t k = ntail < 65535 ? ntail : 65535;
+    char head[] = {k == ntail, (char)k, (char)(k >> 8), (char)~k, (char)(~k >> 8)};
+    luaL_addlstring(&b, head, 5);
+    luaL_addlstring(&b, tail, k);
+    tail += k;
+    ntail -= k;
+  } while (ntail);
+  luaL_pushresult(&b);
+  lua_copy(L, -1, -3);
+  lua_pop(L, 2);
+}
+
+// tophc(json, extras) -> the chart's .phc file: mode 1, in mode 5 with the text of its block areas when it has
+// some, then in mode 6 with its extras' json when given
 static int l_tophc(lua_State *L) {
   size_t n, nblocks = 0;
   const char *json = luaL_checklstring(L, 1, &n), *blocks = NULL;
+  if (!lua_isnoneornil(L, 2)) luaL_checkstring(L, 2);
   Reader r = {json, json + n};
   Chart m = {0};
   read_chart(&r, &m, &blocks, &nblocks);
@@ -822,29 +855,18 @@ static int l_tophc(lua_State *L) {
   free_chart(&m);
   if (r.bad || rc.broken) return luaL_error(L, "bad chart json at byte %d", (int)(r.p - json));
   luaL_pushresult(&b);
-  if (!nblocks) return 1;
-  luaL_buffinit(L, &b);
-  luaL_addstring(&b, ",\"blockAreaList\":");
-  luaL_addlstring(&b, blocks, nblocks);
-  luaL_addchar(&b, '}');
-  luaL_pushresult(&b);
-  size_t ninner, ntail;
-  const char *inner = lua_tolstring(L, -2, &ninner), *tail = lua_tolstring(L, -1, &ntail);
-  luaL_buffinit(L, &b);
-  luaL_addchar(&b, 5);
-  put_varint(&b, ninner);
-  luaL_addlstring(&b, inner, ninner);
-  put_varint(&b, ntail);
-  // the tail as stored deflate blocks: a last-block flag, the length and its complement, then the bytes
-  do {
-    size_t k = ntail < 65535 ? ntail : 65535;
-    char head[] = {k == ntail, (char)k, (char)(k >> 8), (char)~k, (char)(~k >> 8)};
-    luaL_addlstring(&b, head, 5);
-    luaL_addlstring(&b, tail, k);
-    tail += k;
-    ntail -= k;
-  } while (ntail);
-  luaL_pushresult(&b);
+  if (nblocks) {
+    luaL_buffinit(L, &b);
+    luaL_addstring(&b, ",\"blockAreaList\":");
+    luaL_addlstring(&b, blocks, nblocks);
+    luaL_addchar(&b, '}');
+    luaL_pushresult(&b);
+    wrap(L, 5);
+  }
+  if (!lua_isnoneornil(L, 2)) {
+    lua_pushvalue(L, 2);
+    wrap(L, 6);
+  }
   return 1;
 }
 

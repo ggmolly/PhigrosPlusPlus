@@ -115,7 +115,7 @@ used most.
 | `jump` | the song jumped (`phigrospp.jump`) | the time jumped to |
 | `restart` | the song was put back at its start (`phigrospp.restart`), or a preview became a play (`phigrospp.preview(false)`) | |
 | `replays` | a replay was recorded or deleted | its path |
-| `best` | a recorded play beat or tied the chart's record (with modifiers: the best of the player's replays with the same ones) | its replay's path |
+| `best` | a recorded play beat or tied the chart's record (with modifiers, or on a fan chart: the best of the player's replays with the same ones, of the same file) | its replay's path |
 | `link` | the app was opened or brought back by a `phigrospp://` link (the core plays `play/<song>/<level>?mods=&seed=` and watches `replay/<sha256>` ones, see [[Replays]]) | the url |
 | `room` | the room the player is in changed ([[Rooms]]) | the room, nil once out of it |
 | anything else | `phigrospp.emit` was called with it, for mods talking to each other | what it was given |
@@ -1840,6 +1840,17 @@ function chapter(def) end
 
 phigrospp.charts = {}
 
+---Where a level's chart is from when its chapter says so with `source` ([[Fan charts]]): the site, the chart's id
+---there and the sha-512 (hex) of its file as published. Its plays rank on its leaderboard of phigros.tools.
+---```lua
+---local source = phigrospp.charts.source("phira-41412", "IN")
+---print(source.site, source.id) --> phira	41412
+---```
+---@param id string
+---@param level Difficulty
+---@return { site: string, id: string, hash: string }?
+function phigrospp.charts.source(id, level) end
+
 ---Whether a song is of a `private` chapter.
 ---```lua
 ---print(phigrospp.charts.private("draft-1")) --> true
@@ -2105,31 +2116,61 @@ function phigrospp.crypto.x25519(secret, public) end
 ---@return boolean
 function phigrospp.crypto.verify(pub, msg, sig) end
 
----The chart json of a `.phc` file.
+---The chart json of a `.phc` file, and the json of its extras when it has some: what a community chart says past the
+---official format (notes never judged, how notes look, lines drawn as an image or a text). A song of `chapter{}` plays
+---with its extras without any of this.
 ---```lua
 ---local chart = phigrospp.json.decode(phigrospp.phc(phigrospp.read(phigrospp.dir() .. "IN.phc")))
 ---print(#chart.judgeLineList)
 ---```
 ---@param data string
----@return string
+---@return string json
+---@return string? extras
 function phigrospp.phc(data) end
 
----The `.phc` file of a chart json (formatVersion 3, as the game reads it), an error when the text isn't one.
+---The `.phc` file of a chart json (formatVersion 3, as the game reads it), an error when the text isn't one. `extras`
+---is kept with it as it is.
 ---```lua
 ---phigrospp.write(phigrospp.dir() .. "IN.phc", phigrospp.tophc(json))
 ---```
 ---@param json string
+---@param extras? string
 ---@return string
-function phigrospp.tophc(json) end
+function phigrospp.tophc(json, extras) end
 
----The files of a zip, an error for the player when a path leaves the folder or it unpacks to too much.
+---The files of a zip, an error for the player when a path leaves the folder or it unpacks to too much. With `only`,
+---the files it returns true for: the others are neither read nor counted.
 ---```lua
 ---local files = phigrospp.unzip(data)
 ---for path, bytes in pairs(files) do print(path, #bytes) end --> skin/tap.png	20431
+---local info = phigrospp.unzip(data, function(path) return path == "info.yml" end)["info.yml"]
 ---```
 ---@param data string
+---@param only? fun(path: string): boolean
 ---@return table<string, string>
-function phigrospp.unzip(data) end
+function phigrospp.unzip(data, only) end
+
+---A jpg of an image (the bytes of a png or a jpg) `width` by `height` pixels: scaled to cover them and cut around its
+---middle, never stretched. `blur` softens it, for a song's `blur.jpg`.
+---```lua
+---phigrospp.write(folder .. "/cover.jpg", phigrospp.jpg(picture, 2048, 1080))
+---phigrospp.write(folder .. "/blur.jpg", phigrospp.jpg(picture, 512, 270, true))
+---```
+---@param bytes string
+---@param width integer
+---@param height integer
+---@param blur? boolean
+---@return string
+function phigrospp.jpg(bytes, width, height, blur) end
+
+---A jpg of an image the system reads and the game doesn't (a webp), for `phigrospp.texture` or `phigrospp.jpg`.
+---Nothing when the system can't read it either, and on iOS.
+---```lua
+---local texture = phigrospp.texture(phigrospp.webp(body) or body)
+---```
+---@param bytes string
+---@return string?
+function phigrospp.webp(bytes) end
 
 ---Decodes audio on a thread: `job:poll()` gives nothing until a `float[]`, channels and rate.
 ---```lua

@@ -40,7 +40,8 @@ local KEYS = {
   song = { id = 1, folder = 1, title = 1, artist = 1, illustrator = 1, preview = 1, price = 1, music = 1, cover = 1, blur = 1,
     levels = 1 },
   levels = { EZ = 1, HD = 1, IN = 1, AT = 1, SP = 1 },
-  level = { difficulty = 1, charter = 1, chart = 1 },
+  level = { difficulty = 1, charter = 1, chart = 1, source = 1 },
+  source = { site = 1, id = 1, hash = 1 },
 }
 
 local function known(t, kind, where)
@@ -75,10 +76,12 @@ local function define(def, base, url, key)
       local l = (d.levels or {})[name]
       if l then
         known(l, "level", where .. " " .. name)
+        known(l.source or {}, "source", where .. " " .. name)
         if name ~= "SP" and type(l.difficulty) ~= "number" then
           error(("%s needs a difficulty for %s"):format(where, name), 0)
         end
-        s.levels[#s.levels + 1] = { name = name, difficulty = l.difficulty or 0, charter = credit(l.charter, "a charter for " .. name, where),
+        s.levels[#s.levels + 1] = { name = name, difficulty = l.difficulty or 0, source = l.source,
+          charter = credit(l.charter, "a charter for " .. name, where),
           chart = locate(c, credit(file(l.chart, name .. ".phc"), "a chart for " .. name, where), s.id, name) }
       end
     end
@@ -272,6 +275,12 @@ hook(GI, "GetSongInformation", { after = function(_, id) return byId[id] and son
 
 phigrospp.charts = {
   custom = function(id) return byId[id] ~= nil end,
+  -- where a level's chart is from when its chapter says: { site =, id =, hash = }, its plays rank on phigros.tools
+  source = function(id, level)
+    for _, l in ipairs(byId[id] and byId[id].levels or {}) do
+      if l.name == level then return l.source end
+    end
+  end,
   chapter = function(id) return byId[id] and byId[id].chapter.code end,
   private = function(id) return byId[id] ~= nil and byId[id].chapter.private end,
 }
@@ -526,7 +535,9 @@ hook(CS.DoppelgangerLevelEffect, "TryStripHdUnlockNote", {
     local s = byId[info.songsId]
     for _, l in ipairs(s and s.levels or {}) do
       if l.name == info.songsLevel then
-        UE.JsonUtility.FromJsonOverwrite(phigrospp.phc(phigrospp.read(l.chart.path)), chart)
+        local text, extras = phigrospp.phc(phigrospp.read(l.chart.path))
+        UE.JsonUtility.FromJsonOverwrite(text, chart)
+        phigrospp.extras(chart, extras, l.chart.path:match("^(.*)/"))
       end
     end
     if s and info.mirror then chart:Mirror() end

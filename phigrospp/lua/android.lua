@@ -126,6 +126,27 @@ every(0.5, function()
   if link then phigrospp.emit("link", link) end
 end)
 
+-- a jpg of an image android reads and unity doesn't (a webp), nothing when android can't read it either
+function phigrospp.webp(bytes)
+  JNI.PushLocalFrame(16)
+  local Factory, Stream = JNI.FindClass("android/graphics/BitmapFactory"), JNI.FindClass("java/io/ByteArrayOutputStream")
+  local Format, kind = JNI.FindClass("android/graphics/Bitmap$CompressFormat"), "Landroid/graphics/Bitmap$CompressFormat;"
+  local bitmap = JNI.CallStaticObjectMethod(Factory,
+    JNI.GetStaticMethodID(Factory, "decodeByteArray", "([BII)Landroid/graphics/Bitmap;"),
+    { { l = JNI.ToByteArray(il2cpp.bytes(bytes)) }, { i = 0 }, { i = #bytes } })
+  local jpg
+  if bitmap ~= 0 then -- not a null object
+    local stream = JNI.NewObject(Stream, JNI.GetMethodID(Stream, "<init>", "()V"), {})
+    local format = JNI.GetStaticObjectField(Format, JNI.GetStaticFieldID(Format, "JPEG", kind))
+    call(bitmap, "compress", "(" .. kind .. "ILjava/io/OutputStream;)Z", { { l = format }, { i = 90 }, { l = stream } },
+      "Boolean")
+    jpg = il2cpp.unbytes(JNI.FromByteArray(call(stream, "toByteArray", "()[B")))
+    call(bitmap, "recycle", "()V", nil, "Void")
+  end
+  JNI.PopLocalFrame(0)
+  return jpg
+end
+
 -- android's file picker, showing the files of the mime types given: the picked file's bytes and name, nothing when
 -- the player backs out, nil and why when it can't be read. it waits for the player, so it's called from a coroutine
 -- (a button's function is one). the picker answers the Fragment of the bundle's picker.dex (Picker.java)

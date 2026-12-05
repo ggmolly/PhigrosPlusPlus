@@ -330,7 +330,9 @@ local function offer()
   ui.tappable(plate, function() challenge(phigrospp.replayfile.header(phigrospp.read(path))) end)
 end
 
+-- a fan chart's best isn't one to challenge a friend on
 on("best", function(path)
+  if phigrospp.charts.custom(playing().id) then return end
   offered = path
   offer()
 end)

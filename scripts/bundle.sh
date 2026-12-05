@@ -5,7 +5,7 @@
 set -euo pipefail
 MOD=$(dirname "$(dirname "$(realpath "$0")")")
 SRC=$MOD/phigrospp
-CORE="prelude ios settings net engine android icons toast screens identity pages game modifiers replayfile replay charts sync player picker leaderboard skin update mods catalog"
+CORE="prelude ios settings net engine android icons toast screens identity pages game extras modifiers replayfile replay charts sync player picker leaderboard skin update mods catalog"
 mkdir -p "$MOD/build"
 
 node -e '

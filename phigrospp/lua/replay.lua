@@ -522,13 +522,16 @@ on("restart", function()
 end)
 
 -- the header of the play being recorded, with its result. a part of it streamed leaves out how it was played, which
--- takes reading every file
+-- takes reading every file, and where a fan chart is from, which older versions watching it can't read
+local NOWHERE = { site = "", id = "", hash = "" }
 local function header(result, streamed)
   local chart, mods, seed = playing(), phigrospp.modifiers.play()
+  local source = not streamed and phigrospp.charts.source(chart.id, chart.difficulty) or NOWHERE
   local h = { id = chart.id, difficulty = chart.difficulty, width = Screen.width, height = Screen.height,
     date = os.time(), duration = recorded[#recorded].t, accuracy = result.accuracy,
     offset = level.progressControl._offset, mirror = chart.mirror and 1 or 0,
-    challenge = level.progressControl._inChallengeMode and 1 or 0, mods = mods, seed = seed }
+    challenge = level.progressControl._inChallengeMode and 1 or 0, mods = mods, seed = seed, site = source.site,
+    chart = source.id, hash = source.hash }
   for _, field in ipairs(RESULT) do h[field] = result[field] end
   local how = streamed and { game = 0, phigrospp = "", device = "", os = "", refresh = 0, fps = 0, files = "",
     dpi = Screen.dpi } or played()
@@ -559,14 +562,21 @@ on("finish", function(result)
   local h = header(result)
   local dir = folder(chart.id, chart.difficulty)
   IO.Directory.CreateDirectory(dir)
-  -- the best the player had on the chart with these modifiers, which is only what their replays say
-  local best = mods ~= 0 and phigrospp.replay.bests(phigrospp.replay.list(chart.id, chart.difficulty))[mods]
+  -- the best the player had on the chart with these modifiers, which is only what their replays say. so is their
+  -- best on a fan chart, among the replays of the same file of it
+  local had = phigrospp.replay.list(chart.id, chart.difficulty)
+  local best = mods ~= 0 and phigrospp.replay.bests(had)[mods]
+  local beaten = h.site == ""
+  for _, r in ipairs(had) do
+    beaten = beaten or r.header.mods == 0 and r.header.hash == h.hash and r.header.score > h.score
+  end
   local path, data = ("%s/%d.pigeon"):format(dir, h.date), file.encode(h, recorded, events)
   phigrospp.write(path, data)
   print(("replay: %s, %d frames, %d bytes"):format(path, #recorded, #data))
   phigrospp.emit("replays", path)
   if mods == 0 then
     kept = { path = path, score = h.score, chart = chart }
+    if not beaten then phigrospp.emit("best", path) end
   elseif not phigrospp.charts.custom(chart.id) and (not best or h.score >= best.header.score) then
     phigrospp.emit("best", path)
   end

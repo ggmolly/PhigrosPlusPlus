@@ -147,9 +147,10 @@ local function trusted(repo, tag, data, signed, pinned)
   return true, phigrospp.hex(key)
 end
 
--- the files of a zip as { path = data }. we write each one ourselves, so a path leaving the mod's folder is refused
--- here, and what's read is counted: a zip unpacking to more than the caps is refused whatever its headers say
-function phigrospp.unzip(data)
+-- the files of a zip as { path = data }, those only(path) wants when given. we write each one ourselves, so a path
+-- leaving the mod's folder is refused here, and what's read is counted: a zip unpacking to more than the caps is
+-- refused whatever its headers say
+function phigrospp.unzip(data, only)
   local archive = IO.Compression.ZipArchive(IO.MemoryStream(il2cpp.bytes(data)), 0, false, nil) -- ZipArchiveMode.Read
   local entries, files, total = archive.Entries, {}, 0
   if entries.Count > FILES_CAP then error("it has too many files", 0) end
@@ -157,7 +158,7 @@ function phigrospp.unzip(data)
   for i = 0, entries.Count - 1 do
     local entry = entries:get_Item(i)
     local path = entry.FullName
-    if path:sub(-1) ~= "/" then -- not a folder's own entry
+    if path:sub(-1) ~= "/" and (not only or only(path)) then -- not a folder's own entry
       -- an empty, "." or ".." part (an absolute path starts with an empty one), a drive or a windows separator
       if path:find("[%c\\:]") or ("/" .. path .. "/"):find("/%.?%.?/") then error("it holds the unsafe path " .. path, 0) end
       local stream, parts = entry:Open(), {}
