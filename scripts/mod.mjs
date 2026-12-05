@@ -46,7 +46,7 @@ function scaffold(name) {
   if (!name) fail(USAGE);
   if (fs.existsSync(name)) fail(`${name} already exists`);
   const files = {
-    "init.lua": `local loud = setting("Say hello", true, "${name}")
+    "init.lua": `local loud = setting("Say hello", true, { tab = "${name}" })
 
 on("song", function(chart)
   if loud() then toast("Good luck on " .. chart.name) end

@@ -85,8 +85,8 @@ row(CHECKING_ROW, function(area, font)
   local left = (area.rect.m_Width - size - gap - label.preferredWidth) / 2 -- MiddleLeft
   ui.spinner(area, "phigrospp-update-spinner", { left + size / 2, CHECKING_LINE }, size)
   label.transform.anchoredPosition = { left + size + gap, CHECKING_LINE }
-end, nil, function() return checking end)
-link(function() return ("Update to Phigros++ %s"):format(latest) end, offer, nil, function() return latest ~= nil end)
+end, { shown = function() return checking end })
+link(function() return ("Update to Phigros++ %s"):format(latest) end, offer, { shown = function() return latest ~= nil end })
 
 -- nothing waits on the player: the toast opens the popup when tapped, and goes with the chapter screen
 local function announce()

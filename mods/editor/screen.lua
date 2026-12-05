@@ -8,7 +8,7 @@ local model, bake, edit = require("model"), require("bake"), require("edit")
 local session, Pair = require("session"), require("pair")
 local TPB, tempo, secOf, tickOf, snap, gridOf = model.TPB, model.tempo, model.secOf, model.tickOf, model.snap, model.gridOf
 
-local afterTest = setting("After a test play", "start", { "start", "where it stopped" }, "Editor")
+local afterTest = setting("After a test play", "start", { "start", "where it stopped", tab = "Editor" })
 
 local DIVISORS = { 1, 2, 3, 4, 6, 8, 12, 16 }
 local RATES = { 1, 0.75, 0.5, 0.25 }

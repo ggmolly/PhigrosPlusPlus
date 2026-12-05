@@ -158,45 +158,45 @@ function phigrospp.emit(event, ...) end
 -- # Settings
 
 --[=[md
-Settings are rows of the Phigros++ settings tab, or of a tab of the mod's own, saved for it ([[Settings]]). Each
-function takes the tab's name and a function saying whether the row shows as its last arguments.
+Settings are rows of the Phigros++ settings tab, or of a tab of the mod's own, saved for it ([[Settings]]) under the
+mod's name and the label, so two mods may both have a "Size". Each function takes a last `options` table: `tab =` the
+tab's name, `shown =` a function saying whether the row shows.
 ]=]
+
+---@class RowOptions
+---@field tab? string # the tab the row is in, "Phigros++" when not given
+---@field shown? fun(): boolean # the row shows only while it returns true
 
 ---A toggle, a slider or a choice, saved. Returns its getter, which sets it when given a value (as if the player had).
 ---```lua
 ---local enabled = setting("Show the thing", true)                 -- a toggle in the Phigros++ tab
----local other = setting("Other thing", false, "My mod")           -- or in a tab of its own
+---local other = setting("Other thing", false, { tab = "My mod" }) -- or in a tab of its own
 ---local size = setting("Size", 1.0, { 0.5, 2 })                   -- a slider, whole numbers when the default is one
 ---local offset = setting("Offset", 0, { -100, 100, step = 5, unit = "ms", hint = "*Shown under it" })
 ---                                                                -- with a step: - and + buttons, the value on the right
----local style = setting("Style", "osu", { "osu", "classic" })     -- a choice, picked in a dropdown
+---local style = setting("Style", "osu", { "osu", "classic", shown = enabled }) -- a choice, picked in a dropdown
 ---if enabled() then end
 ---enabled(false)
 ---```
 ---@generic T
 ---@param label string
 ---@param default T
----@param options? table # `{ min, max, step =, unit =, hint = }` for a slider, the values for a choice
----@param tab? string
----@param shown? fun(): boolean
+---@param options? RowOptions|table # also `{ min, max, step =, unit =, hint = }` for a slider, the values for a choice
 ---@return fun(value?: T): T
----@overload fun(label: string, default: boolean, tab?: string, shown?: fun(): boolean): fun(value?: boolean): boolean
-function setting(label, default, options, tab, shown) end
+function setting(label, default, options) end
 
 ---A button running a function. A label can be a function, the button follows what it returns. `danger` makes the
 ---label red, for what can't be undone.
 ---```lua
 ---button("Say hello", function() toast("Hello") end)
 ---local taps = 0
----button(function() return ("Tapped %d times"):format(taps) end, function() taps = taps + 1 end, "My mod")
----button("Forget my records", forget, "My mod", nil, true) -- red, for what can't be undone
+---button(function() return ("Tapped %d times"):format(taps) end, function() taps = taps + 1 end, { tab = "My mod" })
+---button("Forget my records", forget, { tab = "My mod", danger = true }) -- red, for what can't be undone
 ---```
 ---@param label string|fun(): string
 ---@param fn fun()
----@param tab? string
----@param shown? fun(): boolean
----@param danger? boolean
-function button(label, fn, tab, shown, danger) end
+---@param options? RowOptions|{ danger?: boolean }
+function button(label, fn, options) end
 
 ---A label with the game's arrow button, as on its Misc page.
 ---```lua
@@ -204,9 +204,8 @@ function button(label, fn, tab, shown, danger) end
 ---```
 ---@param label string|fun(): string
 ---@param fn fun()
----@param tab? string
----@param shown? fun(): boolean
-function link(label, fn, tab, shown) end
+---@param options? RowOptions
+function link(label, fn, options) end
 
 ---A bar filled from 0 to 1, redrawn every frame: `fn` returns how far along it is and a text for its middle, or
 ---`{ left =, center =, right = }`.
@@ -214,26 +213,24 @@ function link(label, fn, tab, shown) end
 ---progress(function()
 ---  local done = now() % 5 / 5
 ---  return done, ("Downloading, %d%%"):format(math.floor(done * 100))
----end, "My mod")
----progress(function() return 0.25, { left = "song.zip", right = "10 / 40 MB" } end, "My mod")
+---end, { tab = "My mod" })
+---progress(function() return 0.25, { left = "song.zip", right = "10 / 40 MB" } end, { tab = "My mod" })
 ---```
 ---@param fn fun(): number, (string|table)?
----@param tab? string
----@param shown? fun(): boolean
-function progress(fn, tab, shown) end
+---@param options? RowOptions
+function progress(fn, options) end
 
 ---An empty row `height` high that `draw` fills each time the settings are built, for a preview: `area` is its
 ---RectTransform, as wide as the tab's rows, `font` the game's.
 ---```lua
 ---row(190, function(area, font)
 ---  phigrospp.ui.cover(area, "my-preview", { 40, 170 }, { 300, 150 }, "Glaciaxion.SunsetRay.0")
----end, "My mod")
+---end, { tab = "My mod" })
 ---```
 ---@param height number
 ---@param draw fun(area: Unity, font: Unity)
----@param tab? string
----@param shown? fun(): boolean
-function row(height, draw, tab, shown) end
+---@param options? RowOptions
+function row(height, draw, options) end
 
 ---A tab shown only while `shown` returns true. The tab "Profile" puts rows on the game's Profile page. Given `draw`,
 ---the tab draws its page itself each time the settings are built: `view` is a RectTransform as high as the list,
@@ -241,8 +238,8 @@ function row(height, draw, tab, shown) end
 ---```lua
 ---local debug = setting("Debug", false)
 ---tab("Debug tools", function() return debug() end) -- the tab shows while Debug is on
----button("Dump the scene", function() print(scene()) end, "Debug tools")
----setting("Show my RKS", true, "Profile")             -- a row on the game's Profile page
+---button("Dump the scene", function() print(scene()) end, { tab = "Debug tools" })
+---setting("Show my RKS", true, { tab = "Profile" })   -- a row on the game's Profile page
 ---```
 ---@param name string
 ---@param shown? fun(): boolean

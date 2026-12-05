@@ -15,7 +15,7 @@ local TYPED = phigrospp.private() .. "/save-typed"
 local TAB = "Profile" -- the game's Profile page, under its cloud save login
 local identity, json, ui = phigrospp.identity, phigrospp.json, phigrospp.ui
 
-local sync = setting("Sync to phigros.tools", false, TAB)
+local sync = setting("Sync to phigros.tools", false, { tab = TAB })
 local uploadSave, uploadReplays, uploadPlays, mobileData, unlisted -- the player's toggles, made with the tab's rows
 local chunk = loadfile(PROFILE, "t", {})
 -- { id =, name =, number = (as the server has them), intro = the self-introduction the game last showed, linked = this
@@ -625,13 +625,13 @@ on("update", function()
     UE.Object.Destroy(share)
   end
 end)
-uploadSave = setting("Upload my save", true, TAB, joined)
-uploadReplays = setting("Upload replays", true, TAB, joined)
-uploadPlays = setting("Upload play stats", true, TAB, joined)
+uploadSave = setting("Upload my save", true, { tab = TAB, shown = joined })
+uploadReplays = setting("Upload replays", true, { tab = TAB, shown = joined })
+uploadPlays = setting("Upload play stats", true, { tab = TAB, shown = joined })
 -- only on a device with a mobile network, a tablet on wi-fi has nothing to choose
 local cellular = phigrospp.platform == "ios" or phigrospp.feature("android.hardware.telephony")
-mobileData = setting("Upload over mobile data", true, TAB, function() return joined() and cellular end)
-unlisted = setting("Unlisted profile", false, TAB, joined)
+mobileData = setting("Upload over mobile data", true, { tab = TAB, shown = function() return joined() and cellular end })
+unlisted = setting("Unlisted profile", false, { tab = TAB, shown = joined })
 
 -- turned on, the save goes right away
 on("setting", function(label, value)
@@ -676,10 +676,11 @@ function forceSync()
   flush()
 end
 
-button("Force sync", forceSync, TAB, joined)
-button("Sign in another device", invite, TAB, joined)
+button("Force sync", forceSync, { tab = TAB, shown = joined })
+button("Sign in another device", invite, { tab = TAB, shown = joined })
 -- a device that joined with a code has its own key, not the profile's: its words wouldn't be the recovery phrase
-button("Show recovery phrase", function() showPhrase(false) end, TAB, function() return joined() and not profile.linked end)
+button("Show recovery phrase", function() showPhrase(false) end,
+  { tab = TAB, shown = function() return joined() and not profile.linked end })
 -- leaving forgets the key on this device: a device that joined with a code is removed from the profile too, the
 -- profile's own key comes back only with its words
 local function signOut()
@@ -695,5 +696,5 @@ local function signOut()
   leave()
   toast("Signed out of phigros.tools")
 end
-button("Sign out", signOut, TAB, joined, true)
-button("Sign in to my profile", signIn, TAB, function() return not profile end)
+button("Sign out", signOut, { tab = TAB, shown = joined, danger = true })
+button("Sign in to my profile", signIn, { tab = TAB, shown = function() return not profile end })

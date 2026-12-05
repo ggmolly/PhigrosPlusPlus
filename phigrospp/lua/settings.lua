@@ -1,9 +1,9 @@
--- setting(label, default, options, tab), button(label, fn, tab), link(label, fn, tab), progress(fn, tab) and
--- row(height, draw, tab) for mods, in a tab of the game
--- settings. a setting is a toggle, a slider with a { min, max } range or a choice with a list, its value saved in
--- settings.lua. tab(name, shown) shows a tab only while shown() is true, and a last shown argument does the same for
--- a row. tab(name, shown, draw) is a tab drawing its page itself. a tab named like one of the game's own pages (PAGES)
--- puts its rows into that page
+-- setting(label, default, options), button(label, fn, options), link(label, fn, options), progress(fn, options) and
+-- row(height, draw, options) for mods, in a tab of the game settings. a setting is a toggle, a slider with a { min, max }
+-- range or a choice with a list, its value saved in settings.lua under its mod's name and label. options.tab is the tab
+-- of a row, options.shown shows it only while shown() is true, as tab(name, shown) does for a tab. tab(name, shown,
+-- draw) is a tab drawing its page itself. a tab named like one of the game's own pages (PAGES) puts its rows into that
+-- page
 
 local UE = CS.UnityEngine
 local PATH = phigrospp.root .. "/settings.lua"
@@ -14,7 +14,7 @@ local PAGE_INSET = 52 -- how far in from both ends rows put in a game's page go,
 local LANGUAGES = { "chinese", "chineseTraditional", "english", "japanese", "korean" }
 
 local chunk = loadfile(PATH, "t", {})
-local values, tabs, kinds = chunk and chunk() or {}, {}, {}
+local values, tabs, taken = chunk and chunk() or {}, {}, {}
 
 -- every value, also those of mods not loaded this time, so a disabled or broken mod keeps its settings
 local function save()
@@ -58,12 +58,25 @@ end
 
 local made = {} -- the file that made each setting or button and the tab it's in, to find a mod's tab
 
-local function register(label, tab, kind)
-  if kinds[label] then error(("%q is already a setting or button"):format(label), 3) end
-  kinds[label] = kind
-  tab = tab or "Phigros++"
-  made[#made + 1] = { source = debug.getinfo(3, "S").source, tab = tab }
-  table.insert(newTab(tab), label)
+-- the mod a chunk is from, named the same wherever it runs (the bundle, mods/ or installed/), "core" for the core
+local function owner(source)
+  return source:match("/installed/[^/]+/([^/]+)/") or source:match("mods/([^/]+)/") or source:match("mods/([^/]+)%.lua$")
+    or "core"
+end
+
+-- a row of a tab: its label (a function for one that changes) and kind, with key naming a string label in its mod
+local function register(label, options, entry)
+  local source = debug.getinfo(3, "S").source
+  entry.label, entry.shown = label, options.shown
+  if type(label) == "string" then
+    entry.key = owner(source) .. "/" .. label
+    if taken[entry.key] then error(("%q is already a setting or button"):format(label), 3) end
+    taken[entry.key] = true
+  end
+  local tab = options.tab or "Phigros++"
+  made[#made + 1] = { source = source, tab = tab }
+  table.insert(newTab(tab), entry)
+  return entry
 end
 
 -- the tab holding what the files under dir (a mod's folder) put in the settings, if they put anything
@@ -74,38 +87,45 @@ function phigrospp.tabOf(dir)
 end
 
 -- the getter sets the value too when given one, as if the player had
-function setting(label, default, options, tab, shown)
-  if type(options) ~= "table" then options, tab, shown = nil, options, tab end
-  if values[label] == nil then values[label] = default end
-  local kind = not options and "toggle" or type(options[1]) == "number" and "slider" or "choice"
-  register(label, tab, { type = kind, options = options, shown = shown })
+function setting(label, default, options)
+  options = options or {}
+  local kind = type(options[1]) == "number" and "slider" or options[1] and "choice" or "toggle"
+  local entry = register(label, options, { type = kind, options = options })
+  local key = entry.key
+  -- values were once saved by their label alone: the first mod asking for one takes it
+  if values[key] == nil and values[label] ~= nil then
+    values[key], values[label] = values[label], nil
+    saveSoon()
+  end
+  if values[key] == nil then values[key] = default end
   return function(value)
-    if value ~= nil and value ~= values[label] then
-      values[label] = value
-      local item = added and added.items[label]
+    if value ~= nil and value ~= values[key] then
+      values[key] = value
+      local item = added and added.items[entry]
       if item then item.Value = value end
       save()
     end
-    return values[label]
+    return values[key]
   end
 end
 
--- a label can be a function, for a button showing something that changes. danger makes its label red, for what can't
--- be undone
-function button(label, fn, tab, shown, danger)
-  register(label, tab, { type = "button", fn = fn, shown = shown, danger = danger })
+-- a label can be a function, for a button showing something that changes. options.danger makes its label red, for
+-- what can't be undone
+function button(label, fn, options)
+  options = options or {}
+  register(label, options, { type = "button", fn = fn, danger = options.danger })
 end
 
 -- a label with the game's arrow button, for a row that opens something
-function link(label, fn, tab, shown) register(label, tab, { type = "link", fn = fn, shown = shown }) end
+function link(label, fn, options) register(label, options or {}, { type = "link", fn = fn }) end
 
 -- fn returns how far along it is, from 0 to 1, and what to write on the bar if anything: a text in its middle, or
 -- { left =, center =, right = }
-function progress(fn, tab, shown) register(fn, tab, { type = "progress", shown = shown }) end
+function progress(fn, options) register(fn, options or {}, { type = "progress" }) end
 
 -- an empty row `height` high that draw(row, font) fills each time the settings are built: row is its RectTransform,
 -- as wide as the tab's rows, font the game's. for what no other row shows, like a preview
-function row(height, draw, tab, shown) register(draw, tab, { type = "row", height = height, shown = shown }) end
+function row(height, draw, options) register(draw, options or {}, { type = "row", height = height }) end
 
 -- draw(view, font) fills the tab's page in place of rows, each time the settings screen is built: view is a
 -- RectTransform as high as the game's list and centred on the screen, font the game's
@@ -137,10 +157,10 @@ local function text(s)
 end
 
 -- the game's sliders show no value, so it goes in the title
-local function title(label)
-  local value = values[label]
+local function title(entry)
+  local label, value = entry.label, values[entry.key]
   if type(label) == "function" then return text(label()) end
-  if kinds[label].type ~= "slider" then return text(label) end
+  if entry.type ~= "slider" then return text(label) end
   return text(("%s: %s"):format(label, math.type(value) == "integer" and value or ("%.2f"):format(value)))
 end
 
@@ -198,8 +218,8 @@ local function drawBar(fn, b)
 end
 
 -- a toggle row with the arrow button of the game's Misc page in place of its toggle
-local function linkRow(manager, label, fn)
-  local item = manager:AddToggle(title(label), false, {})
+local function linkRow(manager, entry, fn)
+  local item = manager:AddToggle(title(entry), false, {})
   local toggle = item.toggle.transform
   local arrow = UE.Object.Instantiate(added.screen.audioFixText.transform.parent:Find("Button").gameObject,
     item.transform, false).transform
@@ -258,9 +278,9 @@ end
 
 -- a link row writing the choice left of its arrow, which points down and drops the choices. it stands for a toggle
 -- item: Value is the choice shown
-local function selectRow(manager, label, options)
+local function selectRow(manager, entry, options)
   local item, value, arrow
-  local row, _, found = linkRow(manager, label, function()
+  local row, _, found = linkRow(manager, entry, function()
     dropdown(arrow, value.font, value.fontSize, options, item.Value, function(option) item.Value = option end)
   end)
   arrow = found
@@ -268,7 +288,7 @@ local function selectRow(manager, label, options)
   local name = row.title
   value = phigrospp.ui.text(arrow, TAG .. "value", name.font, { -SELECT_GAP, arrow.rect.m_Height / 2 },
     { SELECT_WIDTH, arrow.rect.m_Height }, name.fontSize, 5, { 1, 0.5 }) -- MiddleRight
-  value.color, value.text, value.raycastTarget = name.color, values[label], true -- a tap on it is the arrow's
+  value.color, value.text, value.raycastTarget = name.color, values[entry.key], true -- a tap on it is the arrow's
   item = setmetatable({ gameObject = row.gameObject }, {
     __index = function() return value.text end,
     __newindex = function(_, _, v) value.text = v end,
@@ -295,7 +315,8 @@ end
 
 -- a slider with - and + buttons moving it by its step, and its value on the right, made from the game's Chart Offset
 -- row. it stands for a slider item: Value is the setting's, SetTitle shows it
-local function stepperRow(manager, label, options)
+local function stepperRow(manager, entry, options)
+  local label, key = entry.label, entry.key
   local row = UE.Object.Instantiate(added.screen.offsetSlider.transform.parent.parent.gameObject, manager.itemsHolder,
     false).transform
   row.name = TAG .. label
@@ -315,12 +336,12 @@ local function stepperRow(manager, label, options)
   unhooked(slider.onValueChanged)
   local min, max, step = options[1], options[2], options.step
   -- the copy keeps the game's whole milliseconds otherwise
-  slider.wholeNumbers = math.type(values[label]) == "integer"
-  slider.minValue, slider.maxValue, slider.value = min, max, values[label]
+  slider.wholeNumbers = math.type(values[key]) == "integer"
+  slider.minValue, slider.maxValue, slider.value = min, max, values[key]
   local item = setmetatable({
     gameObject = row.gameObject,
     SetTitle = function()
-      local v = values[label]
+      local v = values[key]
       value.text = (math.type(v) == "integer" and "%d%s" or "%.2f%s"):format(v, options.unit or "")
     end,
   }, {
@@ -336,8 +357,8 @@ local function stepperRow(manager, label, options)
   return item, true
 end
 
-local function addItem(manager, label)
-  local kind = kinds[label]
+local function addItem(manager, kind)
+  local value = values[kind.key]
   if kind.type == "progress" then return progressRow(manager) end
   if kind.type == "row" then
     -- a button row without its shape, as high as asked
@@ -345,18 +366,18 @@ local function addItem(manager, label)
     local shape = item.button:GetComponent(CS.Lean.Gui.LeanPolygon)
     shape.color, shape.raycastTarget = { 0, 0, 0, 0 }, false
     item.transform.sizeDelta = { item.transform.sizeDelta.x, kind.height }
-    label(item.transform, item.title.font)
+    kind.label(item.transform, item.title.font)
     return item, false
   end
-  if kind.type == "link" then return linkRow(manager, label, kind.fn) end
-  if kind.type == "toggle" then return manager:AddToggle(title(label), values[label], {}), true end
-  if kind.type == "slider" and kind.options.step then return stepperRow(manager, label, kind.options) end
+  if kind.type == "link" then return linkRow(manager, kind, kind.fn) end
+  if kind.type == "toggle" then return manager:AddToggle(title(kind), value, {}), true end
+  if kind.type == "slider" and kind.options.step then return stepperRow(manager, kind, kind.options) end
   if kind.type == "slider" then
     local min, max = kind.options[1], kind.options[2]
-    return manager:AddSlider(title(label), values[label], min, max, math.type(values[label]) == "integer", {}), true
+    return manager:AddSlider(title(kind), value, min, max, math.type(value) == "integer", {}), true
   end
-  if kind.type == "choice" then return selectRow(manager, label, kind.options) end
-  local item = manager:AddButton(title(label), {})
+  if kind.type == "choice" then return selectRow(manager, kind, kind.options) end
+  local item = manager:AddButton(title(kind), {})
   if kind.danger then item.title.color = phigrospp.ui.danger end
   phigrospp.click(item.button, kind.fn)
   return item, false
@@ -384,16 +405,16 @@ local function list(screen, viewport, content, holder, name)
   manager.buttonPrefab, manager.sliderPrefab, manager.togglePrefab = gameplay.buttonPrefab, gameplay.sliderPrefab,
       gameplay.togglePrefab
   local rows = {}
-  for _, label in ipairs(tabs[name]) do
-    local item, follows = addItem(manager, label)
-    if follows == true then added.items[label] = item end
-    if type(follows) == "table" then added.bars[label] = follows
-    elseif type(label) == "function" and kinds[label].type ~= "row" then
-      added.titles[label] = { item = item, shown = label() } -- a label that changes
+  for _, entry in ipairs(tabs[name]) do
+    local item, follows = addItem(manager, entry)
+    if follows == true then added.items[entry] = item end
+    if type(follows) == "table" then added.bars[entry.label] = follows
+    elseif type(entry.label) == "function" and entry.type ~= "row" then
+      added.titles[entry.label] = { item = item, shown = entry.label() } -- a label that changes
     end
-    if kinds[label].shown then
-      rows[#rows + 1] = { item = item.gameObject, shown = kinds[label].shown }
-      item.gameObject:SetActive(kinds[label].shown() and true or false)
+    if entry.shown then
+      rows[#rows + 1] = { item = item.gameObject, shown = entry.shown }
+      item.gameObject:SetActive(entry.shown() and true or false)
     end
   end
   added.lists[#added.lists + 1] = { manager = manager, rows = rows }
@@ -704,12 +725,13 @@ on("update", function()
         end
       end
     end
-    for label, item in pairs(added.items) do
-      if item.Value ~= values[label] then
-        values[label] = math.type(values[label]) == "integer" and math.floor(item.Value + 0.5) or item.Value
-        if kinds[label].type == "slider" then item:SetTitle(title(label)) end
+    for entry, item in pairs(added.items) do
+      local key = entry.key
+      if item.Value ~= values[key] then
+        values[key] = math.type(values[key]) == "integer" and math.floor(item.Value + 0.5) or item.Value
+        if entry.type == "slider" then item:SetTitle(title(entry)) end
         saveSoon()
-        phigrospp.emit("setting", label, values[label])
+        phigrospp.emit("setting", entry.label, values[key])
       end
     end
     for _, rows in ipairs(added.lists) do refresh(rows) end
