@@ -661,6 +661,7 @@ end
 function S.leave()
   if want.run then ed.link.transport({ playing = false }) end
   ed.flush()
+  ed.canvas.gameObject:SetActive(false) -- no tap reaches it while the level breaks
   phigrospp.viewport()
   ed.left()
   ed = nil
