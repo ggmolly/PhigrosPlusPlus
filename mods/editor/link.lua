@@ -91,7 +91,7 @@ end
 --   clock: { now(), playing(), rate(), seek(t), play(), pause(), setRate(rate), setVolume(volume) }, moved only through
 --     `transport` while linked
 return function(host, url)
-  local socket, closed, retries, retry, signed
+  local socket
   local desk, paired, linked, sync, err, pin = nil, false, 0, "idle", nil, nil
 
   local sent, pending, lastSnap = 0, {}, 0
@@ -105,7 +105,7 @@ return function(host, url)
   local heard = {}
   local decide, say
 
-  local function send(m) if socket then socket.send(m) end end
+  local function send(m) socket.send(m) end
 
   local function down()
     sync = "idle"
@@ -114,23 +114,11 @@ return function(host, url)
     host.clock.setVolume(1)
   end
 
-  local function gone()
-    socket, desk, linked = nil, nil, 0
+  -- the socket follows the profile
+  socket = phigrospp.channel(url, DOMAIN, heard, function()
+    desk, linked = nil, 0
     down()
-  end
-
-  local function connect()
-    retry = nil
-    local s
-    s = phigrospp.channel(url, DOMAIN, heard, function()
-      if socket ~= s then return end
-      gone()
-      if closed then return end
-      retry = after(math.min(30, 2 ^ retries), connect)
-      retries = retries + 1
-    end)
-    socket = s
-  end
+  end, true)
 
   local function own()
     local ops = {}
@@ -273,7 +261,6 @@ return function(host, url)
   end
 
   function heard.welcome()
-    retries = 0
     send({ t = "game" })
   end
 
@@ -281,9 +268,7 @@ return function(host, url)
     err = m.code
     host.fail(m.code)
     if not FATAL[m.code] then return end
-    closed = true
     socket.close()
-    gone()
   end
 
   function heard.desk(m) seat(m.desk) end
@@ -359,7 +344,7 @@ return function(host, url)
     if not held then return send({ t = "none", hash = m.hash }) end
     local last = math.min(#held.bytes, m.from + BURST * PART)
     for from = m.from, last - 1, PART do
-      if socket then socket.send(held.bytes:sub(from + 1, math.min(from + PART, last)), true) end
+      socket.send(held.bytes:sub(from + 1, math.min(from + PART, last)), true)
     end
   end
 
@@ -395,16 +380,6 @@ return function(host, url)
   end
 
   local function tick()
-    -- the socket follows the profile: made once there's one, again a while after it dropped
-    local tag = phigrospp.tag()
-    if tag ~= signed then
-      signed, closed, retries = tag, false, 0
-      if socket then socket.close() end
-      if retry then retry() end
-      gone()
-      retry = nil
-    end
-    if tag and not socket and not retry and not closed then connect() end
     if linked == 0 then return end
     if transport.sound ~= "game" then return follow() end
     if not transport.playing then return end
@@ -437,7 +412,7 @@ return function(host, url)
   -- (idle, syncing, receiving or live), what the window is asked (project or version), the pin, the error, the
   -- transport and the song coming
   function L.state()
-    return { signed = signed ~= nil, desk = desk, paired = paired, sync = sync, asking = asking, pin = pin, error = err,
+    return { signed = phigrospp.tag() ~= nil, desk = desk, paired = paired, sync = sync, asking = asking, pin = pin, error = err,
       transport = transport, audio = song and { got = song.got, size = song.size, failed = song.failed } }
   end
 

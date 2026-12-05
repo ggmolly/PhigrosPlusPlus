@@ -218,12 +218,7 @@ on("update", function()
   end
 end)
 
--- a socket of phigros.tools that knows who this is (rooms, friends, the editor), carrying json objects named by their
--- t: the server greets with a nonce, signed with the profile's key after `domain` so the signature is good for nothing
--- else. heard[t](message) runs for what it says next ("welcome" first), heard.part(data) for a binary message, closed()
--- once it ended. path may be a whole ws:// or wss:// url. send takes a table, or a string sent as it is (as bytes when
--- binary)
-function phigrospp.channel(path, domain, heard, closed)
+local function connect(path, domain, heard, closed)
   local socket
   socket = phigrospp.socket(path:find("^wss?://") and path or HOST:gsub("^http", "ws", 1) .. path, {
     open = function() end,
@@ -242,6 +237,59 @@ function phigrospp.channel(path, domain, heard, closed)
     raw(type(message) == "table" and phigrospp.json.encode(message) or message, binary)
   end
   return socket
+end
+
+local RETRY, SLOWEST = 1, 60 -- seconds before a dropped kept channel is made again, twice as long each time
+
+-- a socket of phigros.tools that knows who this is (rooms, friends, the editor), carrying json objects named by their
+-- t: the server greets with a nonce, signed with the profile's key after `domain` so the signature is good for nothing
+-- else. heard[t](message) runs for what it says next ("welcome" first), heard.part(data) for a binary message, closed()
+-- once it ended. path may be a whole ws:// or wss:// url. send takes a table, or a string sent as it is (as bytes when
+-- binary). a kept channel follows the profile instead: made once there's one, again a while after it dropped, closed
+-- when it changes (closed(true)). its send does nothing while it's down, close() ends it until open() or another profile
+function phigrospp.channel(path, domain, heard, closed, kept)
+  if not kept then return connect(path, domain, heard, closed) end
+  local socket, signed, parked, fails, retry = nil, nil, false, 0, 0
+  local channel = {}
+  local function down(moved)
+    socket = nil
+    closed(moved)
+  end
+  -- a welcome is a connection that works: the next drop waits the least again
+  local told = setmetatable({ welcome = function(m)
+    fails = 0
+    heard.welcome(m)
+  end }, { __index = heard })
+  every(1, function()
+    local tag = phigrospp.tag()
+    if tag ~= signed then
+      signed, parked, fails, retry = tag, false, 0, 0
+      if socket then
+        socket.close()
+        down(true)
+      end
+    end
+    if not tag or socket or parked or now() < retry then return end
+    local s
+    s = connect(path, domain, told, function()
+      if socket ~= s then return end
+      fails = fails + 1
+      retry = now() + math.min(SLOWEST, RETRY * 2 ^ (fails - 1))
+      down(false)
+    end)
+    socket = s
+  end)
+  function channel.send(message, binary)
+    if socket then socket.send(message, binary) end
+  end
+  function channel.close()
+    parked = true
+    if not socket then return end
+    socket.close()
+    down(false)
+  end
+  function channel.open() parked, retry = false, 0 end
+  return channel
 end
 
 on("unload", function()

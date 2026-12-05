@@ -7,7 +7,6 @@ local UE = CS.UnityEngine
 local ui = phigrospp.ui
 local DOMAIN = "phigros.tools friends v1\0" -- the profile's key signs requests, replays and rooms too
 local MENUS = { ChapterSelector = true, SongSelector = true } -- where the screen shows
-local RETRY, SLOWEST = 5, 60 -- seconds before a dropped connection is made again, twice as long each time
 -- why the server refused a friend
 local ERRORS = {
   unknown = { "No player has this name and number", "Ask your friend for both: they show on the Profile page of "
@@ -28,8 +27,7 @@ local notify = setting("Tell me when a friend comes online or leaves", true)
 -- can be watched }
 local F = { invisible = invisible, spectating = spectating }
 local screen
-local socket, online, signed, parked = nil, false, nil, false -- online: the server knows who this is, signed: as who
-local fails, retry = 0, 0 -- the connections that dropped in a row, and when the next one is made
+local socket, online = nil, false -- online: the server knows who this is
 local play -- the play of this game: { told = the server heard of it, frames = those streamed, nil when it isn't }
 local unsent = {} -- its frames the connection couldn't take
 local watching -- the friend's play watched: { id =, play =, parts = those heard, started = once it shows }
@@ -91,7 +89,7 @@ end
 local heard = {} -- what the server says, by its t
 
 function heard.welcome(m)
-  F.me, online, fails = m.player, true, 0
+  F.me, online = m.player, true
   status()
   -- a play the server still has goes on with the frames it missed, one it never heard of is told with all of them.
   -- one it forgot lost its first frames: it's told without any
@@ -182,26 +180,14 @@ function heard.error(m)
   if why then
     return coroutine.wrap(ui.confirm)({ title = why[1], message = why[2], yes = "OK", no = false })
   end
-  parked = true
   socket.close()
-  socket, online = nil, false
-  screen.refresh()
 end
 
--- the socket follows the profile: made once there's one, again a while after it dropped, gone with the profile
-every(1, function()
-  local tag = phigrospp.tag()
-  if tag ~= signed then
-    if socket then socket.close() end
-    socket, online, signed, parked, retry, F.friends = nil, false, tag, false, 0, nil
-  end
-  if not tag or socket or parked or now() < retry then return end
-  socket = phigrospp.channel("/api/friends", DOMAIN, heard, function()
-    socket, online, fails = nil, false, fails + 1
-    retry = now() + math.min(SLOWEST, RETRY * 2 ^ (fails - 1))
-    screen.refresh()
-  end)
-end)
+-- the socket follows the profile, the friends heard go with it
+socket = phigrospp.channel("/api/friends", DOMAIN, heard, function(moved)
+  online = false
+  if moved then F.friends = nil else screen.refresh() end
+end, true)
 
 -- the player's own plays: a replay watched isn't one, nor a friend's play
 on("song", function()
@@ -277,7 +263,7 @@ function F.flip(switch)
 end
 
 -- a connection that ended for good is made again
-function F.wake() parked, retry = false, 0 end
+function F.wake() socket.open() end
 
 screen = require("screen")(F)
 F.open, F.close, F.showing = screen.open, screen.close, screen.showing -- F.rooms opens the rooms', theirs to set

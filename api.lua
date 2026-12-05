@@ -1109,6 +1109,10 @@ function phigrospp.socket(url, handlers) end
 ---runs for each json object by its `t`, "welcome" first, `heard.part(data)` for a binary message, `closed()` once it
 ---ended. `send` takes a table, or a string sent as it is (bytes with `binary`). `path` may be a whole `ws://` or
 ---`wss://` url instead.
+---
+---A `kept` channel follows the profile: it's made once there's one, again a while after it dropped (a second, twice as
+---long each time up to a minute), and closed when the profile changes, `closed(true)` then. Its `send` does nothing while
+---it's down, `close()` ends it until `open()` or another profile.
 ---```lua
 ---local channel = phigrospp.channel("/api/room", "phigros.tools rooms v1\0", {
 ---  welcome = function(message) print(message.t) end, --> welcome
@@ -1118,9 +1122,10 @@ function phigrospp.socket(url, handlers) end
 ---@param path string # "/api/room"
 ---@param domain string
 ---@param heard table<string, fun(message: table|string)>
----@param closed function
----@return { send: fun(message: table|string, binary?: boolean), close: fun() }
-function phigrospp.channel(path, domain, heard, closed) end
+---@param closed fun(moved: boolean?) # moved: a kept channel closed for another profile
+---@param kept? boolean
+---@return { send: fun(message: table|string, binary?: boolean), close: fun(), open: fun() }
+function phigrospp.channel(path, domain, heard, closed, kept) end
 
 -- # Replays
 
