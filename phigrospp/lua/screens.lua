@@ -101,10 +101,11 @@ function kit.view(name)
     return kit.checkbox(parent, name .. "-checkbox", font, pos, 36, label, checked, fn)
   end
 
-  -- the back arrow of the top bar, in a square easier to tap than itself
+  -- the back arrow of the top bar, in a square easier to tap than itself. it covers the menu's own top left button,
+  -- which shows through the panel
   function V.back(root, fn)
     V.tappable(kit.rect(root, name .. "-back", { 20, V.top }, { 130, 110 }, { 0, 0, 0, 0 }), fn)
-    V.icon(root, { V.left, V.top }, 56, "arrow-left")
+    V.icon(root, { 37, V.top }, 56, "arrow-left")
   end
 
   -- the top bar's titles, after the back arrow: the screen's own in white, the others dim, and pick(title) runs when
