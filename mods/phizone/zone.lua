@@ -18,14 +18,6 @@ Z.SHOWS = { "All", "Downloaded", "Not downloaded" }
 
 IO.Directory.CreateDirectory(Z.DIR)
 
--- waits in a coroutine for what start gives its callback
-local function wait(start)
-  local co = coroutine.running()
-  start(function(...) assert(coroutine.resume(co, ...)) end)
-  return coroutine.yield()
-end
-
-local function get(url) return wait(function(back) phigrospp.fetch("GET", url, nil, back) end) end
 
 local function encode(text)
   return (text:gsub("[^%w%-_%.~]", function(c) return ("%%%02X"):format(c:byte()) end))
@@ -89,13 +81,13 @@ function Z.list(f, page, have)
   end
   -- charts have no title of their own: their songs are found first
   if f.title ~= "" then
-    local status, body = get(API .. "/songs?PerPage=100&ContainsTitle=" .. encode(f.title))
+    local status, body = phigrospp.fetch("GET", API .. "/songs?PerPage=100&ContainsTitle=" .. encode(f.title))
     if status ~= 200 then return nil end
     local songs = json.decode(body).data
     if #songs == 0 then return NONE end
     for _, s in ipairs(songs) do q[#q + 1] = "RangeSongId=" .. s.id end
   end
-  local status, body = get(API .. "/charts?" .. table.concat(q, "&"))
+  local status, body = phigrospp.fetch("GET", API .. "/charts?" .. table.concat(q, "&"))
   if status ~= 200 then return nil end
   local answer, charts = json.decode(body), {}
   for _, c in ipairs(answer.data) do
@@ -113,7 +105,7 @@ local function convert(chart, source)
     local ok, phc = coroutine.resume(co)
     if not ok then return nil, phc end
     if coroutine.status(co) == "dead" then return phc end
-    wait(function(back) after(0, back) end)
+    phigrospp.wait(function(back) after(0, back) end)
   end
 end
 
@@ -146,7 +138,7 @@ function Z.download(chart, done)
     local source
     for i, f in ipairs(files) do
       at = i
-      local status, body = wait(function(back) request = phigrospp.fetch("GET", f[1], nil, back, 0) end)
+      local status, body = phigrospp.wait(function(back) request = phigrospp.fetch("GET", f[1], nil, back, 0) end)
       if job.cancelled then return clean() end
       if status ~= 200 then
         clean()

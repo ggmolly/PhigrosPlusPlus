@@ -1177,22 +1177,28 @@ function phigrospp.hold(on, seconds, fn) end
 
 -- # Network
 
----An HTTP request, `timeout` in seconds (30, 0 for none).
+---An HTTP request, `timeout` in seconds (30, 0 for none, for big files). `status` is 0 when the server couldn't be
+---reached. Without `done`, in a coroutine (a button's function, `ui.confirm`'s caller...), it waits and returns
+---`status, body` instead.
 ---```lua
 ---phigrospp.fetch("GET", "https://phigros.tools/api/releases", nil, function(status, body)
 ---  if status ~= 200 then return toast("Offline") end
 ---  print(phigrospp.json.decode(body).version) --> 0.3.0-beta.17
 ---end)
+---button("Check", function()
+---  local status, body = phigrospp.fetch("GET", "https://phigros.tools/api/releases")
+---  toast(status == 200 and phigrospp.json.decode(body).version or "Offline")
+---end)
 ---```
 ---@param method string
 ---@param url string
 ---@param body? string
----@param done fun(status: integer, body: string)
+---@param done? fun(status: integer, body: string)
 ---@param timeout? number
----@return UnityWebRequest # the request, `:Abort()` cancels it
+---@return UnityWebRequest|integer, string? # the request, `:Abort()` cancels it. without `done`, status and body
 function phigrospp.fetch(method, url, body, done, timeout) end
 
----`phigrospp.fetch` to a path of phigros.tools.
+---`phigrospp.fetch` to a path of phigros.tools, which waits the same without `done`.
 ---```lua
 ---phigrospp.request("GET", "/api/rooms", nil, function(status, body)
 ---  if status == 200 then print(#phigrospp.json.decode(body)) end
@@ -1201,8 +1207,20 @@ function phigrospp.fetch(method, url, body, done, timeout) end
 ---@param method string
 ---@param path string
 ---@param body? string
----@param done fun(status: integer, body: string)
+---@param done? fun(status: integer, body: string)
+---@return UnityWebRequest|integer, string?
 function phigrospp.request(method, path, body, done) end
+
+---Waits in a coroutine for what `start` gives its callback `back`, and returns it: any callback API, waited on.
+---```lua
+---button("Later", function()
+---  phigrospp.wait(function(back) after(2, back) end)
+---  toast("Two seconds later")
+---end)
+---```
+---@param start fun(back: fun(...))
+---@return any ...
+function phigrospp.wait(start) end
 
 ---@class SocketHandlers
 ---@field open? fun()
@@ -1360,6 +1378,8 @@ function phigrospp.replay.takeover() end
 ---@field offset number? # in ms, nil for a miss
 ---@field combo integer
 ---@field note "tap"|"drag"|"hold"|"flick"
+---@field t number # the note's time in the chart, in seconds
+---@field score integer # the play's score with this hit
 ---@field x number? # screen pixels, nil while a replay is sought
 ---@field y number?
 
@@ -1480,7 +1500,7 @@ function phigrospp.rechart(json, index) end
 ---notes from `t` on shown with the holds running then, and no end. Given a rate, time runs from `t` at that speed and
 ---every note is hit Perfect as it comes, with the music unless `silent`, until the music's end where it stands again.
 ---`preview(false)` plays it for real from there, after the game's usual wait, the score fresh. The play no longer
----counts. `preview()` returns the time, the song's length and whether time runs.
+---counts. `preview()` is `phigrospp.time()`.
 ---```lua
 ---phigrospp.preview(30)          -- stands at 0:30
 ---phigrospp.preview(30, 0.5)     -- runs from 0:30 at half speed
@@ -1493,6 +1513,17 @@ function phigrospp.rechart(json, index) end
 ---@param silent? boolean
 ---@return number?, number?, boolean?
 function phigrospp.preview(t, rate, silent) end
+
+---The time of the song being played and its length, in seconds, and whether time runs (not paused, or a running
+---preview). Nothing outside of a song.
+---```lua
+---every(1, function()
+---  local t, length = phigrospp.time()
+---  if t then print(("%d%%"):format(t / length * 100)) end
+---end)
+---```
+---@return number?, number?, boolean?
+function phigrospp.time() end
 
 ---Draws the song being played in a part of the screen, `{ x, y, width, height }` from 0 to 1 from its bottom left, score
 ---and pause button included, the rest of the screen left to the mod. Without one it takes the whole screen again, as it
@@ -1692,6 +1723,14 @@ function phigrospp.unlocked(id, difficulty) end
 ---@param mods? integer
 ---@param seed? integer
 function phigrospp.play(id, difficulty, mods, seed) end
+
+---The chart picked on the song list, nothing elsewhere or while the list is empty.
+---```lua
+---local id, difficulty = phigrospp.selected()
+---if id then print(id, difficulty) end --> Glaciaxion.SunsetRay.0	IN
+---```
+---@return string?, Difficulty?
+function phigrospp.selected() end
 
 ---The player's RKS, 0 until the game computes it.
 ---```lua

@@ -79,8 +79,12 @@ phigrospp.json = {
 }
 
 -- done(status, body) runs on the main thread, status is 0 when the server couldn't be reached. timeout is in seconds
--- (30 when not given, 0 for none, for big files). returns the UnityWebRequest, to follow or abort it
+-- (30 when not given, 0 for none, for big files). returns the UnityWebRequest, to follow or abort it. without done,
+-- in a coroutine, it waits and returns status and body instead (so do request and signed)
 function phigrospp.fetch(method, url, body, done, timeout)
+  if not done then
+    return phigrospp.wait(function(back) phigrospp.fetch(method, url, body, back, timeout) end)
+  end
   local request = Networking.UnityWebRequest(url, method)
   request.downloadHandler = Networking.DownloadHandlerBuffer()
   if body then request.uploadHandler = Networking.UploadHandlerRaw(il2cpp.bytes(body)) end
@@ -90,7 +94,7 @@ function phigrospp.fetch(method, url, body, done, timeout)
   return request
 end
 
-function phigrospp.request(method, path, body, done) phigrospp.fetch(method, HOST .. path, body, done) end
+function phigrospp.request(method, path, body, done) return phigrospp.fetch(method, HOST .. path, body, done) end
 
 -- the server checks the signature of "<method> <path>\n<time><body>" and that the time (ms) only goes forward. a clock
 -- that ran ahead once leaves the server a later time: it answers 409 with it, and the request goes again after it.
@@ -116,6 +120,7 @@ local function send(method, path, body, done, again)
 end
 
 function phigrospp.signed(method, path, body, done)
+  if not done then return phigrospp.wait(function(back) phigrospp.signed(method, path, body, back) end) end
   queue[#queue + 1] = { method, path, body, done }
   if #queue == 1 then send(method, path, body, done) end
 end

@@ -24,13 +24,6 @@ local redraw
 
 local function size(bytes) return bytes < 1e6 and ("%d KB"):format(bytes // 1000 + 1) or ("%.1f MB"):format(bytes / 1e6) end
 
--- waits in a coroutine for what start gives its callback
-local function wait(start)
-  local co = coroutine.running()
-  start(function(...) assert(coroutine.resume(co, ...)) end)
-  return coroutine.yield()
-end
-
 -- whether a mod's author is who the registry says: a mod of the catalog not installed yet (its release is checked
 -- as it's installed), or an installed one whose release their key signed
 local function verified(repo)
@@ -90,9 +83,9 @@ end
 
 -- asks whether to install the mod a link names, behind a warning when it isn't of the catalog. from a coroutine
 local function ask(repo)
-  wait(load)
+  phigrospp.wait(load)
   local release, why = newest(repo), nil
-  if not release then release, why = wait(function(done) mods.latest(repo, done) end) end
+  if not release then release, why = phigrospp.wait(function(done) mods.latest(repo, done) end) end
   if not release then
     return kit.confirm({ title = repo, message = ("This mod can't be installed: %s."):format(why), yes = "OK", no = false })
   end

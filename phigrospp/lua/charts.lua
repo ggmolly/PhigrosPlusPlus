@@ -420,15 +420,9 @@ hook(CS.AddressableAudioSource, "set_Clip", {
   end,
 })
 
-local list -- the song list's SongSelector
-
 on("update", function()
-  if scene() == "SongSelector" then
-    list = il2cpp.alive(list) and list or UE.Object.FindObjectOfType(CS.SongSelector)
-    local items = list and list.SongItems
-    local picked = items and items._size > 0 and byId[items._items[list.nowSong].songInfo.songsId]
-    if picked then want(picked) end
-  end
+  local picked = scene() == "SongSelector" and byId[phigrospp.selected()]
+  if picked then want(picked) end
   if not (decoding and decoding.job) then return end
   local samples, channels, rate = decoding.job:poll()
   if not samples then return end
@@ -478,9 +472,8 @@ local colors
 local function slide(slider)
   colors = colors or { [0] = slider.levelColor[0], slider.levelColor[1], slider.levelColor[2], slider.levelColor[3],
     { 0.45, 0.45, 0.45, 1 } }
-  list = il2cpp.alive(list) and list or UE.Object.FindObjectOfType(CS.SongSelector)
   -- chapter 8 and 9 have song screens of their own, with a level slider but no SongSelector
-  local s = list and byId[list.SongItems._items[list.nowSong].songInfo.songsId]
+  local s = byId[phigrospp.selected()]
   for i = 0, 3 do
     local name = s and s.item.levels[i] or LEVELS[i + 1]
     CS.LevelSliderController.LEVEL_NAMES[i], slider.levelColor[i] = name, colors[POSITION[name]]
@@ -545,7 +538,7 @@ hook(CS.DoppelgangerLevelEffect, "TryStripHdUnlockNote", {
 -- play waits for a song's files, with the download's progress shown
 hook(CS.SongSelector, "NormalStart", {
   skip = function(selector)
-    local s = byId[selector.SongItems._items[selector.nowSong].songInfo.songsId]
+    local s = byId[phigrospp.selected()]
     if not s then return false end
     local files, missing = playable(s), false
     for _, f in ipairs(files) do missing = missing or not ready(f) end

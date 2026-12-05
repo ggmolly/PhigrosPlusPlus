@@ -518,6 +518,13 @@ CS.System.IO.Directory.CreateDirectory(phigrospp.root .. "/mods")
 CS.System.IO.Directory.CreateDirectory(phigrospp.root .. "/core")
 
 -- a child by path, the error naming what the game no longer has
+-- waits in a coroutine for what start(back) gives back, its callback
+function phigrospp.wait(start)
+  local co = coroutine.running()
+  start(function(...) assert(coroutine.resume(co, ...)) end)
+  return coroutine.yield()
+end
+
 function phigrospp.find(root, path)
   return root:Find(path) or error(("%s has no child %s"):format(root.name, path), 2)
 end

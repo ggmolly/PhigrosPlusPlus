@@ -24,6 +24,18 @@ on("scene", function(name)
   page, switches, wanted = nil, {}, {}
 end)
 
+-- the chart picked on the song list: its id and level, nothing elsewhere or while the list is empty. the list is
+-- looked for itself, as hooks of its Start come before the scene is told
+local songs
+
+function phigrospp.selected()
+  songs = il2cpp.alive(songs) and songs or UE.Object.FindObjectOfType(CS.SongSelector)
+  local items = songs and songs.SongItems
+  if not items or items._size == 0 then return end
+  local info = items._items[songs.nowSong].songInfo
+  return info.songsId, info.levels[songs.nowLevel]
+end
+
 -- the switch hanging on another (or on the game's Mirror one), if any: its copy placed after it
 local function hanging(switch)
   for i = 0, switch.childCount - 1 do

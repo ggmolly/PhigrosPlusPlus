@@ -19,10 +19,7 @@ local selector, clock, loading
 local sort, descending, onlyMine = "date", true, false
 local modded -- whether the page lists the plays with modifiers, or the ones without
 
-local function chart()
-  local info = selector.SongItems._items[selector.nowSong].songInfo
-  return info.songsId, info.levels[selector.nowLevel]
-end
+local chart = phigrospp.selected
 
 -- what a play counts for: its score, times what its modifiers give
 local function total(h) return modifiers.total(h.score, h.mods) end

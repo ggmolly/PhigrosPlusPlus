@@ -102,13 +102,6 @@ local function current()
     intro = intro or profile and profile.intro or "", avatar = look.avatar, background = look.background }
 end
 
--- a signed request from inside a coroutine, waiting for its answer
-local function call(method, path, body)
-  local co = coroutine.running()
-  phigrospp.signed(method, path, body, function(status, response) assert(coroutine.resume(co, status, response)) end)
-  return coroutine.yield()
-end
-
 -- the words in a grid of four columns. signingUp asks to confirm they're saved, with a way out
 local function showPhrase(signingUp)
   return ui.confirm({
@@ -176,7 +169,7 @@ local function join()
   end
   while true do
     local now = current()
-    local status, body = call("PUT", "/api/profile", json.encode(now))
+    local status, body = phigrospp.signed("PUT", "/api/profile", json.encode(now))
     if status == 200 then
       if first then identity.save() end
       sync(true)
@@ -214,8 +207,9 @@ function update()
   updating = true
   coroutine.wrap(function()
     local renamed = now.name ~= sent.name
-    local status, body = call("PUT", "/api/profile", json.encode({ name = renamed and now.name or profile.name,
-      intro = now.intro, avatar = now.avatar, background = now.background, unlisted = now.unlisted }))
+    local status, body = phigrospp.signed("PUT", "/api/profile", json.encode({
+      name = renamed and now.name or profile.name, intro = now.intro, avatar = now.avatar, background = now.background,
+      unlisted = now.unlisted }))
     updating = false
     if status == 200 then
       local before = tag()
@@ -340,7 +334,7 @@ local function exchangeRecords(list)
     local line = ("%s\t%s\t%d\t%.4f\t%d"):format(r.id, r.difficulty, r.score, r.accuracy, r.fc and 1 or 0)
     lines[#lines + 1] = phigrospp.typed(r.id, r.difficulty) == r.score and line .. "\t1" or line
   end
-  local status, body = call("PUT", "/api/records", table.concat(lines, "\n"))
+  local status, body = phigrospp.signed("PUT", "/api/records", table.concat(lines, "\n"))
   if status ~= 200 then return status end
   local answer, ids, taken = json.decode(body), {}, false
   learn(answer.typed)
@@ -438,7 +432,7 @@ local function offerSave(fromSite)
       message = ("%s, which belongs to %s. Sign in to %s to sync it."):format(reason, owned, owned) })
     return true
   end
-  local status, body = call("POST", fromSite and "/api/offer" or "/api/save", "")
+  local status, body = phigrospp.signed("POST", fromSite and "/api/offer" or "/api/save", "")
   if status == 0 or status >= 500 then return foreign end -- asked again at the next launch
   if status ~= 200 then
     if not fromSite then IO.File.Delete(OFFER) end
@@ -471,7 +465,7 @@ local function offerSave(fromSite)
     message = ("This device's save (%s) is replaced by %s, records, unlocks and settings included. %s")
       :format(describe(here), incoming, declined),
   })
-  if fromSite then call("DELETE", "/api/offer", "") else IO.File.Delete(OFFER) end
+  if fromSite then phigrospp.signed("DELETE", "/api/offer", "") else IO.File.Delete(OFFER) end
   if not load then return foreign and signOut("You kept this device's save") end
   learn(files.typed)
   IO.Directory.CreateDirectory(SAVE)
@@ -539,10 +533,11 @@ local function signIn()
   local status, body
   if code then
     identity.create()
-    status, body = call("PUT", "/api/devices", json.encode({ code = typed, name = UE.SystemInfo.deviceModel }))
+    status, body = phigrospp.signed("PUT", "/api/devices",
+      json.encode({ code = typed, name = UE.SystemInfo.deviceModel }))
   else
     identity.load(entropy)
-    status, body = call("POST", "/api/me", "")
+    status, body = phigrospp.signed("POST", "/api/me", "")
   end
   if status ~= 200 then
     if previous then identity.load(previous) else identity.forget() end
@@ -557,7 +552,7 @@ end
 
 -- a code for another device to join this profile: a browser opens it right away, a phone types it
 local function invite()
-  local status, body = call("POST", "/api/invite", "")
+  local status, body = phigrospp.signed("POST", "/api/invite", "")
   if status ~= 200 then return toast(("Couldn't reach phigros.tools (%d)"):format(status)) end
   local code = json.decode(body).code
   if ui.confirm({ title = "Sign in another device", yes = "Open in browser", no = "Done",
@@ -691,7 +686,7 @@ local function signOut()
     return
   end
   if profile.linked then
-    call("DELETE", "/api/devices", phigrospp.hex(identity.public()))
+    phigrospp.signed("DELETE", "/api/devices", phigrospp.hex(identity.public()))
   end
   leave()
   toast("Signed out of phigros.tools")

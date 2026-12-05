@@ -223,14 +223,23 @@ local function where(note, line, at)
   return point.x, point.y
 end
 
--- offset is in ms, positive when late, nil for a miss. note: the kind of note. x, y: where it is on screen
+-- the score with the hit being judged: the game's judging methods count it, then its Update adds it to _score and
+-- maxcombo
+local function score(s)
+  local combo = math.max(s.maxcombo, s._combo)
+  return math.floor((900000 * (s.perfect + 0.65 * s.good) + 100000 * combo) / chart.notes + 0.5)
+end
+
+-- offset is in ms, positive when late, nil for a miss. note: the kind of note, t: its time in the chart. x, y: where
+-- it is on screen. score: the play's score with this hit
 for method, judgement in pairs({ Perfect = "perfect", Good = "good", Bad = "bad", Miss = "miss" }) do
   hook(CS.ScoreControl, method, {
     after = function(self, code, judgeTime, at)
       local offset = judgement ~= "miss" and judgeTime ~= 0 and judgeTime * 1000 or nil
       local note, line = judged(code)
       local x, y = where(note, line, at)
-      emit("hit", { judgement = judgement, offset = offset, combo = self._combo, note = KINDS[note.type], x = x, y = y })
+      emit("hit", { judgement = judgement, offset = offset, combo = self._combo, note = KINDS[note.type], t = note.realTime,
+        score = score(self), x = x, y = y })
     end,
   })
 end
@@ -548,12 +557,21 @@ local function run(progress)
   progress.nowTime = preview.clock - progress._offset
 end
 
+-- the chart's time and length in seconds and whether time runs, nothing outside of a song. the game reads its
+-- music's length at the start, phigrospp.charts.music may have changed it since
+function phigrospp.time()
+  if not chart then return end
+  local progress = stage.progressControl
+  local clip = progress.audioSource.audioSource.clip
+  local running = preview and preview.rate ~= nil or not preview and progress.isPlaying
+  return progress.nowTime, (clip and clip.length or progress._audioLength) - progress._offset, running
+end
+
 function phigrospp.preview(t, rate, silent)
+  if t == nil then return phigrospp.time() end
   local progress = stage.progressControl
   local source = progress.audioSource.audioSource
-  -- the game reads its music's length at the start, phigrospp.charts.music may have changed it since
   if source.clip then progress._audioLength = source.clip.length end
-  if t == nil then return progress.nowTime, progress._audioLength - progress._offset, preview ~= nil and preview.rate ~= nil end
   if t == false then return anew(progress.nowTime) end
   phigrospp.counts(false)
   if not preview then

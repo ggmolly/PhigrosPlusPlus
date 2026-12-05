@@ -238,10 +238,6 @@ local selector, strip, shown
 -- the tiles, the two that can't go together in a column: easier and harder, slower and faster, ...
 local GRID = { "EZ", "HT", "SD", "HD", "RD", "HR", "NC", "PF", "FL" }
 
--- whether the chart selected has effects of its own, which play without modifiers (see phigrospp/lua/modifiers.lua)
-local function effects()
-  return selector.SongItems._items[selector.nowSong].songInfo.levelMods._items[selector.nowLevel].levelMods._size > 0
-end
 
 -- the tiles to pick them from, until Done
 local function choose()
@@ -263,7 +259,8 @@ local PLAIN = "This song has effects of its own, so it plays without modifiers."
 
 local function open()
   if ui.paging() or selector.locked.activeSelf then return end
-  if effects() then return ui.confirm({ title = "Modifiers", yes = "OK", no = false, message = PLAIN }) end
+  -- a chart with effects of its own plays without modifiers (see phigrospp/lua/modifiers.lua)
+  if not M.fits(phigrospp.selected()) then return ui.confirm({ title = "Modifiers", yes = "OK", no = false, message = PLAIN }) end
   selector.enabled = false -- the song list reads the touches itself
   choose()
   if il2cpp.alive(selector) then selector.enabled = true end
@@ -279,7 +276,7 @@ end)
 -- the picks show over Play, on a song that plays with them
 on("update", function()
   if not selector or selector.SongItems._size == 0 then return end -- the list fills in after the scene starts
-  local picked = effects() and 0 or M.pick()
+  local picked = M.fits(phigrospp.selected()) and M.pick() or 0
   if shown == picked then return end
   shown = picked
   if strip then UE.Object.Destroy(strip.gameObject) end
