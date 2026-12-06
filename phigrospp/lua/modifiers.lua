@@ -82,6 +82,7 @@ phigrospp.modifiers = {
   -- whether a chart of the game plays with modifiers: one with effects of its own doesn't (see the hook below)
   fits = function(id, difficulty)
     local info = CS.GameInformation.main:GetSongInformation(id)
+    if not info then return end -- a custom chart deleted over its song list is still picked there
     for i = 0, #info.levels - 1 do
       if info.levels[i] == difficulty then return info.levelMods._items[i].levelMods._size == 0 end
     end
