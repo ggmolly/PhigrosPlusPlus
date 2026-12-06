@@ -88,12 +88,23 @@ local function chapterOf(id)
   return found or phigrospp.charts.chapter(id)
 end
 
+-- whether the open song list has a song: one made before a custom chapter got it doesn't
+local function listed(id)
+  local items = CS.UnityEngine.Object.FindObjectOfType(CS.SongSelector).SongItems
+  for i = 0, items._size - 1 do
+    if items._items[i].songInfo.songsId == id then return true end
+  end
+  return false
+end
+
 -- starts a chart of the game from any screen, as its song list's Play does: the song list of its chapter loads when
 -- it isn't the open one. it plays with the modifiers and seed given (phigrospp.modifiers), not the player's picks
 function phigrospp.play(id, difficulty, mods, seed)
   local chapter = chapterOf(id)
   starting = { id = id, difficulty = difficulty, mods = mods or 0, seed = seed }
-  if scene() == "SongSelector" and CS.GameInformation.nowChapterCode == chapter then return end
+  -- where the result screen leaves to, which the game only sets on its way from the chapters to a song list
+  CS.GameInformation.nextScene = "SongSelector"
+  if scene() == "SongSelector" and CS.GameInformation.nowChapterCode == chapter and listed(id) then return end
   starting.loading = true
   CS.GameInformation.nowChapterCode = chapter
   CS.UnityEngine.SceneManagement.SceneManager.LoadScene("SongSelector")
@@ -117,6 +128,10 @@ on("update", function()
     for level = 0, #info.levels - 1 do
       if info.songsId == wanted.id and info.levels[level] == wanted.difficulty then
         selector.nowSong, selector.nowLevel = i, level
+        -- the start screen shows the list's texts, which the list writes for the song it scrolled to
+        selector.songName.text, selector.artist.text = info.songsName, info.composer
+        selector.illustratorText.text = info.illustrator
+        selector:SetLevel(level)
         phigrospp.modifiers.start(wanted)
         return selector:GameStart(i, level)
       end
@@ -457,6 +472,18 @@ local EMPTY = '{"bpm":1,"speedEvents":[],"notesAbove":[],"notesBelow":[],"judgeL
   '"judgeLineMoveEvents":[],"judgeLineRotateEvents":[]}'
 
 -- as many line objects as the chart has lines, made as the level makes them
+-- each line moves its notes by its own slot of floorPositions, and the game has only as many as its own charts
+-- need: a chart with more lines gets more, or its lines past them throw at every frame
+local function slots(info)
+  local count = info.judgeLineList._size
+  if #info.floorPositions >= count then return end
+  local list = {}
+  for i = 1, count do list[i] = 0 end
+  info.floorPositions = list
+end
+
+hook(CS.LevelControl, "SetCodeForNote", { after = function(control) slots(control.levelInformation) end })
+
 local function relines(count)
   local info, judge, Object = stage.levelInformation, stage.judgeControl, CS.UnityEngine.Object
   local all = judge.judgeLineControls
@@ -513,13 +540,9 @@ function phigrospp.rechart(json, index)
     sorted:AddRange(real._items[i].notesAbove)
     sorted:AddRange(real._items[i].notesBelow)
   end
-  -- the score divides by the notes, each line moves its notes by its own floorPositions slot
+  -- the score divides by the notes
   info.judgeLineList, info.chartNoteSortByTime, info.numOfNotes = real, sorted, math.max(1, sorted._size)
-  if #info.floorPositions < real._size then
-    local slots = {}
-    for i = 1, real._size do slots[i] = 0 end
-    info.floorPositions = slots
-  end
+  slots(info)
   recharting = true
   stage:SortForAllNoteWithTime()
   recharting = false
