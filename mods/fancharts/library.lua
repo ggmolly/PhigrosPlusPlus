@@ -1,11 +1,14 @@
 -- the fan charts on the device, each in phigros++/<site>/<id>/: chart.json (the chart as its site lists it),
--- <LEVEL>.phc with the images its lines show, its song, cover.jpg, blur.jpg, sha512 (of its file as published) and
--- offset (ms, the player's, kept through an update). nothing goes through phigros.tools
+-- <LEVEL>.phc with the images its lines show, its song, cover.jpg, blur.jpg, sha512 (of its file as published),
+-- converter (the CONVERTER it was converted by) and offset (ms, the player's, kept through an update). nothing goes
+-- through phigros.tools
 
 local IO, json = CS.System.IO, phigrospp.json
 local rpe, pec = require("rpe"), require("pec")
 
-local L = { SITES = { phizone = require("phizone"), phira = require("phira") } }
+-- what rpe.lua and pec.lua write, bumped with any change to it: a chart converted by an older one shows Update, as
+-- the device keeps no file to convert again
+local L = { SITES = { phizone = require("phizone"), phira = require("phira") }, CONVERTER = 2 }
 
 function L.dir(site) return ("%s/%s/"):format(phigrospp.root, site) end
 
@@ -22,6 +25,7 @@ function L.downloaded()
         local e = source.entry(json.decode(phigrospp.read(dir .. "/chart.json")))
         e.dir, e.hash = dir, IO.File.Exists(dir .. "/sha512") and phigrospp.read(dir .. "/sha512") or nil
         e.offset = IO.File.Exists(dir .. "/offset") and tonumber(phigrospp.read(dir .. "/offset")) or 0
+        e.converter = IO.File.Exists(dir .. "/converter") and tonumber(phigrospp.read(dir .. "/converter")) or 1
         have[e.key] = e
       end
     end
@@ -128,6 +132,7 @@ function L.download(e, done)
       IO.Directory.CreateDirectory((part .. name):match("^(.*)/"))
       phigrospp.write(part .. name, data)
     end
+    phigrospp.write(part .. "converter", tostring(L.CONVERTER))
     if IO.Directory.Exists(dir) then
       if IO.File.Exists(dir .. "/offset") then IO.File.Copy(dir .. "/offset", part .. "offset") end
       IO.Directory.Delete(dir, true)

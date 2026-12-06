@@ -102,9 +102,11 @@ local function thumbnail(parent, chart)
   end)
 end
 
--- whether a downloaded chart is the one its site lists: its file changed, or it was downloaded before fan charts
--- had leaderboards and has no hash to play on them with
-local function current(mine, chart) return mine.version == chart.version and mine.hash ~= nil end
+-- whether a downloaded chart is the one its site lists: its file changed, it was downloaded before fan charts had
+-- leaderboards and has no hash to play on them with, or an older converter made it
+local function current(mine, chart)
+  return mine.version == chart.version and mine.hash ~= nil and mine.converter == L.CONVERTER
+end
 
 -- a check on a downloaded chart, Update when it's not the current one
 local function mark(row, width)
