@@ -15,9 +15,12 @@ local CHECKING_ROW, CHECKING_LINE, CHECKING_FONT = 150, 120, 40
 
 local channel = setting("Updates channel", "Stable", { "Stable", "Beta" })
 
--- the version offered, where its release's files are, the game of its app when it needs a newer app, whether its
--- toast waits for the chapter screen, what dismisses that toast, and whether a check is on its way
-local latest, source, game, prompt, dismiss, checking
+-- the version offered, where its release's files are, the game of its app when it needs a newer app, whether it goes
+-- back from a beta, whether its toast waits for the chapter screen, what dismisses that toast, and whether a check is
+-- on its way
+local latest, source, game, back, prompt, dismiss, checking
+-- what a player going back from a beta is told
+local BETA = " Replays recorded on the beta may not open in it."
 
 local number = phigrospp.versionNumber
 
@@ -35,15 +38,21 @@ local function install()
     if not request then return end -- cancelled
     local version
     if status == 200 then
-      version, why = phigrospp.check(data)
+      -- check refuses a bundle older than the running one: going back, the C side checks it at the reload instead
+      if back then version = latest else version, why = phigrospp.check(data) end
     elseif status == 0 then
       why = (source:find(phigrospp.site, 1, true) and "phigros.tools" or "GitHub") .. " can't be reached"
     else
       why = ("error %d"):format(status)
     end
     if version then
-      phigrospp.write(phigrospp.root .. "/bundle", data)
-      toast("Phigros++ updated to " .. version)
+      -- going back to the built-in version, the built-in bundle runs once the downloaded one is gone
+      if back and number(version) <= number(phigrospp.app) then
+        os.remove(phigrospp.root .. "/bundle")
+      else
+        phigrospp.write(phigrospp.root .. "/bundle", data)
+      end
+      toast((back and "Phigros++ back to " or "Phigros++ updated to ") .. version)
       phigrospp.reload()
     end
     ui.close(version ~= nil)
@@ -70,15 +79,18 @@ local function offer()
     local ios = phigrospp.platform == "ios"
     if ui.confirm({ title = "Phigros++ " .. latest, no = "Skip", yes = ios and "Open phigros.tools" or "Open the installer",
           message = (ios and "This update for Phigros %s is patched into the game again on phigros.tools."
-            or "This update for Phigros %s is installed with the Phigros++ Installer."):format(game) }) then
-      -- the installer that installed this app, else its download on the release page
-      if not phigrospp.launch("sh.molly.phigrosplusplus.installer") then
-        CS.UnityEngine.Application.OpenURL(INSTALLER)
+            or "This update for Phigros %s is installed with the Phigros++ Installer."):format(game)
+            .. (back and BETA or "") }) then
+      -- the installer that installed this app, on this channel, else its download on the release page (on ios, the
+      -- patch of this channel on phigros.tools)
+      if not phigrospp.launch("sh.molly.phigrosplusplus.installer", { channel = channel() }) then
+        CS.UnityEngine.Application.OpenURL(ios and channel() == "Beta" and INSTALLER .. "&channel=beta" or INSTALLER)
       end
       return
     end
-  elseif ui.confirm({ title = "Phigros++ " .. latest, message = "A new version of Phigros++ is ready to download.",
-        yes = "Update", no = "Skip" }) then
+  elseif ui.confirm({ title = "Phigros++ " .. latest, no = "Skip", yes = back and "Go back" or "Update",
+        message = back and ("Go back to the stable Phigros++ %s?" .. BETA):format(latest)
+          or "A new version of Phigros++ is ready to download." }) then
     return install()
   end
   phigrospp.write(SKIPPED, latest)
@@ -92,12 +104,14 @@ row(CHECKING_ROW, function(area, font)
   ui.spinner(area, "phigrospp-update-spinner", { left + size / 2, CHECKING_LINE }, size)
   label.transform.anchoredPosition = { left + size + gap, CHECKING_LINE }
 end, { shown = function() return checking end })
-link(function() return ("Update to Phigros++ %s"):format(latest) end, offer, { shown = function() return latest ~= nil end })
+link(function() return ((back and "Go back to" or "Update to") .. " Phigros++ %s"):format(latest) end, offer,
+  { shown = function() return latest ~= nil end })
 
 -- nothing waits on the player: the toast opens the popup when tapped, and goes with the chapter screen
 local function announce()
   prompt = nil
-  dismiss = toast(("Phigros++ %s is out, tap to update"):format(latest), { seconds = 10, tap = offer })
+  dismiss = toast((back and "Tap to go back to Phigros++ %s" or "Phigros++ %s is out, tap to update"):format(latest),
+    { seconds = 10, tap = offer })
 end
 
 on("scene", function(name)
@@ -117,8 +131,11 @@ local function offered(line)
   -- on ios, a game patched before the release's hooks (phigrospp/HOOKS) can't hook all its bundle does
   local patched = phigrospp.platform ~= "ios" or number(phigrospp.app) >= number(games:match("hooks:(%S+)"))
   runs = runs and native == phigrospp.native and patched
-  if runs and number(version) > number(phigrospp.version) then return version end
-  if newest and number(version) > number(phigrospp.app)
+  -- a player who left a beta for Stable is offered the stable release though it's older
+  local leaving = channel() == "Stable" and phigrospp.version:find("-beta.", 1, true)
+  local function wanted(than) return number(version) > number(than) or leaving and version ~= than end
+  if runs and wanted(phigrospp.version) then return version end
+  if newest and wanted(phigrospp.app)
     and (native ~= phigrospp.native or newest ~= phigrospp.game or not patched) then
     return version, newest
   end
@@ -138,15 +155,15 @@ end
 local function found(version, base, needs)
   checking = false
   if not version then return end
-  latest, source, game = version, base, needs
+  latest, source, game, back = version, base, needs, number(version) < number(phigrospp.version)
   if skipped() == latest then return end
   if scene() == "ChapterSelector" then announce() else prompt = true end
 end
 
 local function stable() check(STABLE, function(version, needs) found(version, STABLE, needs) end) end
 
--- the newest release, beta or not. one needing a newer app waits for its stable release: the installer and
--- phigros.tools only patch the game with those
+-- the newest release, beta or not. one needing a newer app is installed with the installer, or patched on
+-- phigros.tools, on their Beta channel
 local function beta()
   phigrospp.fetch("GET", RELEASES, nil, function(status, body)
     if status ~= 200 then return stable() end
@@ -156,7 +173,7 @@ local function beta()
     end
     local base = TAGGED:format(tag)
     check(base, function(version, needs)
-      if version and not needs then found(version, base) else stable() end
+      if version then found(version, base, needs) else stable() end
     end)
   end)
 end
@@ -169,7 +186,7 @@ end
 on("setting", function(label)
   if label ~= "Updates channel" then return end
   if dismiss then dismiss() end
-  latest, source, game, prompt, dismiss = nil, nil, nil, nil, nil
+  latest, source, game, back, prompt, dismiss = nil, nil, nil, nil, nil, nil
   update()
 end)
 

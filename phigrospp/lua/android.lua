@@ -38,12 +38,18 @@ function phigrospp.feature(name)
 end
 
 -- opens an installed app, false when there's none or android hides it from this one (it shows an app the one that
--- installed it)
-function phigrospp.launch(package)
+-- installed it). extras are strings put in its intent
+function phigrospp.launch(package, extras)
   local packages = call(activity(), "getPackageManager", "()Landroid/content/pm/PackageManager;")
   local intent = call(packages, "getLaunchIntentForPackage", "(Ljava/lang/String;)Landroid/content/Intent;",
     { jstring(package) })
   if intent == 0 then return false end -- a null object
+  for key, value in pairs(extras or {}) do
+    call(intent, "putExtra", "(Ljava/lang/String;Ljava/lang/String;)Landroid/content/Intent;",
+      { jstring(key), jstring(value) })
+  end
+  -- FLAG_ACTIVITY_CLEAR_TOP: an app already open gets the intent (onNewIntent) instead of only coming to the front
+  call(intent, "addFlags", "(I)Landroid/content/Intent;", { { i = 0x04000000 } })
   call(activity(), "startActivity", "(Landroid/content/Intent;)V", { { l = intent } }, "Void")
   return true
 end
