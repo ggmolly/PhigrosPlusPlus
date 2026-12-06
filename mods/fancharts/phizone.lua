@@ -68,6 +68,12 @@ function P.page(f, page, per)
   return entries, answer.hasNext
 end
 
+-- the chart of an id as PhiZone lists it, from a coroutine: nothing when it has none or can't be reached
+function P.one(id)
+  local status, body = phigrospp.fetch("GET", API .. "/charts/" .. id)
+  return status == 200 and P.entry(json.decode(body).data) or nil
+end
+
 -- what a chart is downloaded from, nil and why when it can't be
 function P.pieces(e)
   local c, s = e.raw, e.raw.song

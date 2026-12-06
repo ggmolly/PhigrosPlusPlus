@@ -31,7 +31,8 @@ return function(F)
     if f.room then return "In " .. f.room.name, GREEN end
     if not f.playing then return "Online", GREEN end
     local chart = song(f.playing.id)
-    return ("Playing %s  %s"):format(chart and chart.name or "a custom chart", f.playing.level), f.watch and GREEN or WHITE
+    return ("Playing %s  %s"):format(chart and chart.name or f.playing.title or "a custom chart", f.playing.level),
+      f.watch and GREEN or WHITE
   end
 
   -- a request is answered or taken back, a friend's play watched, a friend removed

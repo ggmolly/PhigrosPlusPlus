@@ -83,7 +83,8 @@ return function(mp, room)
         local name = text(shape.transform, { 48, 44 }, 40, r.name)
         if r.locked then icon(shape.transform, { 64 + name.preferredWidth, 44 }, 34, "lock", DIM) end
         local chart = r.chart and song(r.chart.id)
-        local playing = r.playing and "Playing" or chart and ("%s  %s"):format(chart.name, r.chart.level) or ""
+        local named = chart and chart.name or r.chart and r.chart.title
+        local playing = r.playing and "Playing" or named and ("%s  %s"):format(named, r.chart.level) or ""
         text(shape.transform, { rows.width * 0.45, 44 }, 30, playing, DIM, 3, nil, rows.width * 0.4)
         text(shape.transform, { rows.width - 48, 44 }, 40, ("%d/8"):format(r.players), WHITE, 5, { 1, 0.5 }) -- MiddleRight
         tappable(shape, function() room.join(r.id) end)
@@ -158,6 +159,11 @@ return function(mp, room)
 
   local function level()
     local chart, me = mp.room.chart, room.seat(mp.room, mp.me.id)
+    -- a fan chart has one level: the tap gets it from its site when this device lacks it
+    if chart.file then
+      if phigrospp.charts.get(chart.id, me.level, chart.file) then room.send({ t = "able", able = true }) end
+      return
+    end
     local at
     for i, name in ipairs(LEVELS) do
       if name == me.level then at = i end
@@ -175,7 +181,7 @@ return function(mp, room)
 
   local function unqueue(chart)
     local s = song(chart.id)
-    if kit.confirm({ title = ("Remove %s?"):format(s and s.name or chart.song), yes = "Remove", danger = true,
+    if kit.confirm({ title = ("Remove %s?"):format(s and s.name or chart.title or chart.song), yes = "Remove", danger = true,
         message = "The room plays the next chart of its queue instead." }) then
       room.send({ t = "unqueue", entry = chart.entry })
     end
@@ -194,7 +200,7 @@ return function(mp, room)
     local me, p = room.seat(r, mp.me.id), room.seat(r, player.id)
     if not r.playing or not me.watching then
       manage(player)
-    elseif p and p.playing and phigrospp.unlocked(r.chart.id, p.level) then
+    elseif p and p.playing and phigrospp.charts.has(r.chart.id, p.level, r.chart.file) then
       room.follow(p)
     end
   end
@@ -310,7 +316,7 @@ return function(mp, room)
           function() unqueue(chart) end)
         icon(root, { cx + wide - 56, H - 176 }, 40, "x")
       end
-      text(root, { cx, cy }, 44, s and s.name or chart.song, WHITE, 3, nil, wide)
+      text(root, { cx, cy }, 44, s and s.name or chart.title or chart.song, WHITE, 3, nil, wide)
       text(root, { cx, cy - 50 }, 28, s and s.composer or "", DIM, 3, nil, wide)
       local rated = s and s.charts[me.level]
       local picked = plate(root, { cx, cy - 84 }, { 170, 56 }, C[me.level], 30,
@@ -318,7 +324,8 @@ return function(mp, room)
       if not r.playing then tappable(picked, level) end
       local strip = M.strip(root, me.mods, { cx + 196, cy - 112 }, 52)
       if me.mods ~= 0 then text(root, { cx + 212 + strip.sizeDelta.x, cy - 112 }, 30, M.multiplier(me.mods), DIM) end
-      local note = not me.able and "You don't have this chart at this level, tap the level for another"
+      local note = not me.able and (chart.file and "Tap the level to download this chart"
+          or "You don't have this chart at this level, tap the level for another")
         or r.playing and (me.watching and "Tap a player to watch them play" or "A match is being played") or ""
       text(root, { cx, cy - 176 }, 28, note, me.able and DIM or RED, 3, nil, wide)
     end)
@@ -340,7 +347,7 @@ return function(mp, room)
           queued.by == mp.me.id and { 1, 1, 1, 0.18 } or FAINT)
         local middle = (QUEUED - 8) / 2
         plate(shape.transform, { 16, QUEUED - 16 }, { 66, QUEUED - 24 }, C[queued.level], 22, queued.level, WHITE)
-        text(shape.transform, { 96, middle }, 28, s and s.name or queued.song, WHITE, 3, nil, wide * 0.52)
+        text(shape.transform, { 96, middle }, 28, s and s.name or queued.title or queued.song, WHITE, 3, nil, wide * 0.52)
         local ends = wide - 28
         if mine(queued) then
           ends = ends - 44

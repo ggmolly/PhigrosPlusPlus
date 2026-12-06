@@ -351,7 +351,8 @@ end)
 phigrospp.ui = {
   colours = { white = { 1, 1, 1, 1 }, dim = { 1, 1, 1, 0.5 }, faint = { 1, 1, 1, 0.08 }, dark = { 0.02, 0.13, 0.17, 1 },
     gold = { 1, 0.82, 0.3, 1 }, green = { 0.6, 0.92, 0.55, 1 }, red = { 1, 0.5, 0.5, 1 }, EZ = { 0.29, 0.66, 0.29, 1 },
-    HD = { 0.23, 0.47, 0.75, 1 }, IN = { 0.77, 0.23, 0.2, 1 }, AT = { 0.29, 0.29, 0.32, 1 } },
+    HD = { 0.23, 0.47, 0.75, 1 }, IN = { 0.77, 0.23, 0.2, 1 }, AT = { 0.29, 0.29, 0.32, 1 },
+    SP = { 0.45, 0.45, 0.45, 1 } },
   -- how far a move begun at start and lasting seconds (a panel's when left out) went, from 0 to 1, slow at both ends
   slide = function(start, seconds)
     local f = math.min(1, (now() - start) / (seconds or SLIDE))
@@ -442,8 +443,9 @@ phigrospp.ui = {
   -- a song's illustration (the game's small one) cut to fill a bar slanted and placed like kit.bar's, the level's own
   -- when it has one
   cover = function(parent, name, pos, size, id, level)
-    local s = song(id) -- nil for a custom song, whose loader reads its cover
-    level = s and (level and s.charts[level].cover and level or s.cover) or ""
+    local s = song(id) -- nil for a song no list has yet, whose loader reads its cover all the same
+    local own = s and level and s.charts[level]
+    level = own and own.cover and level or s and s.cover or ""
     local shape = phigrospp.ui.bar(parent, name, pos, size, { 1, 1, 1, 1 })
     shape.gameObject:AddComponent(UE.UI.Mask)
     local lean = size[2] * CS.SettingItemsManager.InverseSlope

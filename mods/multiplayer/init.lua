@@ -1,5 +1,5 @@
 -- rooms: players in a room play the charts they queue at the same time, each at the level and with the modifiers they
--- pick, and see each other's scores. a tab on the
+-- pick, and see each other's scores. a fan chart is queued by its file, which every player has to have. a tab on the
 -- chapter screen lists the open rooms of phigros.tools, which carries them over a socket (its server/rooms.ts says
 -- what goes through it) and keeps the matches of the rooms without a password. a play in a room counts like any other.
 -- each play is streamed as it's played: a spectator of the room, or a browser watching it, follows one live
@@ -10,6 +10,7 @@ local friends = require("friends")
 local DOMAIN = "phigros.tools rooms v1\0" -- the profile's key signs requests and replays too
 local MENUS = { ChapterSelector = true, SongSelector = true } -- where the room shows
 local LEVELS = { EZ = true, HD = true, IN = true, AT = true }
+local charts = phigrospp.charts
 local RETRY, TRIES = 3, 10 -- seconds before a dropped connection is made again, and how many times
 local LOST = 20 -- seconds a match may take to reach its song
 local KEPT = 100 -- the chat lines kept, the oldest go first
@@ -123,7 +124,7 @@ function heard.room(m)
   local key = chart and chart.entry .. " " .. mine.level
   if key ~= checked then
     checked = key
-    if chart then send({ t = "able", able = phigrospp.unlocked(chart.id, mine.level) == true }) end
+    if chart then send({ t = "able", able = charts.has(chart.id, mine.level, chart.file) }) end
   end
   -- a game that plays for the room without a match was restarted during it (the server kept its place): it gave up
   if mine.playing and not match then send({ t = "quit" }) end
@@ -190,13 +191,16 @@ hook(CS.SongSelector, "GameStart", {
     local info = selector.SongItems._items[index].songInfo
     local difficulty = level < #info.levels and info.levels[level]
     mp.picking = false
-    if phigrospp.charts.custom(info.songsId) or not LEVELS[difficulty] then
-      say({ "This chart can't be played in a room", "Rooms play the game's own EZ, HD, IN and AT charts." })
+    -- a fan chart goes with its file's hash and its title, for the games that don't have it
+    local source = difficulty and charts.source(info.songsId, difficulty)
+    if not source and (charts.custom(info.songsId) or not LEVELS[difficulty]) then
+      say({ "This chart can't be played in a room",
+        "Rooms play the game's own EZ, HD, IN and AT charts, and fan charts downloaded since Phigros++ 1.4.0." })
       mp.picking = true
       return true
     end
-    send({ t = "queue", song = info.songsId, level = difficulty,
-      mods = M.fits(info.songsId, difficulty) and M.pick() or 0 })
+    send({ t = "queue", song = info.songsId, level = difficulty, file = source and source.hash,
+      title = source and info.songsName, mods = M.fits(info.songsId, difficulty) and M.pick() or 0 })
     screen.refresh()
     return true
   end,

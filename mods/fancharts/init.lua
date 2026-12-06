@@ -1,7 +1,8 @@
 -- fan charts: the community charts of PhiZone (phi.zone) and Phira (phira.moe) searched from the game as one list,
--- downloaded and converted on the device, then played as the songs of the private chapter "Fan charts" after Legacy.
+-- downloaded and converted on the device, then played as the songs of the chapter "Fan charts" after Legacy.
 -- the chapter shows even when empty, it then opens the browser, as does a tab of the chapter screen and a button of
--- its song list. what a site is lives in phizone.lua and phira.lua only
+-- its song list. what a site is lives in phizone.lua and phira.lua only. a chart another player names by its file
+-- (a room's, a friend's, a challenge's) and that the device lacks is offered from its site
 
 local UE = CS.UnityEngine
 local kit, S, L = phigrospp.ui, require("search"), require("library")
@@ -30,7 +31,6 @@ local filters = defaults()
 local asked = 0 -- goes up as the filters change: a page asked before is dropped
 local shown -- the list on screen: { list =, rows = { { chart =, mark = } }, feed =, loading = }
 local changed -- a chart downloaded or deleted while the browser is over the song list, which can't add it
-local playing -- the chart to play once the song list is made again with it
 local browse
 
 local function register()
@@ -38,7 +38,7 @@ local function register()
   for _, chart in pairs(have) do songs[#songs + 1] = L.song(chart) end
   table.sort(songs, function(a, b) return a.title:lower() < b.title:lower() end)
   chapter{ code = CODE, title = "Fan charts", subtitle = "PhiZone and Phira", cover = COVER, after = "MainStoryLegacy",
-    private = true, empty = function() browse() end, songs = songs }
+    empty = function() browse() end, songs = songs }
 end
 
 register()
@@ -133,6 +133,7 @@ local function download(chart)
   register()
   marks()
   toast(("%s is in the Fan charts chapter"):format(chart.title))
+  return true
 end
 
 local function remove(chart)
@@ -148,10 +149,8 @@ end
 local function play(chart)
   local id, level = chart.key, have[chart.key].level
   V.hide()
-  if not changed then return phigrospp.play(id, level) end
-  -- the open song list was made without the chart
-  changed, playing = false, { id, level }
-  UE.SceneManagement.SceneManager.LoadScene("SongSelector")
+  changed = false -- phigrospp.play makes a song list without the chart again
+  phigrospp.play(id, level)
 end
 
 local function tapped(chart)
@@ -306,8 +305,21 @@ on("scene", function(name)
   if name == "ChapterSelector" then kit.shortcut(SEARCH, browse) end
   if name ~= "SongSelector" or CS.GameInformation.nowChapterCode ~= CODE then return end
   kit.barButton(SEARCH, "Search", browse)
-  if playing then
-    phigrospp.play(playing[1], playing[2])
-    playing = nil
+end)
+
+-- a chart another player named (a room's, a friend's play, a challenge) that this device lacks, or has another file
+-- of: found on its site and downloaded once the player agrees. the id is theirs, so it's checked before it's asked
+phigrospp.charts.getter(function(id, _, hash)
+  local site, chart = id:match("^(%l+)%-(.+)$")
+  local source = L.SITES[site]
+  if not source or not chart:find(source.ID) then return end
+  local entry = source.one(chart)
+  if not entry then return toast(("%s doesn't have this chart any more, or can't be reached"):format(source.name)) end
+  local mine = have[entry.key]
+  if not kit.confirm({ title = entry.title, yes = mine and "Update" or "Download",
+    message = (mine and "This device has another version of this chart. Update it from %s?"
+      or "This chart isn't on this device. Download it from %s?"):format(source.name) }) then return end
+  if download(entry) and have[entry.key].hash ~= hash then
+    toast(("%s has another version of this chart than the one asked for"):format(source.name))
   end
 end)

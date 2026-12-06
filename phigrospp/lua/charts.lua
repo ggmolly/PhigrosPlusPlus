@@ -273,6 +273,18 @@ hook(GI, "CheckSongUnlock", {
 })
 hook(GI, "GetSongInformation", { after = function(_, id) return byId[id] and songsItem(byId[id]) end })
 
+local getters = {} -- what mods give phigrospp.charts.getter
+
+-- song() gives a custom song as it gives the game's own
+local gameSong = song
+function song(id)
+  local s = byId[id]
+  if not s then return gameSong(id) end
+  local charts = {}
+  for _, l in ipairs(s.levels) do charts[l.name] = { constant = l.difficulty, charter = l.charter } end
+  return { id = id, name = s.title, composer = s.artist, illustrator = s.illustrator, charts = charts }
+end
+
 phigrospp.charts = {
   custom = function(id) return byId[id] ~= nil end,
   -- where a level's chart is from when its chapter says: { site =, id =, hash = }, its plays rank on phigros.tools
@@ -283,6 +295,22 @@ phigrospp.charts = {
   end,
   chapter = function(id) return byId[id] and byId[id].chapter.code end,
   private = function(id) return byId[id] ~= nil and byId[id].chapter.private end,
+  -- whether the player can play a chart another player named: one of the game they unlocked, or the very file
+  -- (a source's hash) when they named one
+  has = function(id, level, hash)
+    if not hash then return phigrospp.unlocked(id, level) == true end
+    local source = phigrospp.charts.source(id, level)
+    return source ~= nil and source.hash == hash
+  end,
+  -- fn(id, level, hash) gets a named file the device lacks, from a coroutine, and tells the player why it couldn't
+  getter = function(fn) getters[#getters + 1] = fn end,
+  -- has, after the mods that can get a missing file tried (they ask the player first): from a coroutine
+  get = function(id, level, hash)
+    if hash and not phigrospp.charts.has(id, level, hash) then
+      for _, fn in ipairs(getters) do fn(id, level, hash) end
+    end
+    return phigrospp.charts.has(id, level, hash)
+  end,
 }
 
 -- the song or chapter an asset key of the game is about, and which of its files: Assets/Tracks/<id>/music.wav,
@@ -480,7 +508,7 @@ local colors
 
 local function slide(slider)
   colors = colors or { [0] = slider.levelColor[0], slider.levelColor[1], slider.levelColor[2], slider.levelColor[3],
-    { 0.45, 0.45, 0.45, 1 } }
+    phigrospp.ui.colours.SP }
   -- chapter 8 and 9 have song screens of their own, with a level slider but no SongSelector
   local s = byId[phigrospp.selected()]
   for i = 0, 3 do

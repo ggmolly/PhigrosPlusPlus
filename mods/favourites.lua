@@ -1,15 +1,17 @@
 -- favourite songs, one star per song whatever its level: a star over the corner of the song list's cover stars the
--- selected song, Favourites in the song list's bar slides in a page of them to play one. they belong to the
--- phigros.tools profile (its server/favourites.ts says how): kept in phigros++/favourites, what changed while the site
--- couldn't be reached waits in phigros++/favourites-pending and goes once it can
+-- selected song, Favourites in the song list's bar slides in a page of them to play one. fan charts are starred too.
+-- they belong to the phigros.tools profile (its server/favourites.ts says how): kept in phigros++/favourites, what
+-- changed while the site couldn't be reached waits in phigros++/favourites-pending and goes once it can
 
 local UE = CS.UnityEngine
 local ui, find = phigrospp.ui, phigrospp.find
 local LIST, PENDING = phigrospp.root .. "/favourites", phigrospp.root .. "/favourites-pending"
 local MAX_CHANGES = 200 -- what the server takes at once
-local LEVELS = { "EZ", "HD", "IN", "AT" }
--- the record panel's level bar as the song list sizes it: its width and the step between its buttons, by levels
-local BAR = { [3] = { 346, 115 }, [4] = { 416, 100 } }
+local LEVELS = { "EZ", "HD", "IN", "AT", "SP" }
+local SLOTS = { "EZ", "HD", "IN", "AT" } -- the level bar's buttons, which a song's levels take in their order
+local PLACE = { EZ = 0, HD = 1, IN = 2, AT = 3 } -- a level's colour among the level slider's, which has none for SP
+-- the step between the buttons of the record panel's level bar as the song list sets it, for 1 to 4 levels
+local STEP = { 200, 150, 115, 100 }
 local CHIP = { 112, 72 } -- the star's slanted chip, over the cover's top right corner
 
 local function lines(path)
@@ -112,10 +114,10 @@ local function filledStar(n)
 end
 local FILLED, OUTLINE = filledStar(96), ui.icon("star")
 
--- the selected song of the game's own (a custom one has no place on phigros.tools)
+-- the selected song when phigros.tools knows it: one of the game's own, or a fan chart
 local function selected()
-  local id = phigrospp.selected()
-  return id and not phigrospp.charts.custom(id) and id or nil
+  local id, level = phigrospp.selected()
+  return id and (not phigrospp.charts.custom(id) or phigrospp.charts.source(id, level)) and id or nil
 end
 
 -- the chip over the cover's top right corner, drawn after the cover so it stays over every song's
@@ -139,8 +141,10 @@ end
 -- the level Play starts for each song, picked under its cover on the page
 local picked = {}
 
--- the levels a song has: the game lists an AT of constant 0 for a song without one
-local function has(s, level) return s.charts[level] ~= nil and s.charts[level].constant > 0 end
+-- the levels a song has: the game lists an AT of constant 0 for a song without one, a fan chart may not say its own
+local function has(s, level)
+  return s.charts[level] ~= nil and (s.charts[level].constant > 0 or phigrospp.charts.custom(s.id))
+end
 
 local function levelsOf(s)
   local out = {}
@@ -161,7 +165,17 @@ local function defaultLevel(s)
   return best or levelsOf(s)[1]
 end
 
-local function levelNumber(s, level) return tostring(math.floor(s.charts[level].constant)) end
+local function levelNumber(s, level)
+  local constant = s.charts[level].constant
+  return constant > 0 and tostring(math.floor(constant)) or "?"
+end
+
+-- the player's record on a level: the save's (best, by id and level), Phigros++'s own on a fan chart
+local function recordOf(best, s, level)
+  if not phigrospp.charts.custom(s.id) then return best[s.id .. level] end
+  local r = CS.GameInformation.main:GetSongRecord(s.id, level)
+  return r.s > 0 and { score = r.s, accuracy = r.a, fc = r.c == 1 } or nil
+end
 
 -- the page: the songs listed as the song list does, the picked one's cover, its levels and the player's record on the
 -- level picked, and Play
@@ -205,15 +219,14 @@ local function open()
   local current, options
   local function show(s)
     current = s
-    local level, at = picked[s.id], 0
-    local width, step = table.unpack(BAR[#levelsOf(s)] or BAR[3])
-    bar.sizeDelta = { width, bar.sizeDelta.y }
-    for i, name in ipairs(LEVELS) do
-      local button = find(bar, name)
-      button.gameObject:SetActive(has(s, name))
-      if has(s, name) then
-        button.anchoredPosition = { 58 + step * at, button.anchoredPosition.y }
-        at = at + 1
+    local level, levels = picked[s.id], levelsOf(s)
+    local step = STEP[#levels]
+    bar.sizeDelta = { 116 + step * (#levels - 1), bar.sizeDelta.y }
+    for i, slot in ipairs(SLOTS) do
+      local button, name = find(bar, slot), levels[i]
+      button.gameObject:SetActive(name ~= nil)
+      if name then
+        button.anchoredPosition = { 58 + step * (i - 1), button.anchoredPosition.y }
         find(button, "Difficulty"):GetComponent(UE.UI.Text).text = levelNumber(s, name)
         find(button, "LevelText"):GetComponent(UE.UI.Text).text = name
       end
@@ -221,19 +234,19 @@ local function open()
         slider.anchoredPosition = { button.anchoredPosition.x, slider.anchoredPosition.y }
         find(slider, "Difficulty"):GetComponent(UE.UI.Text).text = levelNumber(s, name)
         find(slider, "LevelText"):GetComponent(UE.UI.Text).text = name
-        slider:GetComponent(CS.Lean.Gui.LeanPolygon).color = colours[i - 1]
+        slider:GetComponent(CS.Lean.Gui.LeanPolygon).color = PLACE[name] and colours[PLACE[name]] or ui.colours.SP
       end
     end
-    local r = best[s.id .. level]
+    local r = recordOf(best, s, level)
     score.text, acc.text = ("%07d"):format(r and r.score or 0), ("%.2f%%"):format(r and r.accuracy or 0)
     rating.gameObject:SetActive(r ~= nil)
     if r then rating:GetComponent(CS.RatingDisplayController):SetRatingWithScore(r.score, r.fc) end
     local cover = s.charts[level].cover and level or s.cover or ""
     art.Code = CS.IdBuilder.BuildCoverImageId(s.id, cover)
   end
-  for _, name in ipairs(LEVELS) do
-    phigrospp.click(find(bar, name):GetComponent(UE.UI.Button), function()
-      picked[current.id] = name
+  for i, slot in ipairs(SLOTS) do
+    phigrospp.click(find(bar, slot):GetComponent(UE.UI.Button), function()
+      picked[current.id] = levelsOf(current)[i]
       show(current)
       page:list(options) -- the rows show the level picked
     end)
@@ -249,7 +262,7 @@ local function open()
     row = function(item, i)
       local s = shown[i]
       picked[s.id] = picked[s.id] or defaultLevel(s)
-      local r = best[s.id .. picked[s.id]]
+      local r = recordOf(best, s, picked[s.id])
       item.songName.text, item.difficulty.text = s.name, levelNumber(s, picked[s.id])
       item.ratingDisplayController.gameObject:SetActive(r ~= nil)
       if r then item:SetRatingWithScore(r.score, r.fc) end

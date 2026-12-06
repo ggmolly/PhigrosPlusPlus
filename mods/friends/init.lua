@@ -71,14 +71,16 @@ local function tell(player, news, did, seconds, tap)
     end })
 end
 
--- what the game plays now, nothing outside of a song. friends may watch a play told from its start, while one of
--- them is online to
+-- what the game plays now, nothing outside of a song: a fan chart goes with its file's hash and its title, for
+-- the friends who don't have it. friends may watch a play told from its start, while one of them is online to
 local function tellPlay()
   local chart = playing()
   if chart and phigrospp.charts.private(chart.id) then return end -- the editor's songs never leave the device
   local watched = not invisible() and spectating() and not inRoom and #F.online() > 0
+  local source = chart and phigrospp.charts.source(chart.id, chart.difficulty)
   play = chart and { told = socket.ready(), frames = watched and 0 or nil }
-  send({ t = "playing", song = chart and chart.id or "", level = chart and chart.difficulty or "" })
+  send({ t = "playing", song = chart and chart.id or "", level = chart and chart.difficulty or "",
+    file = source and source.hash, title = source and chart.name })
 end
 
 local function stream()
@@ -88,17 +90,19 @@ local function stream()
   if data then send({ t = "frames", data = phigrospp.base64(data) }) end
 end
 
--- what keeps a play of the chart from being watched, told in a dialog: true when there's something
-local function blocked(id, level)
+-- what keeps a play of the chart from being watched, told in a dialog: true when there's something. a fan chart
+-- (file: its hash) this device lacks is offered from its site first
+local function blocked(id, level, file)
   if inRoom then
     ui.confirm({ title = "You're in a room", message = "Leave it to watch a play.", yes = "OK", no = false })
     return true
   end
-  if not phigrospp.unlocked(id, level) then
+  if phigrospp.charts.get(id, level, file) then return end
+  if not file then
     ui.confirm({ title = "You don't have this chart", yes = "OK", no = false,
       message = "A play is watched in your own game, which needs the chart unlocked." })
-    return true
   end
+  return true
 end
 
 -- watches a friend's play from where it is, until it ends or the player leaves it (nil)
@@ -116,7 +120,7 @@ function heard.welcome(m)
   status()
   -- a play the server forgot since it was told lost its first frames: it's told again without any
   if play and play.told and not m.playing then
-    send({ t = "playing", song = playing().id, level = playing().difficulty })
+    tellPlay()
     play.frames = nil
   elseif m.playing and not play then
     send({ t = "playing", song = "", level = "" })
@@ -191,11 +195,18 @@ function heard.invite(m)
   end)
 end
 
+-- the game's song of a chart the server names: the site's ids drop the game's .0, a fan chart (it has a file)
+-- keeps its own and comes with its title
+local function named(m)
+  local chart = not m.file and (song(m.song) or song(m.song .. ".0"))
+  return chart and chart.id or m.song, chart and chart.name or m.title or m.song
+end
+
 -- a player passed the player's best on a chart: the toast watches their replay
 function heard.beaten(m)
-  local chart = song(m.song) or song(m.song .. ".0") -- the site's ids drop the game's .0
-  tell(m.player, "beaten", ("beat your %07d on %s %s"):format(m.was, chart.name, m.level), 10, function()
-    if blocked(chart.id, m.level) then return end
+  local id, name = named(m)
+  tell(m.player, "beaten", ("beat your %07d on %s %s"):format(m.was, name, m.level), 10, function()
+    if blocked(id, m.level, m.file) then return end
     screen.close()
     phigrospp.replay.download(m.replay, function(path, why)
       if not path then return toast(why) end
@@ -207,33 +218,29 @@ end
 -- 1234567 as 1,234,567
 local function thousands(n) return (tostring(n):reverse():gsub("(%d%d%d)", "%1,"):reverse():gsub("^,", "")) end
 
--- the game's chart of a song of the site, whose ids drop the game's .0
-local function chartOf(id) return song(id) or song(id .. ".0") end
-
 -- a friend challenges the player to beat their replay: the toast plays its chart with its modifiers and seed
 function heard.challenge(m)
   if not MENUS[scene()] then
     challenges[#challenges + 1] = m
     return
   end
-  local chart = chartOf(m.song)
+  local id, name = named(m)
   local score = phigrospp.modifiers.total(m.score, m.mods)
-  tell(m.player, "challenge", ("challenges you: %07d on %s %s"):format(score, chart and chart.name or m.song, m.level),
-    10, function()
-      if inRoom or not chart or not phigrospp.unlocked(chart.id, m.level) then
-        return toast(inRoom and "Leave your room to play a challenge"
-          or "You don't have this chart unlocked, so the challenge can't be played")
-      end
-      screen.close()
-      accepted = { id = chart.id, level = m.level, mods = m.mods, seed = m.seed }
-      phigrospp.play(chart.id, m.level, m.mods, m.seed)
-    end)
+  tell(m.player, "challenge", ("challenges you: %07d on %s %s"):format(score, name, m.level), 10, function()
+    if inRoom then return toast("Leave your room to play a challenge") end
+    if not phigrospp.charts.get(id, m.level, m.file) then
+      return not m.file and toast("You don't have this chart unlocked, so the challenge can't be played")
+    end
+    screen.close()
+    accepted = { id = id, level = m.level, mods = m.mods, seed = m.seed }
+    phigrospp.play(id, m.level, m.mods, m.seed)
+  end)
 end
 
 -- a challenge was settled by the verified play of the one challenged
 function heard.settled(m)
-  local chart = chartOf(m.song)
-  local on = ("%s %s"):format(chart and chart.name or m.song, m.level)
+  local _, name = named(m)
+  local on = ("%s %s"):format(name, m.level)
   local margin = m.result - m.score
   local by = thousands(math.abs(margin))
   local did
@@ -302,10 +309,16 @@ end)
 
 -- a friend picked on the friends' screen is challenged to beat a replay of the player's (its header)
 local function challenge(h)
-  if phigrospp.charts.custom(h.id) then return toast("Only the game's own charts can be challenges") end
+  -- a fan chart's replay is on phigros.tools when it was played without modifiers
+  local file = h.hash ~= "" and h.hash or nil
+  if file and h.mods ~= 0 then return toast("A fan chart's challenge is a play without modifiers") end
+  if not file and phigrospp.charts.custom(h.id) then
+    return toast("Only the game's own charts and fan charts can be challenges")
+  end
   if not phigrospp.tag() then return toast("Challenges need a phigros.tools profile, turn on Sync in the settings") end
   screen.open({ title = "Challenge a friend", done = function(f)
-    send({ t = "challenge", player = f.player.id, song = h.id, level = h.difficulty, mods = h.mods, score = h.score })
+    send({ t = "challenge", player = f.player.id, song = h.id, level = h.difficulty, mods = h.mods, score = h.score,
+      file = file })
     toast(("%s#%04d is challenged to beat your %07d"):format(f.player.name, f.player.number,
       phigrospp.modifiers.total(h.score, h.mods)), { avatar = f.player.avatar })
   end })
@@ -330,9 +343,10 @@ local function offer()
   ui.tappable(plate, function() challenge(phigrospp.replayfile.header(phigrospp.read(path))) end)
 end
 
--- a fan chart's best isn't one to challenge a friend on
+-- a custom chart's best isn't one to challenge a friend on, unless it's a fan chart's
 on("best", function(path)
-  if phigrospp.charts.custom(playing().id) then return end
+  local chart = playing()
+  if phigrospp.charts.custom(chart.id) and not phigrospp.charts.source(chart.id, chart.difficulty) then return end
   offered = path
   offer()
 end)
@@ -373,7 +387,7 @@ function F.invite(id) send({ t = "invite", player = id }) end
 
 -- watches the play of a friend (an entry of F.friends), once nothing is in the way
 function F.watch(f)
-  if blocked(f.playing.id, f.playing.level) then return end
+  if blocked(f.playing.id, f.playing.level, f.playing.file) then return end
   screen.close()
   watch(f)
 end

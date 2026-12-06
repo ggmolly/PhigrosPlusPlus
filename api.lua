@@ -1710,7 +1710,8 @@ function phigrospp.modifiers.random(seed) end
 ---@return Song[]
 function songs() end
 
----A song of the game, nil for none.
+---A song of the game or of a custom chapter ([[Custom charts]]), nil for none. A custom song's levels have their
+---difficulty as `constant`.
 ---```lua
 ---local s = song("Glaciaxion.SunsetRay.0")
 ---print(s.name, s.composer, s.charts.IN.constant) --> Glaciaxion	SunsetRay	12.6
@@ -1719,8 +1720,8 @@ function songs() end
 ---@return Song?
 function song(id) end
 
----Whether the player can play a chart of the game: they have it unlocked. nil when the game doesn't list that level for
----the song.
+---Whether the player can play a chart of the game or of a custom chapter: they have it unlocked. nil when the game
+---doesn't list that level for the song.
 ---```lua
 ---print(phigrospp.unlocked("Glaciaxion.SunsetRay.0", "IN")) --> true
 ---```
@@ -1850,6 +1851,39 @@ phigrospp.charts = {}
 ---@param level Difficulty
 ---@return { site: string, id: string, hash: string }?
 function phigrospp.charts.source(id, level) end
+
+---Whether the player can play a chart another player named: one they have unlocked, or with `hash` the very file of
+---a fan chart ([[Fan charts]]).
+---```lua
+---print(phigrospp.charts.has("Glaciaxion.SunsetRay.0", "IN")) --> true
+---print(phigrospp.charts.has("phira-41412", "IN", room.chart.file)) --> false
+---```
+---@param id string
+---@param level Difficulty
+---@param hash? string # the sha-512 (hex) of a fan chart's file
+---@return boolean
+function phigrospp.charts.has(id, level, hash) end
+
+---`phigrospp.charts.has`, after the mods that can get a missing file tried to: Fan charts asks the player, then
+---downloads the chart from its site. From a coroutine.
+---```lua
+---if phigrospp.charts.get(m.song, m.level, m.file) then phigrospp.play(m.song, m.level) end
+---```
+---@param id string
+---@param level Difficulty
+---@param hash? string
+---@return boolean
+function phigrospp.charts.get(id, level, hash) end
+
+---Gives `phigrospp.charts.get` a way to get a file the device lacks. `fn` runs in its coroutine, asks the player
+---first, and tells them when it couldn't.
+---```lua
+---phigrospp.charts.getter(function(id, level, hash)
+---  if id:find("^mysite%-") and phigrospp.ui.confirm({ title = "Download this chart?" }) then download(id) end
+---end)
+---```
+---@param fn fun(id: string, level: Difficulty, hash: string)
+function phigrospp.charts.getter(fn) end
 
 ---Whether a song is of a `private` chapter.
 ---```lua

@@ -42,6 +42,12 @@ function R.page(f, page)
   return entries, page * 30 < answer.count
 end
 
+-- the chart of an id as Phira lists it, from a coroutine: nothing when it has none or can't be reached
+function R.one(id)
+  local status, body = phigrospp.fetch("GET", API .. "/chart/" .. id)
+  return status == 200 and R.entry(json.decode(body)) or nil
+end
+
 function R.pieces(e)
   if not e.raw.file:find(FILES) then return nil, "Phira sent a file from another host" end
   return { e.raw.file }
