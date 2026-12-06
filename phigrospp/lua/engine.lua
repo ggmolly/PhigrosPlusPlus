@@ -232,6 +232,35 @@ local function tile(parent, font, cell, pos, size)
     label.color, note.color, note.text = lit and dark or { 1, 1, 1, 1 }, lit and dark or { 1, 1, 1, 0.6 }, cell.note()
   end
 end
+
+-- grid.about's card under a grid of `rows` rows `high` each: an icon, a label with its note and a text, centered on the
+-- icon in the space left of yes. it starts on the panel's slanted edge, as the grid's bottom row does
+local function about(parent, font, describe, rows, high)
+  local ui = phigrospp.ui
+  local MIDDLE, WIDE, ICON, INDENT, LABEL = -109, 820, 80, 104, 44 -- MIDDLE: under the grid, from the popup's layout
+  local x = (MIDDLE - 60 - (rows - 1) * high) * CS.SettingItemsManager.InverseSlope
+  local icon = ui.rect(parent, "phigrospp-dialog-about-icon", { x, MIDDLE }, { ICON, ICON }, { 1, 1, 1, 1 }, { 0, 0.5 })
+  local label = ui.text(parent, "phigrospp-dialog-about-label", font, { 0, 0 }, { WIDE - INDENT, LABEL }, 32, 0, { 0, 1 })
+  local text = ui.text(parent, "phigrospp-dialog-about-text", font, { 0, 0 }, { WIDE - INDENT, 70 }, 26, 0, { 0, 1 })
+  label.horizontalOverflow, text.horizontalOverflow, text.color = 0, 0, { 1, 1, 1, 0.6 } -- Wrap
+  local shown
+  return function()
+    local a = describe() or {}
+    local key = ("%s\0%s\0%s\0%s"):format(a.label, a.note, a.text, a.icon)
+    if key == shown then return end
+    shown = key
+    icon.enabled = a.icon ~= nil
+    icon.sprite, icon.color = a.icon, a.colour or { 1, 1, 1, 1 }
+    label.text = a.label and (a.note and a.note ~= "" and ("%s <color=#ffffff99>%s</color>"):format(a.label, a.note)
+      or a.label) or ""
+    text.text = a.text or ""
+    -- the label and the text's lines are centered on the icon, however many lines the text wraps to
+    local top = MIDDLE + (LABEL + text.preferredHeight) / 2
+    label.rectTransform.anchoredPosition = { x + INDENT, top }
+    text.rectTransform.anchoredPosition = { x + INDENT, top - LABEL }
+  end
+end
+
 -- calls each(item) for the ones whose object lives, an item whose object died with its scene or each() says is done
 -- (true) is forgotten
 local function live(items, each)
@@ -518,11 +547,12 @@ phigrospp.ui = {
   -- danger = true for a red yes, no = false for yes alone (yes = false for no alone), grid = { cells =, columns = }
   -- texts in aligned columns under the message (one column centered), a cell being false for none or a tile to tap
   -- { icon = a Sprite, label =, colour =, tap = what a tap runs, on = whether it's lit and note = the text under
-  -- its label, both functions asked every frame } in rows grid.height high, input = a text box's placeholder, its text
-  -- returned after the choice, progress = a function returning how much is done (0 to 1) and the message, a bar
-  -- redrawn every frame }. called from a coroutine (a button's function is one), it waits for the loading screen to go
-  -- and returns whether yes was picked. called from anywhere else, it waits for a menu without another dialog, then
-  -- runs options.done(yes, input) if given
+  -- its label, both functions asked every frame } in rows grid.height high, grid.about = a function asked every frame
+  -- for the card under the grid { icon =, colour =, label =, note =, text = } (no = false only, it's where no would
+  -- be), input = a text box's placeholder, its text returned after the choice, progress = a function returning how
+  -- much is done (0 to 1) and the message, a bar redrawn every frame }. called from a coroutine (a button's function
+  -- is one), it waits for the loading screen to go and returns whether yes was picked. called from anywhere else, it
+  -- waits for a menu without another dialog, then runs options.done(yes, input) if given
   confirm = function(options)
     local waiting, main = coroutine.running()
     if main then
@@ -558,7 +588,7 @@ phigrospp.ui = {
     if options.grid then
       local cells, columns, high = options.grid.cells, options.grid.columns, options.grid.height or ROW
       local rows, width = math.ceil(#cells / columns), subtitle.rect.m_Width / columns
-      local tiles = {}
+      local paints = {}
       -- the message keeps the top of the subtitle, the cells fill the space added under it
       message.alignment = 0 -- UpperLeft
       for i, cell in ipairs(cells) do
@@ -567,7 +597,7 @@ phigrospp.ui = {
         if type(cell) == "table" then
           -- tiles fill the width, so each row goes left with the panel's slanted edges
           pos[1] = pos[1] - row * high * CS.SettingItemsManager.InverseSlope
-          tiles[#tiles + 1] = tile(subtitle, message.font, cell, pos, { width - GAP / 2, high - GAP / 2 })
+          paints[#paints + 1] = tile(subtitle, message.font, cell, pos, { width - GAP / 2, high - GAP / 2 })
         elseif cell then
           -- one column has nothing to line up with, so it's centered
           local text = phigrospp.ui.text(subtitle, "phigrospp-dialog-cell", message.font, pos, { width, high }, 44,
@@ -575,9 +605,13 @@ phigrospp.ui = {
           text.text, text.fontStyle = cell, 1 -- Bold
         end
       end
-      if #tiles > 0 then
+      if options.grid.about then
+        assert(options.no == false, "ui.confirm: a grid's about shows where no would be, set no = false")
+        paints[#paints + 1] = about(subtitle, message.font, options.grid.about, rows, high)
+      end
+      if #paints > 0 then
         dialog.draw = function()
-          for _, paint in ipairs(tiles) do paint() end
+          for _, paint in ipairs(paints) do paint() end
         end
       end
       height = height + GAP + rows * high

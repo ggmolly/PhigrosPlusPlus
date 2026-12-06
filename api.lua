@@ -400,13 +400,20 @@ Pages over the song list are made of copies of its own parts, so they look and m
 ---@field on? fun(): boolean # lit while it returns true
 ---@field note? fun(): string
 
+---@class ConfirmAbout
+---@field icon? Unity # a Sprite
+---@field colour? Colour # the icon's
+---@field label? string
+---@field note? string # dimmed after the label
+---@field text? string # dimmed under the label, wrapped
+
 ---@class ConfirmOptions
 ---@field title string
 ---@field message? string
 ---@field yes? string|false # false leaves only no
 ---@field no? string|false # false leaves only yes
 ---@field danger? boolean # makes yes red
----@field grid? { cells: (string|ConfirmTile)[], columns: integer, height: number } # aligned columns, one is centered
+---@field grid? { cells: (string|ConfirmTile)[], columns: integer, height: number, about: (fun(): ConfirmAbout)? } # aligned columns, one is centered. about, asked every frame, is drawn under them where no would be (no = false)
 ---@field input? string # a text box's placeholder: its text is returned second
 ---@field progress? fun(): number, string # a bar from 0 to 1 and its message, redrawn
 ---@field done? fun(yes: boolean, text: string?) # gets the choice of a popup asked for outside of a coroutine

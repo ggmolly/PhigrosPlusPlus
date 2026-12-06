@@ -238,21 +238,50 @@ local selector, strip, shown
 -- the tiles, the two that can't go together in a column: easier and harder, slower and faster, ...
 local GRID = { "EZ", "HT", "SD", "HD", "RD", "HR", "NC", "PF", "FL" }
 
+-- what each does, under the tiles
+local ABOUT = {
+  EZ = "Wider timing: a perfect within 112 ms instead of 80",
+  HR = "Tighter timing: a perfect within 57 ms instead of 80",
+  HT = "The song plays at 0.75× speed",
+  NC = "The song plays at 1.25× speed, with drums",
+  HD = "Notes fade out as they reach their line",
+  FL = "Notes only show near their line, closer as your combo grows",
+  SD = "The song ends as soon as your combo breaks",
+  PF = "The song starts over at anything but a perfect",
+  RD = "Notes move to other lanes",
+}
+local HINT = { text = "Tap a modifier to see what it does" }
 
--- the tiles to pick them from, until Done
+-- the tiles to pick them from, until Done. under them, what the last one picked still on does
 local function choose()
-  local cells = {}
+  local cells, picked, about = {}, {}, {}
   for i, id in ipairs(GRID) do
     local m = BY[id]
-    cells[i] = { icon = ui.icon(m.icon), label = m.name, colour = m.colour,
+    local icon, note = ui.icon(m.icon), m.percent == 100 and "" or M.multiplier(m.bit)
+    about[id] = { icon = icon, colour = m.colour, label = m.name, note = note, text = ABOUT[id] }
+    if M.pick() & m.bit ~= 0 then picked[#picked + 1] = m end
+    cells[i] = { icon = icon, label = m.name, colour = m.colour,
       on = function() return M.pick() & m.bit ~= 0 end,
-      note = function() return m.percent == 100 and "" or M.multiplier(m.bit) end,
-      tap = function() M.pick((M.pick() ~ m.bit) & ~m.excludes) end }
+      note = function() return note end,
+      tap = function()
+        M.pick((M.pick() ~ m.bit) & ~m.excludes)
+        for j = #picked, 1, -1 do
+          if picked[j] == m then table.remove(picked, j) end
+        end
+        picked[#picked + 1] = m
+      end }
   end
   cells[#cells + 1] = { icon = ui.icon("x"), label = "Reset", colour = { 1, 1, 1, 1 },
     on = function() return false end, note = function() return "" end,
     tap = function() M.pick(0) end }
-  ui.confirm({ title = "Modifiers", yes = "Done", no = false, grid = { cells = cells, columns = 5, height = 190 } })
+  local function last()
+    for i = #picked, 1, -1 do
+      if M.pick() & picked[i].bit ~= 0 then return about[picked[i].id] end
+    end
+    return HINT
+  end
+  ui.confirm({ title = "Modifiers", yes = "Done", no = false,
+    grid = { cells = cells, columns = 5, height = 190, about = last } })
 end
 
 local PLAIN = "This song has effects of its own, so it plays without modifiers."
