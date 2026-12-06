@@ -22,7 +22,7 @@ local level, mode = UE.Object.FindObjectOfType(CS.LevelControl) -- the song a re
 local armed, watchNext -- the replay the next song start watches
 local whose -- the name#number of the player of the replay started by watch()
 local judged = {} -- the replays (by path) played through once since the game started, see on("song")
-local recorded, events, kept -- recording, and the play just kept until its result screen compares it with the record
+local recorded, events, timed, kept -- recording, its hits' timing, and the play just kept until its result screen compares it with the record
 local playback, serving, hooks, simulating, enabled, cross -- watching
 local followed -- the stream of another player's play being followed: { player =, header =, frames =, over = }
 
@@ -438,7 +438,7 @@ on("song", function(chart)
     print(("replay: watching %s, %d frames"):format(path or followed.player, #frames))
   else
     if phigrospp.charts.custom(chart.id) or phigrospp.modifiers.play() ~= 0 then protect(false) else unprotect() end
-    mode, recorded, events = "record", {}, {}
+    mode, recorded, events, timed = "record", {}, {}, { sum = 0, n = 0 }
   end
 end)
 
@@ -518,8 +518,32 @@ end
 
 -- a play restarted in place is recorded from its new start
 on("restart", function()
-  if mode == "record" then recorded, events = {}, {} end
+  if mode == "record" then recorded, events, timed = {}, {}, { sum = 0, n = 0 } end
 end)
+
+-- the play's timing accuracy as phigros.tools counts it (web/src/judge.ts's timingAccuracy): taps and holds hit, a
+-- hold by its head, 100 when all are on time and 0 at the edge of a bad of normal play (challenge mode too) or Easy
+local TIMED = { tap = true, hold = true }
+on("hit", function(hit)
+  if mode ~= "record" or not TIMED[hit.note] or hit.judgement == "miss" then return end
+  local bad = phigrospp.modifiers.play() & 2 ~= 0 and 308 or 220 -- EZ
+  timed.sum, timed.n = timed.sum + 1 - math.abs(hit.offset or 0) / bad, timed.n + 1
+end)
+
+-- the best timing accuracy among the plays of the best score of each chart, set of modifiers and fan chart file. a
+-- play tying that score is only worth sending when its timing beats it, phigros.tools then ranks it above
+local TIMINGS = DIR .. "/timings"
+local timings
+local function sharper(h)
+  timings = timings or IO.File.Exists(TIMINGS) and phigrospp.json.decode(phigrospp.read(TIMINGS)) or {}
+  local key = ("%s.%s.%d.%s"):format(h.id, h.difficulty, h.mods, h.hash)
+  local timing = timed.n > 0 and timed.sum / timed.n * 100 or 0
+  local had = timings[key]
+  if had and (had.score > h.score or had.score == h.score and had.timing >= timing) then return false end
+  timings[key] = { score = h.score, timing = timing }
+  phigrospp.write(TIMINGS, phigrospp.json.encode(timings))
+  return true
+end
 
 -- the header of the play being recorded, with its result. a part of it streamed leaves out how it was played, which
 -- takes reading every file, and where a fan chart is from, which older versions watching it can't read
@@ -566,28 +590,31 @@ on("finish", function(result)
   -- best on a fan chart, among the replays of the same file of it
   local had = phigrospp.replay.list(chart.id, chart.difficulty)
   local best = mods ~= 0 and phigrospp.replay.bests(had)[mods]
-  local beaten = h.site == ""
+  local sharp, beaten = sharper(h), h.site == ""
   for _, r in ipairs(had) do
-    beaten = beaten or r.header.mods == 0 and r.header.hash == h.hash and r.header.score > h.score
+    local score = r.header.mods == 0 and r.header.hash == h.hash and r.header.score
+    beaten = beaten or score and (score > h.score or score == h.score and not sharp)
   end
   local path, data = ("%s/%d.pigeon"):format(dir, h.date), file.encode(h, recorded, events)
   phigrospp.write(path, data)
   print(("replay: %s, %d frames, %d bytes"):format(path, #recorded, #data))
   phigrospp.emit("replays", path)
   if mods == 0 then
-    kept = { path = path, score = h.score, chart = chart }
+    kept = { path = path, score = h.score, chart = chart, sharp = sharp }
     if not beaten then phigrospp.emit("best", path) end
-  elseif not phigrospp.charts.custom(chart.id) and (not best or h.score >= best.header.score) then
+  elseif not phigrospp.charts.custom(chart.id) and
+    (not best or h.score > best.header.score or h.score == best.header.score and sharp) then
     phigrospp.emit("best", path)
   end
 end)
 
 -- the result screen raises the chart's record with the play, and record still holds the one from before it. a tie
--- counts too, its replay proves a record that was only imported until then
+-- counts when its timing is better, or when its replay proves a record that was only imported until then
 hook(START, "<Start>g__UpdateRecord|18", {
   before = function(self)
     local had, chart = self.record.s, kept and kept.chart
-    if kept and not blockers and (kept.score >= had or phigrospp.typed(chart.id, chart.difficulty) == had) then
+    local tie = kept and kept.score == had and (kept.sharp or phigrospp.typed(chart.id, chart.difficulty) == had)
+    if kept and not blockers and (kept.score > had or tie) then
       phigrospp.emit("best", kept.path)
     end
     kept = nil
