@@ -10,6 +10,7 @@ S.SORTS = { { "Newest", "newest" }, { "Best rated", "rated" }, { "Hardest", "har
 S.SOURCES = { "Both", "PhiZone", "Phira" }
 S.SHOWS = { "All", "Downloaded", "Not downloaded" }
 S.LEVELS = { "EZ", "HD", "IN", "AT", "SP" }
+S.DIVISIONS = { "Regular", "Troll", "Plain", "Visual" } -- Phira's, every PhiZone chart is a regular one
 local ROWS = 20 -- given at a time
 local PAGES, FILLS = 4, 5 -- a site's pages read at a time for rows, and how many times in a row for none
 
@@ -31,6 +32,7 @@ local function twin(e) return ("%s\0%s\0%s"):format(fold(e.title), fold(e.charte
 local function fits(e, f)
   if f.charter ~= "" and not fold(e.charter):find(fold(f.charter), 1, true) then return false end
   if next(f.levels) and not f.levels[e.level] then return false end
+  if (e.division or "regular") ~= f.division then return false end
   return (not f.min or e.difficulty >= f.min) and (not f.max or e.difficulty <= f.max)
 end
 
@@ -67,7 +69,8 @@ end
 -- and `down` names the sites that couldn't be reached. have is what the library has
 function S.search(filters, have)
   local sort, wanted = S.SORTS[filters.sort][2], S.SOURCES[filters.source]:lower()
-  local f = setmetatable({ sort = sort }, { __index = filters }) -- the sites are asked for a sort by its name
+  -- the sites are asked for a sort and a division by their names
+  local f = setmetatable({ sort = sort, division = S.DIVISIONS[filters.division]:lower() }, { __index = filters })
   local feed, streams = { more = true, down = {} }, {}
   for site, source in pairs(L.SITES) do
     if f.show ~= 2 and (wanted == "both" or wanted == site) then

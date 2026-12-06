@@ -1,6 +1,6 @@
 -- the fan charts on the device, each in phigros++/<site>/<id>/: chart.json (the chart as its site lists it),
--- <LEVEL>.phc with the images its lines show, its song, cover.jpg, blur.jpg and sha512 (of its file as published).
--- nothing goes through phigros.tools
+-- <LEVEL>.phc with the images its lines show, its song, cover.jpg, blur.jpg, sha512 (of its file as published) and
+-- offset (ms, the player's, kept through an update). nothing goes through phigros.tools
 
 local IO, json = CS.System.IO, phigrospp.json
 local rpe, pec = require("rpe"), require("pec")
@@ -21,6 +21,7 @@ function L.downloaded()
       if found[i].Name:find(source.ID) then
         local e = source.entry(json.decode(phigrospp.read(dir .. "/chart.json")))
         e.dir, e.hash = dir, IO.File.Exists(dir .. "/sha512") and phigrospp.read(dir .. "/sha512") or nil
+        e.offset = IO.File.Exists(dir .. "/offset") and tonumber(phigrospp.read(dir .. "/offset")) or 0
         have[e.key] = e
       end
     end
@@ -127,7 +128,10 @@ function L.download(e, done)
       IO.Directory.CreateDirectory((part .. name):match("^(.*)/"))
       phigrospp.write(part .. name, data)
     end
-    if IO.Directory.Exists(dir) then IO.Directory.Delete(dir, true) end
+    if IO.Directory.Exists(dir) then
+      if IO.File.Exists(dir .. "/offset") then IO.File.Copy(dir .. "/offset", part .. "offset") end
+      IO.Directory.Delete(dir, true)
+    end
     IO.Directory.Move(part, dir)
     done()
   end)()
@@ -135,5 +139,10 @@ function L.download(e, done)
 end
 
 function L.delete(e) IO.Directory.Delete(e.dir, true) end
+
+function L.retime(e, ms)
+  e.offset = ms
+  phigrospp.write(e.dir .. "/offset", ("%g"):format(ms))
+end
 
 return L

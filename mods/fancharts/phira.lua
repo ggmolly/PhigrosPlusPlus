@@ -5,6 +5,7 @@ local json = phigrospp.json
 local API, FILES = "https://phira.5wyxi.com", "^https://phira%.5wyxi%.com/files/[%x-]+$"
 local ORDERS = { newest = "-created", rated = "-rating", hardest = "-difficulty", easiest = "difficulty" }
 local LEVELS = { EZ = true, HD = true, IN = true, AT = true }
+local DIVISIONS = { regular = true, troll = true, plain = true, visual = true } -- tags naming a chart's division
 -- the older info.txt names a manifest's files its own way
 local TXT = { Chart = "chart", Music = "music", Song = "music", Image = "illustration", Picture = "illustration" }
 
@@ -22,16 +23,18 @@ local function credit(text) return text and text ~= "" and text or "Unknown" end
 function R.entry(c)
   local id, level = ("%d"):format(c.id), c.level:match("^%a+")
   level = level and LEVELS[level:upper()] and level:upper() or "SP"
+  local division = "regular"
+  for _, tag in ipairs(c.tags) do division = DIVISIONS[tag] and tag or division end
   return { site = R.site, id = id, key = "phira-" .. id, raw = c, title = credit(c.name), artist = credit(c.composer),
     illustrator = credit(c.illustrator), charter = credit(c.charter), level = level, difficulty = c.difficulty,
     version = c.chartUpdated, rating = c.rating or 0, date = c.created, thumbnail = c.illustration .. ".thumbnail",
-    webp = true }
+    webp = true, division = division }
 end
 
--- a page (from 1) of the charts Phira's own app lists (reviewed, of its regular division, not rated badly), from a
--- coroutine: its entries and whether more follow, nothing when Phira can't be reached
+-- a page (from 1) of the charts of a division Phira's own app lists (reviewed, not rated badly), from a coroutine:
+-- its entries and whether more follow, nothing when Phira can't be reached
 function R.page(f, page)
-  local q = { "page=" .. page, "pageNum=30", "order=" .. ORDERS[f.sort], "reviewed=true", "division=regular",
+  local q = { "page=" .. page, "pageNum=30", "order=" .. ORDERS[f.sort], "reviewed=true", "division=" .. f.division,
     "rating=0.3,1" }
   if f.ranked then q[#q + 1] = "type=0" end
   if f.title ~= "" then q[#q + 1] = "search=" .. encode(f.title) end

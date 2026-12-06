@@ -2,7 +2,8 @@
 -- downloaded and converted on the device, then played as the songs of the chapter "Fan charts" after Legacy.
 -- the chapter shows even when empty, it then opens the browser, as does a tab of the chapter screen and a button of
 -- its song list. what a site is lives in phizone.lua and phira.lua only. a chart another player names by its file
--- (a room's, a friend's, a challenge's) and that the device lacks is offered from its site
+-- (a room's, a friend's, a challenge's) and that the device lacks is offered from its site. the song list's Offset
+-- shifts the chart picked in it, on top of the game's Chart Offset
 
 local UE = CS.UnityEngine
 local kit, S, L = phigrospp.ui, require("search"), require("library")
@@ -11,21 +12,25 @@ local SLOPE = CS.SettingItemsManager.InverseSlope
 local ROW, STEP, MORE = 96, 112, 6 -- a row's height, from a row to the next, rows left when the next page loads
 local THUMB = 180 -- how wide a row's thumbnail is
 local CODE = "FanCharts"
+local PHIRA = 3 -- in S.SOURCES
 local COVER = L.dir("phizone") .. "cover.jpg" -- the mod's, copied out of the bundle, whose paths File.Exists can't see
--- lucide's search, download, refresh-cw and globe
+-- lucide's search, download, refresh-cw, globe and layers
 local SEARCH = [[<circle cx="11" cy="11" r="8" /><path d="m21 21-4.34-4.34" />]]
 local DOWNLOAD = [[<path d="M12 15V3" /><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><path d="m7 10 5 5 5-5" />]]
 local UPDATE = [[<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8" /><path d="M21 3v5h-5" />
   <path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16" /><path d="M8 16H3v5" />]]
 local GLOBE = [[<circle cx="12" cy="12" r="10" /><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20" />
   <path d="M2 12h20" />]]
+local LAYERS = [[<path d="M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z" />
+  <path d="M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12" />
+  <path d="M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17" />]]
 
 if not CS.System.IO.File.Exists(COVER) then phigrospp.write(COVER, phigrospp.read(phigrospp.dir() .. "cover.jpg")) end
 
 local V = kit.view("phigrospp-fancharts")
 local have = L.downloaded()
 local function defaults()
-  return { title = "", charter = "", levels = {}, ranked = false, sort = 1, show = 1, source = 1 }
+  return { title = "", charter = "", levels = {}, ranked = false, sort = 1, show = 1, source = 1, division = 1 }
 end
 local filters = defaults()
 local asked = 0 -- goes up as the filters change: a page asked before is dropped
@@ -62,6 +67,7 @@ local function summary()
   parts[#parts + 1] = S.SORTS[f.sort][1]
   if f.show ~= 1 then parts[#parts + 1] = S.SHOWS[f.show] end
   if f.source ~= 1 then parts[#parts + 1] = S.SOURCES[f.source] end
+  if f.division ~= 1 then parts[#parts + 1] = S.DIVISIONS[f.division] end
   return table.concat(parts, " · ")
 end
 
@@ -257,12 +263,21 @@ local function edit()
   for i, sort in ipairs(S.SORTS) do sorts[i] = sort[1] end
   cells[#cells + 1] = cycling("star", "Sort", "sort", sorts, sortable)
   cells[#cells + 1] = cycling("eye", "Show", "show", S.SHOWS)
+  -- a division other than Regular lists Phira's charts alone, as another source lists the regular ones
+  local division = cycling(LAYERS, "Division", "division", S.DIVISIONS)
   local source = cycling(GLOBE, "Source", "source", S.SOURCES)
-  local pick = source.tap
-  function source.tap()
-    pick()
+  local divide, pick = division.tap, source.tap
+  function division.tap()
+    divide()
+    if filters.division ~= 1 then filters.source = PHIRA end
     if not sortable(filters.sort) then filters.sort = 1 end
   end
+  function source.tap()
+    pick()
+    if filters.source ~= PHIRA then filters.division = 1 end
+    if not sortable(filters.sort) then filters.sort = 1 end
+  end
+  cells[#cells + 1] = division
   cells[#cells + 1] = source
   cells[#cells + 1] = { icon = kit.icon("x"), label = "Reset", colour = C.white, on = function() return false end,
     note = function() return "" end, tap = function() filters = defaults() end }
@@ -301,10 +316,33 @@ on("update", function()
   if l.list.content.anchoredPosition.y > (#l.rows - MORE) * STEP - l.list.transform.rect.m_Height then load(l) end
 end)
 
+-- the offset (ms) the chart picked in the song list is played with
+local function retime()
+  local chart = have[phigrospp.selected()]
+  local ms = kit.ask("Offset in ms", chart.offset)
+  if ms then L.retime(chart, ms) end
+end
+
 on("scene", function(name)
   if name == "ChapterSelector" then kit.shortcut(SEARCH, browse) end
   if name ~= "SongSelector" or CS.GameInformation.nowChapterCode ~= CODE then return end
   kit.barButton(SEARCH, "Search", browse)
+  -- a chart deleted from the browser over the song list is still in it
+  local function offset()
+    local chart = have[phigrospp.selected()]
+    return chart and chart.offset or 0
+  end
+  kit.switch(function()
+    return offset() == 0 and "Offset" or ("Offset (%g ms)"):format(offset())
+  end, function() return offset() ~= 0 end, retime)
+end)
+
+-- the level's offset is the chart's and the game's Chart Offset, read by ProgressControl once the song is loaded
+on("song", function(song)
+  local chart = have[song.id]
+  if not chart or chart.offset == 0 then return end
+  local info = UE.Object.FindObjectOfType(CS.LevelControl).levelInformation
+  info.offset = info.offset + chart.offset / 1000
 end)
 
 -- a chart another player named (a room's, a friend's play, a challenge) that this device lacks, or has another file
