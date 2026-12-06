@@ -60,9 +60,11 @@ function pec.parse(text)
       local layer, i = line(t[2]).eventLayers[1], LASTS[cmd] and 5 or 4
       local ease = t[i + #SETS[cmd]] -- cf has none, and Phira reads 0 or an unknown one as linear
       for k, set in ipairs(SETS[cmd]) do
-        local list = layer[set[1]]
+        local list, value = layer[set[1]], t[i + k - 1] * set[2] + set[3]
+        -- Phira hides a line's notes at an alpha from -1 to -2, its other negative ones set what isn't converted
+        if set[1] == "alphaEvents" and value < 0 and math.floor(-value) ~= 1 then value = 0 end
         list[#list + 1] = {
-          n = #list, from = t[3], to = t[i - 1], value = t[i + k - 1] * set[2] + set[3],
+          n = #list, from = t[3], to = t[i - 1], value = value,
           ease = ease and ease >= 1 and ease <= 29 and ease or 1,
         }
       end

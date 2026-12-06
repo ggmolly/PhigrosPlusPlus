@@ -15,6 +15,7 @@ local SPEED = '{"startTime":%.9g,"endTime":%.9g,"value":%.9g}'
 local MOVE = '{"startTime":%.9g,"endTime":%.9g,"start":%.9g,"end":%.9g,"start2":%.9g,"end2":%.9g}'
 local SEGMENT = '{"startTime":%.9g,"endTime":%.9g,"start":%.9g,"end":%.9g}'
 local TINT = '{"startTime":%.9g,"endTime":%.9g,"start":[%.9g,%.9g,%.9g],"end":[%.9g,%.9g,%.9g]}'
+local SPAN = '{"startTime":%.9g,"endTime":%.9g}'
 local ZERO = { { a = 0, b = 1, va = { 0 }, vb = { 0 } } }
 
 -- to the nearest integer, a half to the even one as Python does
@@ -149,6 +150,25 @@ local function official(segs, tick, form, pack)
     out[i] = form:format(i == 1 and FIRST or g.a / tick, i == #segs and LAST or g.b / tick, pack(g.va, g.vb))
   end
   return table.concat(out, ",")
+end
+
+-- the times a line's notes aren't drawn, from its alpha baked in 0 to 255: Phira draws none while it's below 0
+local function hidden(segs, tick)
+  local spans = {}
+  for i, g in ipairs(segs) do
+    local va, vb = g.va[1], g.vb[1]
+    if va < 0 or vb < 0 then
+      local cut = g.a + (g.b - g.a) * va / (va - vb)
+      local s = va < 0 and (i == 1 and -math.huge or g.a) or cut
+      local e = vb < 0 and (i == #segs and math.huge or g.b) or cut
+      local p = spans[#spans]
+      if p and p.e == s then p.e = e else spans[#spans + 1] = { s = s, e = e } end
+    end
+  end
+  for k, p in ipairs(spans) do
+    spans[k] = SPAN:format(p.s == -math.huge and FIRST or p.s / tick, p.e == math.huge and LAST or p.e / tick)
+  end
+  return spans
 end
 
 local function pair(va, vb) return va[1], vb[1] end
@@ -331,6 +351,8 @@ function M.convert(chart)
     local fades = bake(function(t, left)
       return { math.min(1, math.max(0, total(alpha, t, left))) }
     end, stamps(alpha, { 0 }), { TOL.a })
+    local hide = hidden(bake(function(t, left) return { total(alpha, t, left) * 255 } end,
+      stamps(alpha, { 0 }), { 0.5 }), tick)
     local shown, above, below, fakeAbove, fakeBelow = false, {}, {}, {}, {}
     for _, g in ipairs(fades) do shown = shown or g.va[1] ~= 0 or g.vb[1] ~= 0 end
 
@@ -394,6 +416,7 @@ function M.convert(chart)
       if wide then add("scaleX", "[" .. official(wide, tick, SEGMENT, pair) .. "]") end
       if tall then add("scaleY", "[" .. official(tall, tick, SEGMENT, pair) .. "]") end
       if drawn then add("alpha", "[" .. official(fades, tick, SEGMENT, pair) .. "]") end
+      if hide[1] then add("hide", "[" .. table.concat(hide, ",") .. "]") end
       out[#out + 1] = LINE:format(bpm, notesAbove, notesBelow, table.concat(speeds, ","),
         official(moves, tick, MOVE, position), official(turns, tick, SEGMENT, pair),
         official(drawn and ZERO or fades, tick, SEGMENT, pair))

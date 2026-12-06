@@ -27,6 +27,7 @@ function phigrospp.extras(chart, json, folder)
     for _, look in ipairs(line.looks or {}) do
       looks[(look.above == 1 and real.notesAbove or real.notesBelow)._items[look.i]] = look
     end
+    if line.hide then line.hide.bpm, loaded.hides = real.bpm, true end
   end
 end
 
@@ -135,13 +136,18 @@ hook(CS.JudgeLineControl, "Start", {
   end,
 })
 
--- the event of a list t (its line's time) is in, looked for from the one found last time, and how far into it
-local function during(events, t)
+-- the event of a list t (its line's time) is in, looked for from the one found last time
+local function find(events, t)
   local i = events.i or 1
   while events[i + 1] and events[i].endTime <= t do i = i + 1 end
   while i > 1 and events[i - 1].endTime > t do i = i - 1 end
   events.i = i
-  local e = events[i]
+  return events[i]
+end
+
+-- an event's values and how far into it t is
+local function during(events, t)
+  local e = find(events, t)
   return e.start, e["end"], math.min(1, math.max(0, (t - e.startTime) / (e.endTime - e.startTime)))
 end
 
@@ -192,13 +198,14 @@ on("update", function()
 end)
 
 local progress, manager, speed
+local PLAIN = {} -- the look of a note without one
 
--- a note drawn as its look says, after the game placed it: `names` are what draws it. the game writes the colour
--- of a note whose time is past (it fades) every frame, and of a missed hold
+-- a note drawn as its look and its line's hidden times say, after the game placed it: `names` are what draws it.
+-- the game writes the colour of a note whose time is past (it fades) every frame, and of a missed hold
 local function show(control, names)
   local note = control.noteInfor
-  local look = looks[note]
-  if not look then return end
+  local look, hide = looks[note] or PLAIN, loaded.lines[control.judgeLine.index + 1].hide
+  if look == PLAIN and not hide then return end
   local t = control.transform
   if look.yOffset then
     local p = t.localPosition
@@ -209,8 +216,14 @@ local function show(control, names)
     if look.on ~= control then look.on, look.width = control, s.x * look.size end
     t.localScale = { look.width, s.y, s.z }
   end
-  if not (look.alpha or look.visibleTime) or names[3] and control.missed then return end
-  local now, alpha = progress.nowTime, look.alpha or 1
+  local now, hidden = progress.nowTime, false
+  if hide then
+    local at = now * hide.bpm / 1.875
+    local span = find(hide, at)
+    hidden = span.startTime <= at and at < span.endTime
+  end
+  if not (look.alpha or look.visibleTime or hide) or names[3] and control.missed and not hidden then return end
+  local alpha = hidden and 0 or look.alpha or 1
   if look.visibleTime and note.realTime - now > look.visibleTime then alpha = 0 end
   for i = 2, #names do
     local renderer = control[names[i]]
@@ -235,7 +248,7 @@ on("song", function()
   if not loaded then return end
   progress, manager, speed = level.progressControl, level.judgeControl.noteUpdateManager, CS.LevelInformation.Speed
   for class, names in pairs(NOTES) do
-    if next(looks) then
+    if next(looks) or loaded.hides then
       hooks[#hooks + 1] = hook(CS[class], "NoteMove", { after = function(control) show(control, names) end })
     end
     if loaded.fakes then
