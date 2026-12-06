@@ -15,13 +15,19 @@ local BUTTONS = { back = "Back", play = "Play" }
 local STEP, SLANT = 100, 26.8
 local UP, DOWN = { -796.5, 128.9 }, { -809.0, 84.9 } -- where the selected row's copies sit, hidden by the masks
 local TICK = 4 -- the sound (SEPlayer's) the song list plays for each row reaching the middle
+local SIDE_GAP = 12 -- as wide as the stripe between the chapter screen's tabs
+-- kit.switch's: from a switch's text to the next one's, how far its background goes past its text, from a line to
+-- the next
+local SWITCH_STEP, SWITCH_PAD, SWITCH_LINE = 92, 40, 50 + SIDE_GAP
+local SLOPE = CS.SettingItemsManager.InverseSlope
 
 local selector, page
-local switches, wanted = {}, {} -- the ones kit.switch made on this song list ({ back =, text =, lit = }), and asked for
+local switches, wanted = {}, {} -- the ones kit.switch made on this song list, and asked for
+local laid -- the room the switches were laid out in
 
 on("scene", function(name)
   selector = name == "SongSelector" and UE.Object.FindObjectOfType(CS.SongSelector) or nil
-  page, switches, wanted = nil, {}, {}
+  page, switches, wanted, laid = nil, {}, {}, nil
 end)
 
 -- the chart picked on the song list: its id and level, nothing elsewhere or while the list is empty. the list is
@@ -44,10 +50,11 @@ local function hanging(switch)
   end
 end
 
--- a switch like the song list's Mirror one, after it and those already there, moving and hiding with them. it's lit
--- while lit() says so, and tap runs when it's tapped
+-- a switch like the song list's Mirror one, after it and those already there, moving and hiding with them. its
+-- label is a text or a function giving it, it's lit while lit() says so, and tap runs when it's tapped
 function kit.switch(label, lit, tap)
-  wanted[#wanted + 1] = { label = label, lit = lit, tap = tap, frame = UE.Time.frameCount }
+  local text = type(label) == "function" and label or function() return label end
+  wanted[#wanted + 1] = { label = text, lit = lit, tap = tap, frame = UE.Time.frameCount }
 end
 
 local function makeSwitch(w)
@@ -60,23 +67,63 @@ local function makeSwitch(w)
   while hanging(last) do last = hanging(last) end
   switch.name = "phigrospp-switch"
   switch:SetParent(last, false)
-  switch.anchorMin, switch.anchorMax, switch.pivot, switch.anchoredPosition = { 1, 0.5 }, { 1, 0.5 }, { 0, 0.5 }, { 92, 0 }
-  local back, text = find(switch, "Button"), find(switch, "Text"):GetComponent(UE.UI.Text)
-  switch:GetComponent(UE.UI.Text).text, text.text = w.label, w.label -- the first one sizes it
+  switch.anchorMin, switch.anchorMax, switch.pivot = { 1, 0.5 }, { 1, 0.5 }, { 0, 0.5 }
+  local back = find(switch, "Button")
   local button = back:GetComponent(UE.UI.Button)
   button.onClick = UE.UI.Button.ButtonClickedEvent()
   phigrospp.click(button, w.tap)
-  switches[#switches + 1] = { back = back:GetComponent(CS.Lean.Gui.LeanPolygon), text = text, lit = w.lit }
+  switches[#switches + 1] = { switch = switch, back = back:GetComponent(CS.Lean.Gui.LeanPolygon),
+    sizer = switch:GetComponent(UE.UI.Text), text = find(switch, "Text"):GetComponent(UE.UI.Text), label = w.label,
+    lit = w.lit }
+end
+
+-- where a text may end on Mirror's line, from Mirror's left: before the top corner of the button kit.sideButton puts
+-- left of Play, whose left edge leans like the song list
+local function room()
+  local mirror, play = selector.mirrorTextSize.transform, selector.startButton.transform
+  local r = play.rect
+  local corner = play:TransformPoint({ r.m_XMin - r.m_Width - SIDE_GAP + r.m_Height * SLOPE, 0, 0 })
+  return mirror:InverseTransformPoint(corner).x - SIDE_GAP - SWITCH_PAD
+end
+
+-- each switch after the one before it, or at the start of a line under Mirror when it would pass the room. lines
+-- step left along the song list's slant, as does the room
+local function layout(limit)
+  local right, line = selector.mirrorTextSize.transform.sizeDelta.x, 0 -- where the last text ends, and its line
+  for _, s in ipairs(switches) do
+    local left, width = right + SWITCH_STEP, s.sizer.preferredWidth
+    if left + width > limit - SWITCH_LINE * line * SLOPE then
+      line = line + 1
+      s.switch.anchoredPosition = { -SWITCH_LINE * line * SLOPE - right, -SWITCH_LINE }
+      left = -SWITCH_LINE * line * SLOPE
+    else
+      s.switch.anchoredPosition = { SWITCH_STEP, 0 }
+    end
+    right = left + width
+  end
 end
 
 on("update", function()
   -- a switch is made the frame after it's asked for: what a reload destroys is still there until then, and a copy
   -- of Mirror would take it along
-  while wanted[1] and wanted[1].frame < UE.Time.frameCount do makeSwitch(table.remove(wanted, 1)) end
-  -- coloured like Mirror is on and off
+  local moved = false
+  while wanted[1] and wanted[1].frame < UE.Time.frameCount do
+    makeSwitch(table.remove(wanted, 1))
+    moved = true
+  end
   for _, s in ipairs(switches) do
-    local lit = s.lit()
+    local label, lit = s.label(), s.lit()
+    if label ~= s.shown then
+      s.sizer.text, s.text.text, s.shown, moved = label, label, label, true -- the sizer sizes the switch to its text
+    end
+    -- coloured like Mirror is on and off
     s.back.color, s.text.color = lit and { 1, 1, 1, 0.75 } or { 0, 0, 0, 0.5 }, lit and { 0, 0, 0, 1 } or { 1, 1, 1, 0.7 }
+  end
+  -- the song list slides in: what was laid out before it's in place is laid out again
+  local limit = switches[1] and room()
+  if moved or limit ~= laid then
+    layout(limit)
+    laid = limit
   end
 end)
 
@@ -185,8 +232,6 @@ end
 
 -- a copy of a play button `slot` buttons left of it, showing a sprite instead of the triangle. the play button's right
 -- edge is the screen's, the copy's leans like its left one
-local SIDE_GAP = 12 -- as wide as the stripe between the chapter screen's tabs
-
 function kit.sideButton(play, slot, sprite, fn)
   local clone = kit.clone(play, { -(play.transform.sizeDelta.x + SIDE_GAP) * slot, 0 }, fn)
   local shape = clone:GetComponent(CS.Lean.Gui.LeanPolygon)

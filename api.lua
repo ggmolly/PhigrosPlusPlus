@@ -687,14 +687,15 @@ function ui.sideButton(play, slot, sprite, fn) end
 function ui.barButton(icon, label, fn) end
 
 ---A switch like the song list's Mirror one, after it and those already there: lit while `lit` says so, `fn` runs on
----a tap.
+---a tap. `label` is its text, or a function giving it each frame. One that would reach the buttons left of Play
+---starts a line under Mirror.
 ---```lua
 ---local practice = setting("Practice", false)
 ---on("scene", function(name)
 ---  if name == "SongSelector" then ui.switch("Practice", practice, function() practice(not practice()) end) end
 ---end)
 ---```
----@param label string
+---@param label string|fun(): string
 ---@param lit fun(): boolean
 ---@param fn fun()
 function ui.switch(label, lit, fn) end
