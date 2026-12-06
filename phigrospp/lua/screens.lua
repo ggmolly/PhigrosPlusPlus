@@ -14,8 +14,9 @@ local views, covered = {}
 on("update", function()
   local showing = il2cpp.alive(kit.dialog)
   for _, view in ipairs(views) do showing = showing or view.shown() ~= nil end
-  if showing and not il2cpp.alive(covered) then
-    covered = scene() == "SongSelector" and UE.Object.FindObjectOfType(CS.SongSelector) or nil
+  -- the song list dies with its scene, maybe while covered
+  if not il2cpp.alive(covered) then
+    covered = showing and scene() == "SongSelector" and UE.Object.FindObjectOfType(CS.SongSelector) or nil
   end
   if covered and not kit.paging() then covered.enabled = not showing end
   if not showing then covered = nil end
