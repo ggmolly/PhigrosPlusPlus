@@ -41,7 +41,7 @@ if [[ $GAME == ios:* ]]; then
     -DPlugin.SymbolResolver=ON) # its code patcher looks up a function of the system with it
   # nothing is exported: dyld runs the constructor, the rest is found through it
   LINK=(-fuse-ld=lld -install_name @executable_path/Frameworks/$LIB -framework AudioToolbox -framework CoreFoundation
-    -lobjc -lc++ -Wl,-dead_strip -Wl,-exported_symbols_list,/dev/null)
+    -framework UIKit -lobjc -lc++ -Wl,-dead_strip -Wl,-exported_symbols_list,/dev/null)
   GAME=${GAME#ios:}
 else
   NDK=${ANDROID_NDK:?run it in the nix shell of shell.nix}

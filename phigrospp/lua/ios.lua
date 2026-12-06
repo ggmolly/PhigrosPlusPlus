@@ -1,4 +1,5 @@
--- the ios side of the platform api (android.lua has the same functions). phigrospp.thermal and refreshRate come from ios.c
+-- the ios side of the platform api (android.lua has the same functions). phigrospp.thermal, refreshRate and webp come
+-- from ios.c
 if phigrospp.platform ~= "ios" then return end
 
 -- a downloaded bundle hooking methods this app's patch has no room for gives way to the built-in one, before anything
@@ -35,9 +36,6 @@ function phigrospp.system() return UE.SystemInfo.operatingSystem end
 
 -- Library/ is the app's own, unlike Documents/ which the Files app shows
 function phigrospp.private() return os.getenv("HOME") .. "/Library" end
-
--- no image decoder but unity's without objective-c: a webp stays unread
-function phigrospp.webp() end
 
 -- no file picker without objective-c: it answers like a player backing out of android's
 function phigrospp.pick() end

@@ -187,9 +187,27 @@ static int l_refresh_rate(lua_State *L) {
   return 1;
 }
 
+id UIImageJPEGRepresentation(id image, double quality);
+
+// webp(bytes) -> a jpg of an image UIKit reads and unity doesn't (a webp), nothing when it can't read it either
+static int l_webp(lua_State *L) {
+  size_t size;
+  const char *bytes = luaL_checklstring(L, 1, &size);
+  id data = ((id(*)(Class, SEL, const void *, unsigned long))objc_msgSend)(
+      objc_getClass("NSData"), sel_registerName("dataWithBytes:length:"), bytes, size);
+  id image = ((id(*)(Class, SEL, id))objc_msgSend)(objc_getClass("UIImage"), sel_registerName("imageWithData:"), data);
+  id jpg = image ? UIImageJPEGRepresentation(image, 0.9) : NULL;
+  if (!jpg) return 0;
+  lua_pushlstring(L, ((const char *(*)(id, SEL))objc_msgSend)(jpg, sel_registerName("bytes")),
+                  ((unsigned long (*)(id, SEL))objc_msgSend)(jpg, sel_registerName("length")));
+  return 1;
+}
+
 void open_platform(lua_State *L) {
   lua_pushcfunction(L, l_thermal);
   lua_setfield(L, -2, "thermal");
   lua_pushcfunction(L, l_refresh_rate);
   lua_setfield(L, -2, "refreshRate");
+  lua_pushcfunction(L, l_webp);
+  lua_setfield(L, -2, "webp");
 }

@@ -2164,7 +2164,7 @@ function phigrospp.unzip(data, only) end
 function phigrospp.jpg(bytes, width, height, blur) end
 
 ---A jpg of an image the system reads and the game doesn't (a webp), for `phigrospp.texture` or `phigrospp.jpg`.
----Nothing when the system can't read it either, and on iOS.
+---Nothing when the system can't read it either.
 ---```lua
 ---local texture = phigrospp.texture(phigrospp.webp(body) or body)
 ---```
