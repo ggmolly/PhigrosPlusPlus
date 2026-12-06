@@ -42,7 +42,10 @@ function songs()
     for j = 0, #s.levels - 1 do
       local level = s.levels[j]
       local own = s.hasDifferentCover and s.differentCover & s:CastDifficulty(level) ~= 0
-      charts[level] = { constant = math.floor(s.difficulty[j] * 10 + 0.5) / 10, charter = s.charter[j], cover = own }
+      -- the game lists an AT of constant 0 for a song without one
+      if s.difficulty[j] > 0 then
+        charts[level] = { constant = math.floor(s.difficulty[j] * 10 + 0.5) / 10, charter = s.charter[j], cover = own }
+      end
       cover = cover or own and level
     end
     -- cover is the level whose illustration stands for the song when each level has its own

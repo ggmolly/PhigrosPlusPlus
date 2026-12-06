@@ -182,29 +182,47 @@ function heard.error(m)
   end })
 end
 
--- the song list's Play adds the chart to the room's queue instead of starting it, until the room starts it for
--- everyone. what called it then marks the song list as starting (onStart), which is taken back once it returned
+-- a song list's Play adds the chart to the room's queue instead of starting it, until the room starts it for
+-- everyone. false when rooms can't play it
+local function queue(info, level)
+  local difficulty = level < #info.levels and info.levels[level]
+  mp.picking = false
+  -- a fan chart goes with its file's hash and its title, for the games that don't have it
+  local source = difficulty and charts.source(info.songsId, difficulty)
+  if not source and (charts.custom(info.songsId) or not LEVELS[difficulty] or not song(info.songsId).charts[difficulty]) then
+    say({ "This chart can't be played in a room",
+      "Rooms play the game's own EZ, HD, IN and AT charts, and fan charts downloaded since Phigros++ 1.4.0." })
+    mp.picking = true
+    return false
+  end
+  send({ t = "queue", song = info.songsId, level = difficulty, file = source and source.hash,
+    title = source and info.songsName, mods = M.fits(info.songsId, difficulty) and M.pick() or 0 })
+  screen.refresh()
+  return true
+end
+
+-- what called GameStart then marks the song list as starting (onStart), which is taken back once it returned
 hook(CS.SongSelector, "GameStart", {
   skip = function(selector, index, level)
     if not mp.room or match or spectating then return false end
     after(0, function() selector.onStart = false end)
-    local info = selector.SongItems._items[index].songInfo
-    local difficulty = level < #info.levels and info.levels[level]
-    mp.picking = false
-    -- a fan chart goes with its file's hash and its title, for the games that don't have it
-    local source = difficulty and charts.source(info.songsId, difficulty)
-    if not source and (charts.custom(info.songsId) or not LEVELS[difficulty]) then
-      say({ "This chart can't be played in a room",
-        "Rooms play the game's own EZ, HD, IN and AT charts, and fan charts downloaded since Phigros++ 1.4.0." })
-      mp.picking = true
-      return true
-    end
-    send({ t = "queue", song = info.songsId, level = difficulty, file = source and source.hash,
-      title = source and info.songsName, mods = M.fits(info.songsId, difficulty) and M.pick() or 0 })
-    screen.refresh()
+    queue(selector.SongItems._items[index].songInfo, level)
     return true
   end,
 })
+
+-- chapter 9's maps have song lists of their own, where the room's screen doesn't show
+for _, map in ipairs({ CS.Phigros2.Chapter9.Chapter9Phase1Control, CS.Phigros2.Chapter9.Scripts.Chapter9Phase2Control }) do
+  hook(map, "Play", {
+    skip = function(control)
+      if not mp.room or match or spectating then return false end
+      if queue(control.songs._items[control.selectedSong].songInfo, control.nowLevel) then
+        toast("Added to the room's queue", { icon = "users" })
+      end
+      return true
+    end,
+  })
+end
 
 -- the song: the score goes to the room as it's played, the result at its end -------------------------------------
 

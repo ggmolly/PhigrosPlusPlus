@@ -141,15 +141,10 @@ end
 -- the level Play starts for each song, picked under its cover on the page
 local picked = {}
 
--- the levels a song has: the game lists an AT of constant 0 for a song without one, a fan chart may not say its own
-local function has(s, level)
-  return s.charts[level] ~= nil and (s.charts[level].constant > 0 or phigrospp.charts.custom(s.id))
-end
-
 local function levelsOf(s)
   local out = {}
   for _, level in ipairs(LEVELS) do
-    if has(s, level) then out[#out + 1] = level end
+    if s.charts[level] then out[#out + 1] = level end
   end
   return out
 end
@@ -159,7 +154,7 @@ local function defaultLevel(s)
   local _, current = phigrospp.selected()
   local best
   for _, level in ipairs(LEVELS) do
-    if has(s, level) then best = level end
+    if s.charts[level] then best = level end
     if level == current then break end
   end
   return best or levelsOf(s)[1]
