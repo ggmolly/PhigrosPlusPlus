@@ -343,10 +343,11 @@ local function offer()
   ui.tappable(plate, function() challenge(phigrospp.replayfile.header(phigrospp.read(path))) end)
 end
 
--- a custom chart's best isn't one to challenge a friend on, unless it's a fan chart's
+-- a custom chart's best isn't one to challenge a friend on, unless it's a fan chart's. it comes on the result screen,
+-- once playing() is nil, so the chart is the replay's
 on("best", function(path)
-  local chart = playing()
-  if phigrospp.charts.custom(chart.id) and not phigrospp.charts.source(chart.id, chart.difficulty) then return end
+  local h = phigrospp.replayfile.header(phigrospp.read(path))
+  if phigrospp.charts.custom(h.id) and h.site == "" then return end
   offered = path
   offer()
 end)
