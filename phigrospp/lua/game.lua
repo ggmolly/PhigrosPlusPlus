@@ -485,7 +485,40 @@ local function slots(info)
   info.floorPositions = list
 end
 
-hook(CS.LevelControl, "SetCodeForNote", { after = function(control) slots(control.levelInformation) end })
+-- the level sums each line's scroll (its speed events' floorPosition) in floats, which drift past its 0.001 margin on
+-- long charts and hide notes resting on the line: the sums are made again in doubles, laid on once SetInformation ran
+local floors
+
+hook(CS.LevelControl, "SetCodeForNote", {
+  after = function(control)
+    local all = control.levelInformation.judgeLineList
+    slots(control.levelInformation)
+    floors = {}
+    for i = 0, all._size - 1 do
+      local line = all._items[i]
+      local events, unit = line.speedEvents, 1.875 / line.bpm
+      local list, fp, start, stop, rate = { events = events }
+      for k = 0, events._size - 1 do
+        local e = events._items[k]
+        local s = e.startTime
+        fp = k == 0 and s * unit or fp + (stop - start) * unit * rate
+        -- the game starts an event at its whole tick, where the speed before it still runs
+        list[k] = k == 0 and fp or fp - math.fmod(s, 1) * unit * rate
+        start, stop, rate = s, e.endTime, e.value
+      end
+      floors[#floors + 1] = list
+    end
+  end,
+})
+
+hook(CS.LevelControl, "SortForAllNoteWithTime", {
+  before = function()
+    for _, list in ipairs(floors) do
+      for k = 0, list.events._size - 1 do list.events._items[k].floorPosition = list[k] end
+    end
+    floors = nil
+  end,
+})
 
 local function relines(count)
   local info, judge, Object = stage.levelInformation, stage.judgeControl, CS.UnityEngine.Object
