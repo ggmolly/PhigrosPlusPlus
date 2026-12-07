@@ -11,9 +11,21 @@ return function(doc, changed, heard)
   local active, held, back = false, {}, {}
   local undone, redone = {}, {}
 
+  local function place()
+    for i, line in ipairs(doc.lines) do
+      if line.id == S.line then return i end
+    end
+  end
+
+  -- the line edited, gone with the ops (undone, or deleted in the browser), passes to the one at its place or the last
   local function apply(ops, dirty)
+    local at = place() or 1
     local inv, more = model.apply(doc, ops)
     for id in pairs(more) do dirty[id] = true end
+    if not place() then
+      local line = doc.lines[at] or doc.lines[#doc.lines]
+      S.line = line and line.id
+    end
     return inv
   end
 
