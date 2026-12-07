@@ -53,7 +53,12 @@ end
 function replaying() return mode == "watch" end
 
 -- what every replay was played with, read once: see replayfile.lua's header
-local environment
+local environment, game
+
+local function gameVersion()
+  game = game or CS.CloudSaveSummary.FromLocalSave().GameVersion
+  return game
+end
 
 local function played()
   if environment then return environment end
@@ -70,7 +75,7 @@ local function played()
     end
   end
   table.sort(files)
-  environment = { game = CS.CloudSaveSummary.FromLocalSave().GameVersion, phigrospp = phigrospp.version,
+  environment = { game = gameVersion(), phigrospp = phigrospp.version,
     device = UE.SystemInfo.deviceModel, os = phigrospp.system(),
     refresh = phigrospp.refreshRate(), fps = phigrospp.targetFrameRate(),
     files = table.concat(files, ","), dpi = Screen.dpi }
@@ -570,7 +575,8 @@ local function sharper(h)
 end
 
 -- the header of the play being recorded, with its result. a part of it streamed leaves out how it was played, which
--- takes reading every file, and where a fan chart is from, which older versions watching it can't read
+-- takes reading every file, but its game (a room's play is judged on that version), and where a fan chart is from,
+-- which older versions watching it can't read
 local NOWHERE = { site = "", id = "", hash = "" }
 local function header(result, streamed)
   local chart, mods, seed = playing(), phigrospp.modifiers.play()
@@ -581,8 +587,8 @@ local function header(result, streamed)
     challenge = level.progressControl._inChallengeMode and 1 or 0, mods = mods, seed = seed, site = source.site,
     chart = source.id, hash = source.hash }
   for _, field in ipairs(RESULT) do h[field] = result[field] end
-  local how = streamed and { game = 0, phigrospp = "", device = "", os = "", refresh = 0, fps = 0, files = "",
-    dpi = Screen.dpi } or played()
+  local how = streamed and { game = gameVersion(), phigrospp = "", device = "", os = "", refresh = 0, fps = 0,
+    files = "", dpi = Screen.dpi } or played()
   for key, value in pairs(how) do h[key] = value end
   return h
 end
