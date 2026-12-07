@@ -40,7 +40,7 @@ local KEYS = {
   song = { id = 1, folder = 1, title = 1, artist = 1, illustrator = 1, preview = 1, price = 1, music = 1, cover = 1, blur = 1,
     levels = 1 },
   levels = { EZ = 1, HD = 1, IN = 1, AT = 1, SP = 1 },
-  level = { difficulty = 1, charter = 1, chart = 1, source = 1 },
+  level = { difficulty = 1, charter = 1, chart = 1, source = 1, images = 1 },
   source = { site = 1, id = 1, hash = 1 },
 }
 
@@ -80,9 +80,15 @@ local function define(def, base, url, key)
         if name ~= "SP" and type(l.difficulty) ~= "number" then
           error(("%s needs a difficulty for %s"):format(where, name), 0)
         end
-        s.levels[#s.levels + 1] = { name = name, difficulty = l.difficulty or 0, source = l.source,
-          charter = credit(l.charter, "a charter for " .. name, where),
-          chart = locate(c, credit(file(l.chart, name .. ".phc"), "a chart for " .. name, where), s.id, name) }
+        local chart = credit(file(l.chart, name .. ".phc"), "a chart for " .. name, where)
+        local level = { name = name, difficulty = l.difficulty or 0, source = l.source, images = {},
+          charter = credit(l.charter, "a charter for " .. name, where), chart = locate(c, chart, s.id, name) }
+        -- a url chapter's line images are named as the chart names them, from its folder
+        local dir = chart:match("^(.*/)") or ""
+        for _, image in ipairs(l.images or {}) do
+          level.images[#level.images + 1] = locate(c, dir .. image, s.id, (image:gsub("%.%w+$", "")))
+        end
+        s.levels[#s.levels + 1] = level
       end
     end
     if #s.levels == 0 then error(where .. " has no levels", 0) end
@@ -181,7 +187,10 @@ end
 -- what a song needs to be played: its music and charts
 local function playable(s)
   local files = { s.music }
-  for _, l in ipairs(s.levels) do files[#files + 1] = l.chart end
+  for _, l in ipairs(s.levels) do
+    files[#files + 1] = l.chart
+    table.move(l.images, 1, #l.images, #files + 1, files)
+  end
   return files
 end
 

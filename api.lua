@@ -1848,7 +1848,8 @@ Cosmetics take files next to the mod's file. They change how the chart looks, ne
 ---blurred cover, the cover's when left out), `after` (the code of the chapter it's shown after) and, from a url,
 ---`files` (each path's SHA-512 in hex, which a signed chapter needs for every file). A song also takes `preview` (the
 ---seconds its preview plays, `{ 0, 15 }` when left out), `price` (in MB of data, bought like the game's songs, 0 is
----free) and `music`, `cover` and `blur`: paths in place of its folder's `music.webm`, `cover.jpg` and `blur.jpg`.
+---free) and `music`, `cover` and `blur`: paths in place of its folder's `music.webm`, `cover.jpg` and `blur.jpg`. A
+---level from a url lists the images its chart's lines show in `images`, named as the chart names them.
 ---```lua
 ---chapter{
 ---  code = "MyPack", title = "My pack", cover = "cover.jpg",
