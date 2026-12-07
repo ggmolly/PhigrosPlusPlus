@@ -842,7 +842,8 @@ static void wrap(lua_State *L, int mode) {
 static int l_tophc(lua_State *L) {
   size_t n, nblocks = 0;
   const char *json = luaL_checklstring(L, 1, &n), *blocks = NULL;
-  if (!lua_isnoneornil(L, 2)) luaL_checkstring(L, 2);
+  lua_settop(L, 2);  // the results pushed below must never be taken for the extras
+  if (!lua_isnil(L, 2)) luaL_checkstring(L, 2);
   Reader r = {json, json + n};
   Chart m = {0};
   read_chart(&r, &m, &blocks, &nblocks);
@@ -863,7 +864,7 @@ static int l_tophc(lua_State *L) {
     luaL_pushresult(&b);
     wrap(L, 5);
   }
-  if (!lua_isnoneornil(L, 2)) {
+  if (!lua_isnil(L, 2)) {
     lua_pushvalue(L, 2);
     wrap(L, 6);
   }
