@@ -134,7 +134,7 @@ function L.download(e, done)
     end
     phigrospp.write(part .. "converter", tostring(L.CONVERTER))
     if IO.Directory.Exists(dir) then
-      if IO.File.Exists(dir .. "/offset") then IO.File.Copy(dir .. "/offset", part .. "offset") end
+      if IO.File.Exists(dir .. "/offset") then phigrospp.write(part .. "offset", phigrospp.read(dir .. "/offset")) end
       IO.Directory.Delete(dir, true)
     end
     IO.Directory.Move(part, dir)
