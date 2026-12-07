@@ -143,6 +143,15 @@ on("update", function()
   error(("the song list has no %s %s"):format(wanted.id, wanted.difficulty))
 end)
 
+-- while the song list scrolls to Random's pick, nowSong runs ahead of the title it shows: Play would start a song
+-- the player never saw, so it waits for the list to stop. targetSong only means something once Random set it
+local randomized = false
+hook(CS.SongSelector, "RandomSong", { after = function() randomized = true end })
+hook(CS.SongSelector, "NormalStart", {
+  skip = function(selector) return randomized and selector.nowSong ~= selector.targetSong end,
+})
+on("scene", function() randomized = false end)
+
 -- a link to a chart (phigrospp://play/<song id without .0>/<level>?mods=<bits>&seed=<n>) plays it with those
 -- modifiers, on a chart the player has unlocked
 on("link", function(url)
