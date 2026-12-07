@@ -152,12 +152,13 @@ hook(CS.SongSelector, "NormalStart", {
 })
 on("scene", function() randomized = false end)
 
--- a link to a chart (phigrospp://play/<song id without .0>/<level>?mods=<bits>&seed=<n>) plays it with those
--- modifiers, on a chart the player has unlocked
+-- a link to a chart (phigrospp://play/<song id, without .0 for the game's songs>/<level>?mods=<bits>&seed=<n>) plays
+-- it with those modifiers, on a chart the player has unlocked
 on("link", function(url)
   local id, difficulty = url:match("^phigrospp://play/([^/?]+)/(%u%u)")
   if not id then return end
-  id = id:gsub("%%(%x%x)", function(hex) return string.char(tonumber(hex, 16)) end) .. ".0"
+  id = id:gsub("%%(%x%x)", function(hex) return string.char(tonumber(hex, 16)) end)
+  if not song(id) then id = id .. ".0" end
   if not phigrospp.unlocked(id, difficulty) then return toast("This chart isn't unlocked in your game") end
   phigrospp.play(id, difficulty, tonumber(url:match("[?&]mods=(%d+)")), tonumber(url:match("[?&]seed=(%d+)")))
 end)
