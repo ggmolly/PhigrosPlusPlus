@@ -416,6 +416,9 @@ on("song", function(chart)
     phigrospp.frameRate(rate)
     protect(true)
     quitButton()
+    -- laid out as the recorder's screen, a wider one shows whole: the stage zooms out until its width fits, as the
+    -- game fits a narrow screen
+    phigrospp.zoom(math.max(1, header.width / header.height / (Screen.width / Screen.height)))
     mode = "watch"
     playback = { path = path, stream = not path and followed or nil, header = header, frames = frames, rate = rate,
       cursor = 0, credit = 0, live = true, extra = 0, speed = 1, paused = false, first = first }

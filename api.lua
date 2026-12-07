@@ -1563,6 +1563,27 @@ function phigrospp.time() end
 ---@param rect? number[]
 function phigrospp.viewport(rect) end
 
+---Draws the lines, notes and hits of the song being played `z` times smaller around the screen's middle, the score,
+---pause button, background and touches as they are. Without one, or with 1, they're drawn as the game does again, as
+---they are in the next song. A replay of a wider screen than the device's is watched zoomed out until it fits.
+---```lua
+---phigrospp.zoom(1.5)
+---phigrospp.zoom()
+---```
+---@param z? number
+function phigrospp.zoom(z) end
+
+---Where a point of the screen, as touches give it, shows on the stage once `phigrospp.zoom` drew it smaller: itself
+---otherwise.
+---```lua
+---local x, y = phigrospp.drawn(touch.x, touch.y)
+---```
+---@param x number
+---@param y number
+---@return number x
+---@return number y
+function phigrospp.drawn(x, y) end
+
 ---Leaves the song being played for its song list, or for a scene of the game.
 ---```lua
 ---phigrospp.leave()

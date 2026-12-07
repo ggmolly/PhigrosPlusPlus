@@ -47,7 +47,12 @@ local function show(s, x, y, colour, alpha)
 end
 
 on("update", function()
-  local list = replaying() and touches() or {}
+  local list = {}
+  -- where they meet the stage, which a replay of a wider screen draws smaller
+  for _, touch in ipairs(replaying() and touches() or {}) do
+    local x, y = phigrospp.drawn(touch.x, touch.y)
+    list[#list + 1] = { id = touch.id, phase = touch.phase, x = x, y = y }
+  end
   local t = now()
   for _, touch in ipairs(list) do
     if touch.phase == 3 or touch.phase == 4 then fading[#fading + 1] = { x = touch.x, y = touch.y, at = t } end

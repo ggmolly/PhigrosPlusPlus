@@ -250,10 +250,12 @@ local function judged(code)
   return notes:get_Item(code % 100000 // 10), line
 end
 
+local zoomed -- the camera drawing the stage zoomed out, see phigrospp.zoom
+
 -- where a hit is on screen, in pixels: nothing while nothing is drawn (a replay being sought). the game says where a
 -- perfect or a good is, a miss or a bad is where its note sits on its line
 local function where(note, line, at)
-  local camera = CS.UnityEngine.Camera.main
+  local camera = il2cpp.alive(zoomed) and zoomed or CS.UnityEngine.Camera.main
   if not camera then return nil end
   local point = camera:WorldToScreenPoint(at or line.transform:TransformPoint({ note.positionX, 0, 0 }))
   return point.x, point.y
@@ -610,6 +612,43 @@ end
 on("unload", function()
   if il2cpp.alive(clearing) then CS.UnityEngine.Camera.main.rect = { 0, 0, 1, 1 } end
 end)
+
+-- the level's camera draws the stage (lines, notes, hits) between the dimmed background's canvas and the score's, and
+-- touches go through it. zoomed out, the stage gets a camera of its own between the level's one, left with the score,
+-- and the illustration's one, which takes the dimmed background
+local function layer(go, to)
+  go.layer = to
+  for i = 0, go.transform.childCount - 1 do go.transform:GetChild(i).gameObject.layer = to end
+end
+
+function phigrospp.zoom(z)
+  local UE = CS.UnityEngine
+  local level, dimmed, ui = UE.Camera.main, UE.GameObject.Find("UI/Canvas"), UE.LayerMask.NameToLayer("UI")
+  if not z or z == 1 then
+    if not il2cpp.alive(zoomed) then return end
+    level.cullingMask = level.cullingMask | zoomed.cullingMask
+    layer(dimmed, ui)
+    UE.Object.Destroy(zoomed.gameObject)
+    zoomed = nil
+    return
+  end
+  if not il2cpp.alive(zoomed) then
+    zoomed = UE.GameObject("phigrospp-stage"):AddComponent(UE.Camera)
+    zoomed:CopyFrom(level)
+    zoomed.transform:SetParent(level.transform, true)
+    zoomed.cullingMask, zoomed.depth = level.cullingMask & ~(1 << ui), level.depth - 0.5
+    level.cullingMask = 1 << ui
+    layer(dimmed, UE.GameObject.Find("BackgroundImage").layer)
+  end
+  zoomed.orthographicSize = level.orthographicSize * z
+end
+
+-- where a point of the screen touches are read from is drawn, once phigrospp.zoom drew the stage smaller
+function phigrospp.drawn(x, y)
+  if not il2cpp.alive(zoomed) then return x, y end
+  local at = zoomed:WorldToScreenPoint(CS.UnityEngine.Camera.main:ScreenToWorldPoint({ x, y, 0 }))
+  return at.x, at.y
+end
 
 -- a note of the preview is hit when it comes, as touches would: Perfect, with the game's sounds and effects. a hold
 -- running is held even while the preview stands, or the game misses it, and one running from before it has its head
