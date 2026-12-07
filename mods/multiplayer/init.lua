@@ -44,7 +44,10 @@ local match -- the match being played: { at =, started =, done =, sent = the sco
 local spectating
 local function say(why) ui.confirm({ title = why[1], message = why[2], yes = "OK", no = false }) end
 
-local function send(message) socket.send(message) end
+-- a dialog can outlive the room: what's sent once it closed and the connection hung up goes nowhere
+local function send(message)
+  if socket then socket.send(message) end
+end
 
 local function hang()
   if socket then socket.close() end
