@@ -2214,7 +2214,8 @@ function phigrospp.jpg(bytes, width, height, blur) end
 ---@return string?
 function phigrospp.webp(bytes) end
 
----Decodes audio on a thread: `job:poll()` gives nothing until a `float[]`, channels and rate.
+---Decodes audio on a thread: `job:poll()` gives nothing until a `float[]`, channels and rate, `job:cancel()` stops it
+---when its audio isn't wanted any more.
 ---```lua
 ---local job = phigrospp.decode(phigrospp.dir() .. "tap.ogg")
 ---local stop
@@ -2226,7 +2227,7 @@ function phigrospp.webp(bytes) end
 ---end)
 ---```
 ---@param path string
----@return { poll: fun(self): (Unity?, integer, integer) }
+---@return { poll: fun(self): (Unity?, integer, integer), cancel: fun(self) }
 function phigrospp.decode(path) end
 
 ---The Phigros++ running.

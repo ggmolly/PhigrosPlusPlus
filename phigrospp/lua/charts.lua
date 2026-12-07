@@ -333,32 +333,56 @@ end
 -- the game's illustrations are 40.96 units wide in the world (a 256 px blur at 6.25 pixels per unit): a level's
 -- background, a sprite renderer, only fills the screen at that size
 local WIDTH = 40.96
-local illustrations = {}
+local KEPT = 8 -- covers kept once no loader shows them, so going back to a song doesn't load its cover again
+local illustrations, shown = {}, {} -- path -> sprite, and { loader =, key =, path = } of each loader showing one
 
-local function illustration(path)
-  if not illustrations[path] then
-    local texture = image(path).texture
-    illustrations[path] = phigrospp.asset(UE.Sprite.Create(texture, { 0, 0, texture.width, texture.height },
-      { 0.5, 0.5 }, texture.width / WIDTH))
+-- a chapter can have more covers than memory holds: those no loader shows any more are destroyed past KEPT
+local function illustration(loader, key, path)
+  local alive, used, count = {}, {}, 0
+  for _, s in ipairs(shown) do
+    if il2cpp.alive(s.loader) and s.loader._code == s.key then alive[#alive + 1], used[s.path] = s, true end
   end
-  return illustrations[path]
+  alive[#alive + 1] = { loader = loader, key = key, path = path }
+  shown = alive
+  if illustrations[path] then return illustrations[path] end
+  for _ in pairs(illustrations) do count = count + 1 end
+  if count >= KEPT then
+    for p, sprite in pairs(illustrations) do
+      if not used[p] then
+        UE.Object.Destroy(sprite.texture)
+        UE.Object.Destroy(sprite)
+        illustrations[p] = nil
+      end
+    end
+  end
+  local texture = UE.Texture2D(2, 2)
+  UE.ImageConversion.LoadImage(texture, il2cpp.bytes(phigrospp.read(path)), true) -- its pixels on the gpu only
+  local sprite = UE.Sprite.Create(texture, { 0, 0, texture.width, texture.height }, { 0.5, 0.5 }, texture.width / WIDTH)
+  texture.hideFlags, sprite.hideFlags = 32, 32 -- DontUnloadUnusedAsset, it outlives scenes
+  illustrations[path] = sprite
+  return sprite
 end
 
+-- a scrolled song list gives its cover loader each song it passes: a cover not made yet loads once it stays on one
+local SETTLE = 0.1
+
 -- shows a custom cover in a loader of the game once it's downloaded, unless the loader moved on to another key
-local function show(loader, key, file)
+local function show(loader, key, file, settle)
   loader._code = key
-  get(file, function(ok)
+  local function display(ok)
     if not ok or not il2cpp.alive(loader) or loader._code ~= key then return end
     -- what the game's LoadImage does around loading its sprite
     loader:CheckInitialized()
-    loader:set__settedFile(illustration(file.path))
+    loader:set__settedFile(illustration(loader, key, file.path))
     loader:set_imageEnabled(true)
     loader:set_ImageLoaded(true)
     if loader.onLoaded then loader.onLoaded:Invoke() end
     if il2cpp.is(loader, CS.AddressableImageLoaderWithLowResPreview) then
       loader.loadedImage, loader.loadImageOver, loader.loadedLowResImage = true, true, true
     end
-  end)
+  end
+  if illustrations[file.path] or not settle then return get(file, display) end
+  after(SETTLE, function() get(file, display) end)
 end
 
 -- sharp: a loader showing a low-res image before a transition to the sharp one, which ours skip straight to
@@ -370,7 +394,7 @@ local function imageHook(class, method, sharp)
       if not file or music then return false end
       -- a chapter card closing sets its key to "", which loads the low-res key again: ours is the one it shows
       if method == "SetLowResImage" then loader.lowResImageCode = key end
-      show(loader, key, file)
+      show(loader, key, file, sharp)
       return true
     end,
   })
@@ -401,9 +425,11 @@ local function refresh()
   sources = alive
 end
 
--- decodes a song's music, unless it's the one decoded or being decoded
+-- decodes a song's music, unless it's the one decoded or being decoded. the one it replaces is stopped, as scrolling
+-- the song list passes many songs
 local function want(s)
   if music and music.id == s.id or decoding and decoding.id == s.id then return end
+  if decoding and decoding.job then decoding.job:cancel() end
   decoding = { id = s.id, started = now() }
   local mine = decoding
   for _, f in ipairs(playable(s)) do get(f, function() end) end -- the charts too, a level start needs them
@@ -418,7 +444,10 @@ function forget(id, asked)
     UE.Object.Destroy(music.clip)
     music = nil
   end
-  if decoding and decoding.id == id then decoding = nil end
+  if decoding and decoding.id == id then
+    if decoding.job then decoding.job:cancel() end
+    decoding = nil
+  end
   refresh()
   for _, s in ipairs(sources) do asked = asked or s.id == id end
   if asked and byId[id] then want(byId[id]) end
@@ -485,6 +514,11 @@ end)
 -- a reload drops the result screen's protection, so one of our songs is left before it can count
 on("unload", function()
   if music then UE.Object.Destroy(music.clip) end
+  if decoding and decoding.job then decoding.job:cancel() end
+  for _, sprite in pairs(illustrations) do
+    UE.Object.Destroy(sprite.texture)
+    UE.Object.Destroy(sprite)
+  end
   if playing() and byId[playing().id] then phigrospp.leave() end
 end)
 

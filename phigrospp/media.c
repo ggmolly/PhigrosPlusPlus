@@ -285,7 +285,11 @@ static void *decode(void *arg) {
     job->error = webm(job, data, end);
     if (job->error == OTHER) job->error = vorbis(job, data, end);
     if (job->error == OTHER) job->error = system_decode(job, fd, st.st_size);
-    if (!job->error && atomic_load(&job->cancel)) job->error = "cancelled";
+    if (atomic_load(&job->cancel)) {
+      job->error = "cancelled";
+      free(job->pcm);
+      job->pcm = NULL;
+    }
   }
   if (data != MAP_FAILED) munmap(data, st.st_size);
   if (fd >= 0) close(fd);
@@ -300,7 +304,7 @@ static void join(Job *job) {
 }
 
 // decode(path) -> a job, job:poll() -> nothing while it runs, then a float[] of the interleaved samples, the channel
-// count and the sample rate (once, the samples are freed then)
+// count and the sample rate (once, the samples are freed then). job:cancel() stops it without waiting for its thread
 static int l_decode(lua_State *L) {
   const char *path = luaL_checkstring(L, 1);
   Job *job = lua_newuserdatauv(L, sizeof *job, 0);
@@ -328,6 +332,17 @@ static int l_poll(lua_State *L) {
   return 3;
 }
 
+static int l_cancel(lua_State *L) {
+  Job *job = luaL_checkudata(L, 1, DECODE_MT);
+  atomic_store(&job->cancel, true);
+  if (atomic_load(&job->done)) {
+    join(job);
+    free(job->pcm);
+    job->pcm = NULL;
+  }
+  return 0;
+}
+
 static int l_gc(lua_State *L) {
   Job *job = luaL_checkudata(L, 1, DECODE_MT);
   atomic_store(&job->cancel, true);
@@ -346,6 +361,8 @@ void open_media(lua_State *L) {
   lua_newtable(L);
   lua_pushcfunction(L, l_poll);
   lua_setfield(L, -2, "poll");
+  lua_pushcfunction(L, l_cancel);
+  lua_setfield(L, -2, "cancel");
   lua_setfield(L, -2, "__index");
   lua_pop(L, 1);
   lua_pushcfunction(L, l_decode);
