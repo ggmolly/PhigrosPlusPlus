@@ -46,12 +46,22 @@ end
 -- whether a project can open: one from the browser waits for its song and its tempo
 function P.playable(doc) return P.music(doc.id) ~= nil and doc.bpm[1] ~= nil end
 
+-- the 1.4.0 betas wrote each chart with itself as its extras (mode 6), which the game can't play: made again then
+local function repair(doc)
+  local path = P.dir(doc.id) .. doc.meta.level .. ".phc"
+  local file = IO.File.OpenRead(path)
+  local mode = file:ReadByte()
+  file:Dispose()
+  if mode == 6 then phigrospp.write(path, phigrospp.tophc(bake.bake(doc))) end
+end
+
 -- "My charts", one song a project that can open, gone without any
 function P.register(list)
   local songs = {}
   for _, doc in ipairs(list) do
     local m = doc.meta
     if P.playable(doc) then
+      repair(doc)
       songs[#songs + 1] = { id = P.song(doc.id), folder = P.dir(doc.id):sub(1, -2), title = credit(m.title, "Untitled"),
         artist = credit(m.composer, "Unknown"), illustrator = credit(m.illustrator, "Unknown"),
         music = P.music(doc.id), blur = P.dir(doc.id) .. "cover.jpg",
