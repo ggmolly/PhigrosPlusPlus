@@ -21,7 +21,7 @@ function L.downloaded()
     local found = IO.DirectoryInfo(L.dir(site)):GetDirectories()
     for i = 0, #found - 1 do
       local dir = L.dir(site) .. found[i].Name
-      if found[i].Name:find(source.ID) then
+      if found[i].Name:find(source.ID) and IO.File.Exists(dir .. "/chart.json") then
         local e = source.entry(json.decode(phigrospp.read(dir .. "/chart.json")))
         e.dir, e.hash = dir, IO.File.Exists(dir .. "/sha512") and phigrospp.read(dir .. "/sha512") or nil
         e.offset = IO.File.Exists(dir .. "/offset") and tonumber(phigrospp.read(dir .. "/offset")) or 0
