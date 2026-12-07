@@ -23,7 +23,7 @@ local armed, watchNext -- the replay the next song start watches
 local whose -- the name#number of the player of the replay started by watch()
 local judged = {} -- the replays (by path) played through once since the game started, see on("song")
 local recorded, events, timed, kept -- recording, its hits' timing, and the play just kept until its result screen compares it with the record
-local playback, serving, hooks, simulating, enabled, cross -- watching
+local playback, serving, touching, hooks, simulating, enabled, cross -- watching
 local followed -- the stream of another player's play being followed: { player =, header =, frames =, over = }
 
 local function folder(id, difficulty) return ("%s/%s.%s"):format(DIR, id, difficulty) end
@@ -87,6 +87,11 @@ local function structs(list)
   return out
 end
 
+-- the frame being played, with its touches as Input.touches returns them (made for it alone, frames keep none)
+local function offer(frame)
+  serving, touching = frame, frame and structs(frame.touches)
+end
+
 -- the recorded touches and delta time while the song plays. paused by the game, it gets the real ones, for its pause
 -- menu (Resume, Retry, Back)
 local function live() return level.progressControl.isPlaying end
@@ -94,7 +99,7 @@ local function live() return level.progressControl.isPlaying end
 local function serve()
   local mute = { skip = function() return simulating end }
   hooks = {
-    hook(Input, "get_touches", { after = function() if live() then return serving.structs end end }),
+    hook(Input, "get_touches", { after = function() if live() then return touching end end }),
     hook(Time, "get_deltaTime", { after = function() if live() then return serving.dt end end }),
     -- the recorded taps on the pause button don't pause, its cross quits (see quitButton)
     hook(CS.JudgeControl, "CheckPause", { skip = function() return true end }),
@@ -171,7 +176,7 @@ local function still(frame)
   for _, t in ipairs(frame.touches) do
     if t.phase ~= 3 and t.phase ~= 4 then list[#list + 1] = { id = t.id, phase = 2, x = t.x, y = t.y } end -- Stationary
   end
-  return { t = frame.t, dt = frame.dt, touches = list, structs = structs(list) }
+  return { t = frame.t, dt = frame.dt, touches = list }
 end
 
 -- the game's pause button is a cross while watching, a real tap on it quits
@@ -183,7 +188,8 @@ end
 
 local function unserve()
   for _, id in ipairs(hooks or {}) do unhook(id) end
-  hooks, serving, playback = nil, nil, nil
+  hooks, playback = nil, nil
+  offer(nil)
 end
 
 -- the components judging a song, in the order Unity updates them. while they're off the song stands still
@@ -198,8 +204,10 @@ local function setJudging(on)
   for _, component in ipairs(judging()) do component.enabled = on end
 end
 
--- the music plays along at normal and slow speeds, from where the replay is, and waits otherwise
+-- the music plays along at normal and slow speeds, from where the replay is, and waits otherwise. played fast, the
+-- replay makes garbage far quicker than a song does: the collectors run meanwhile
 local function music(p)
+  phigrospp.collecting(p.target ~= nil)
   local source = level.progressControl.audioSource.audioSource
   if p.paused or p.starved or p.target or p.still or p.speed > 1 then return source:Pause() end
   source.time = p.frames[math.max(p.cursor, 1)].t + level.progressControl._offset
@@ -226,7 +234,7 @@ local function simulate(p, n)
     if now() > stop then break end
     p.cursor = p.cursor + 1
     local frame = p.frames[p.cursor]
-    serving, frame.structs = frame, structs(frame.touches)
+    offer(frame)
     level.progressControl.nowTime = frame.t
     stand(p, frame)
     fingers:Update()
@@ -257,8 +265,7 @@ end
 local function rewind(p, target)
   phigrospp.restart()
   p.cursor, p.credit, p.extra, p.live, p.target = 0, 0, 0, true, math.max(target, p.first)
-  serving = p.frames[1]
-  serving.structs = structs(serving.touches)
+  offer(p.frames[1])
   stand(p, serving)
   setJudging(true)
   music(p)
@@ -450,6 +457,7 @@ on("song", function(chart)
     if playback.judging then
       playback.cameras = UE.Camera.allCameras -- nothing of it is drawn
       for i = 0, #playback.cameras - 1 do playback.cameras[i].enabled = false end
+      phigrospp.collecting(true)
     end
     print(("replay: watching %s, %d frames"):format(path or followed.player, #frames))
   else
@@ -478,7 +486,7 @@ on("update", function()
   -- resumed from the game's pause menu, the song stands still until the music plays again after its 3, 2, 1
   if p.countdown then
     if progress.audioSource.CurrentStatus ~= 0 then
-      serving = still(p.frames[math.max(p.cursor, 1)])
+      offer(still(p.frames[math.max(p.cursor, 1)]))
       return
     end
     p.countdown = nil
@@ -508,20 +516,21 @@ on("update", function()
   end
   plan(p)
   progress.nowTime = p.frames[p.cursor].t
-  serving = p.frames[p.cursor + 1]
+  offer(p.frames[p.cursor + 1])
   if serving then
-    serving.structs = structs(serving.touches)
     stand(p, serving)
     return
   end
   -- a stream holds still until more of it comes
   if p.stream and not p.stream.over then
-    p.starved, serving = true, still(p.frames[p.cursor])
+    p.starved = true
+    offer(still(p.frames[p.cursor]))
     return music(p)
   end
   -- a recording stops where the game ended the song, so the replay ends it there too and holds that last moment,
   -- whatever the music's clock says
-  p.ended, serving = true, { t = p.frames[p.cursor].t, dt = p.frames[p.cursor].dt, touches = {}, structs = {} }
+  p.ended = true
+  offer({ t = p.frames[p.cursor].t, dt = p.frames[p.cursor].dt, touches = {} })
   setJudging(true)
   progress:StartCoroutine(progress:LevelOver())
 end)

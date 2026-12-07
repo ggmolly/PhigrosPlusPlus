@@ -453,9 +453,10 @@ hook(CS.ProgressControl, "Play", {
 hook(CS.ProgressControl, "LevelOver", { before = function() emit("finish", stats()) end })
 
 -- the game's garbage collector stops it for 100 to 250 ms when it runs, every few seconds, and lua's for up to 40 ms:
--- while a song plays both wait for it to end or pause, the heaps grow by up to 20 MB a minute meanwhile
+-- while a song plays both wait for it to end or pause, the heaps grow by up to 20 MB a minute meanwhile. a replay
+-- played fast lets them run, it makes that much in a second
 local collecting = true
-local function collect(on)
+function phigrospp.collecting(on)
   if collecting ~= on then
     il2cpp.gc(on)
     collectgarbage(on and "restart" or "stop")
@@ -463,12 +464,12 @@ local function collect(on)
   end
   collecting = on
 end
-on("song", function() collect(false) end)
-on("pause", function() collect(true) end)
-on("resume", function() collect(false) end)
-on("leave", function() collect(true) end)
+on("song", function() phigrospp.collecting(false) end)
+on("pause", function() phigrospp.collecting(true) end)
+on("resume", function() phigrospp.collecting(false) end)
+on("leave", function() phigrospp.collecting(true) end)
 -- the collector is the game's, it outlives a reload
-on("unload", function() collect(true) end)
+on("unload", function() phigrospp.collecting(true) end)
 
 -- the editor: the level shows any chart at any time ----------------------------------------------------------------
 
@@ -714,5 +715,5 @@ function phigrospp.preview(t, rate, silent)
   else
     source:Pause()
   end
-  collect(not rate)
+  phigrospp.collecting(not rate)
 end
