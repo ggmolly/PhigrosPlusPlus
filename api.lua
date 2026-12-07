@@ -1893,8 +1893,8 @@ function phigrospp.charts.source(id, level) end
 ---@return boolean
 function phigrospp.charts.has(id, level, hash) end
 
----`phigrospp.charts.has`, after the mods that can get a missing file tried to: Fan charts asks the player, then
----downloads the chart from its site. From a coroutine.
+---`phigrospp.charts.has`, after the mods that can get a missing file or update an outdated one tried to: Fan charts
+---asks the player, then downloads the chart from its site. From a coroutine.
 ---```lua
 ---if phigrospp.charts.get(m.song, m.level, m.file) then phigrospp.play(m.song, m.level) end
 ---```
@@ -1904,11 +1904,13 @@ function phigrospp.charts.has(id, level, hash) end
 ---@return boolean
 function phigrospp.charts.get(id, level, hash) end
 
----Gives `phigrospp.charts.get` a way to get a file the device lacks. `fn` runs in its coroutine, asks the player
----first, and tells them when it couldn't.
+---Gives `phigrospp.charts.get` a way to get a file the device lacks, or to update one an older Phigros++ made. `fn`
+---runs in its coroutine for each file named, does nothing when the device has it as it should, asks the player first
+---otherwise, and tells them when it couldn't.
 ---```lua
 ---phigrospp.charts.getter(function(id, level, hash)
----  if id:find("^mysite%-") and phigrospp.ui.confirm({ title = "Download this chart?" }) then download(id) end
+---  if not id:find("^mysite%-") or phigrospp.charts.has(id, level, hash) then return end
+---  if phigrospp.ui.confirm({ title = "Download this chart?" }) then download(id) end
 ---end)
 ---```
 ---@param fn fun(id: string, level: Difficulty, hash: string)

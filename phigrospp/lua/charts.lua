@@ -302,13 +302,12 @@ phigrospp.charts = {
     local source = phigrospp.charts.source(id, level)
     return source ~= nil and source.hash == hash
   end,
-  -- fn(id, level, hash) gets a named file the device lacks, from a coroutine, and tells the player why it couldn't
+  -- fn(id, level, hash) gets a named file the device lacks or has from an older Phigros++, from a coroutine, and
+  -- tells the player why it couldn't
   getter = function(fn) getters[#getters + 1] = fn end,
-  -- has, after the mods that can get a missing file tried (they ask the player first): from a coroutine
+  -- has, after the mods that can get or update a file tried (they ask the player first): from a coroutine
   get = function(id, level, hash)
-    if hash and not phigrospp.charts.has(id, level, hash) then
-      for _, fn in ipairs(getters) do fn(id, level, hash) end
-    end
+    for _, fn in ipairs(hash and getters or {}) do fn(id, level, hash) end
     return phigrospp.charts.has(id, level, hash)
   end,
 }

@@ -347,39 +347,51 @@ on("song", function(song)
   info.offset = info.offset + chart.offset / 1000
 end)
 
--- a chart an older converter made may show wrong (lines it hides, notes it moves): Play offers to update it first.
--- one played as it is isn't asked about again until the game restarts
+-- a chart an older converter made may show wrong (lines it hides, notes it moves): Play, a room, a friend's play or a
+-- challenge offers to update it first. one played as it is isn't asked about again until the game restarts
 local asIs = {}
+local function stale(mine)
+  if not mine or mine.converter == L.CONVERTER or asIs[mine.key] then return false end
+  asIs[mine.key] = not kit.confirm({ title = mine.title, yes = "Update", no = "Play anyway",
+    message = "This chart was converted by an older Phigros++ and may show wrong. Update it?" })
+  return not asIs[mine.key]
+end
+
+local function missing(source)
+  toast(("%s doesn't have this chart any more, or can't be reached"):format(source.name))
+end
+
 hook(CS.SongSelector, "NormalStart", {
   skip = function(selector)
     local mine = have[phigrospp.selected()]
     if not mine or mine.converter == L.CONVERTER or asIs[mine.key] then return false end
     coroutine.wrap(function()
-      if not kit.confirm({ title = mine.title, yes = "Update", no = "Play anyway",
-        message = "This chart was converted by an older Phigros++ and may show wrong. Update it?" }) then
-        asIs[mine.key] = true
+      if not stale(mine) then
         if il2cpp.alive(selector) then selector:NormalStart() end
         return
       end
       local source = L.SITES[mine.site]
       local entry = source.one(mine.id)
-      if not entry then return toast(("%s doesn't have this chart any more, or can't be reached"):format(source.name)) end
+      if not entry then return missing(source) end
       if download(entry) then play(entry) end
     end)()
     return true
   end,
 })
 
--- a chart another player named (a room's, a friend's play, a challenge) that this device lacks, or has another file
--- of: found on its site and downloaded once the player agrees. the id is theirs, so it's checked before it's asked
+-- a chart another player named (a room's, a friend's play, a challenge) that this device lacks, has another file of
+-- or has from an older converter: found on its site and downloaded once the player agrees. the id is theirs, so it's
+-- checked before it's asked
 phigrospp.charts.getter(function(id, _, hash)
   local site, chart = id:match("^(%l+)%-(.+)$")
   local source = L.SITES[site]
   if not source or not chart:find(source.ID) then return end
+  local mine = have[id]
+  local same = mine ~= nil and mine.hash == hash
+  if same and not stale(mine) then return end
   local entry = source.one(chart)
-  if not entry then return toast(("%s doesn't have this chart any more, or can't be reached"):format(source.name)) end
-  local mine = have[entry.key]
-  if not kit.confirm({ title = entry.title, yes = mine and "Update" or "Download",
+  if not entry then return missing(source) end
+  if not same and not kit.confirm({ title = entry.title, yes = mine and "Update" or "Download",
     message = (mine and "This device has another version of this chart. Update it from %s?"
       or "This chart isn't on this device. Download it from %s?"):format(source.name) }) then return end
   if download(entry) and have[entry.key].hash ~= hash then
