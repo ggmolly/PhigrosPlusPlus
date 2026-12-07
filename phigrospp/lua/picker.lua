@@ -351,7 +351,8 @@ local function open(id, difficulty)
       end
       if reached and #list == 0 and not board and selector then return ask(true) end
       loading = false
-      if not selector or kit.paging() then return end -- the song list was left meanwhile
+      -- the song list was left meanwhile, or its song starts
+      if not selector or kit.paging() or selector.onStart then return end
       if #list > 0 then return show(id, difficulty, list, board) end
       toast(reached and "No replays of this chart yet" or "phigros.tools can't be reached")
     end)
@@ -366,8 +367,11 @@ end)
 
 on("update", function()
   if not selector or selector.SongItems._size == 0 then return end -- the list fills in after the scene starts
+  -- once Play is tapped the song list stays on screen while its song starts, a replay watched then would start a song
+  -- a second time
   clock = clock or kit.sideButton(selector.startButton, 1, kit.icon("clock"), function()
-    if not kit.paging() and not loading then open(chart()) end -- a second tap while the page slides in
+    -- a second tap while the page slides in
+    if not kit.paging() and not loading and not selector.onStart then open(chart()) end
   end)
   local playable = not selector.locked.activeSelf
   if clock.activeSelf ~= playable then clock:SetActive(playable) end
