@@ -89,11 +89,13 @@ end
 
 local S = {}
 
--- the line being edited and its place among the lines
+-- the line being edited, an empty one for a project without lines
+local NONE = { notes = {} }
 local function active()
-  for i, line in ipairs(ed.doc.lines) do
-    if line.id == ed.s.line then return line, i end
+  for _, line in ipairs(ed.doc.lines) do
+    if line.id == ed.s.line then return line end
   end
+  return NONE
 end
 
 local function seconds(t) return ("%d:%04.1f"):format(t // 60, t % 60) end
@@ -333,7 +335,7 @@ end
 local gestures = {}
 
 function gestures.began(x, y, finger)
-  if ed.gesture or ed.testing then return end
+  if ed.gesture or ed.testing or not ed.s.line then return end
   if want.run then ed.link.transport({ playing = false }) end
   local a, tool = axes(), ed.tool
   local g = { finger = finger, x = x, y = y, sec = a.sec(y), unit = a.unit(x), at0 = now() }
@@ -450,7 +452,7 @@ end
 -- building ---------------------------------------------------------------------------------------------------------
 
 local function chips()
-  local key = ed.s.line .. #ed.doc.lines
+  local key = (ed.s.line or "") .. #ed.doc.lines
   if ed.chipsKey == key then return end
   ed.chipsKey = key
   if ed.chips then UE.Object.Destroy(ed.chips.gameObject) end
@@ -634,6 +636,11 @@ function S.open(o, left, e)
     ed.version = ed.version + 1
     bake.forget(dirty)
     for id in pairs(dirty) do ed.stale[id] = true end
+    -- the browser deleted the last line under a finger
+    if not ed.s.line and ed.gesture then
+      ed.gesture = nil
+      ed.s.cancel()
+    end
     local here = {}
     for _, n in ipairs(active().notes) do here[n.id] = true end
     for id in pairs(ed.s.selection) do
