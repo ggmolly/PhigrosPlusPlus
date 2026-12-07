@@ -626,8 +626,8 @@ end)
 
 -- the level's camera draws the stage (lines, notes, hits) between the dimmed background's canvas and the score's, and
 -- touches go through it. zoomed out, the stage gets a camera of its own between the level's one, left with the score,
--- and the illustration's one, which takes the dimmed background. it draws in a band of the screen as wide as the
--- recorder's, so nothing they couldn't see (notes still above the stage) shows
+-- and one under it for the dimmed background. it draws in a band of the screen as wide as the recorder's, so nothing
+-- they couldn't see (notes still above the stage) shows
 local function layer(go, to)
   go.layer = to
   for i = 0, go.transform.childCount - 1 do go.transform:GetChild(i).gameObject.layer = to end
@@ -645,12 +645,17 @@ function phigrospp.zoom(z)
     return
   end
   if not il2cpp.alive(zoomed) then
+    local background = UE.GameObject.Find("BackgroundImage").layer -- only the game's blurring camera draws it
     zoomed = UE.GameObject("phigrospp-stage"):AddComponent(UE.Camera)
     zoomed:CopyFrom(level)
     zoomed.transform:SetParent(level.transform, true)
     zoomed.cullingMask, zoomed.depth = level.cullingMask & ~(1 << ui), level.depth - 0.5
+    local behind = UE.GameObject("phigrospp-dimmed"):AddComponent(UE.Camera)
+    behind:CopyFrom(level)
+    behind.transform:SetParent(zoomed.transform, true)
+    behind.cullingMask, behind.depth = 1 << background, level.depth - 0.75
     level.cullingMask = 1 << ui
-    layer(dimmed, UE.GameObject.Find("BackgroundImage").layer)
+    layer(dimmed, background)
   end
   zoomed.rect = { 0, (1 - 1 / z) / 2, 1, 1 / z }
 end
