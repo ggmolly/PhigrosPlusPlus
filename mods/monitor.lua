@@ -92,8 +92,12 @@ local function readThread(t)
 end
 
 local function sample()
+  -- some kernels keep the clocks from apps
   local clocks = {}
-  for i, policy in ipairs(ui.clocks) do clocks[i] = ("%.1f"):format(line(policy .. "/scaling_cur_freq") / 1e6) end
+  for _, policy in ipairs(ui.clocks) do
+    local hz = line(policy .. "/scaling_cur_freq")
+    if hz then clocks[#clocks + 1] = ("%.1f"):format(hz / 1e6) end
+  end
   -- adreno gpus count busy cycles over the last moment
   local busy, total = (line("/sys/class/kgsl/kgsl-3d0/gpubusy") or ""):match("(%d+)%s+(%d+)")
   local spent = {}
@@ -138,8 +142,9 @@ local function report(from, to)
     ("memory %.0f MB, il2cpp %.1f MB, lua %.1f MB, %d il2cpp collections"):format(statm:match("^%d+ (%d+)") * 4096 / 2 ^ 20,
       il2cpp, collectgarbage("count") / 1024, to.collections - from.collections),
     ("cpu %.0f%%: %s"):format((to.cpu - from.cpu) / seconds * 100, top(threads, 4, "%s %.0f%%")),
-    ("%sclocks %s GHz, heat %s"):format(to.gpu and ("gpu %s, "):format(paint(grade(to.gpu, 0.7), ("%.0f%%"):format(to.gpu * 100)))
-      or "", table.concat(to.clocks, " / "), paint(thermal == 0 and 1 or thermal < 3 and 2 or 3, THERMAL[thermal])),
+    ("%s%sheat %s"):format(to.gpu and ("gpu %s, "):format(paint(grade(to.gpu, 0.7), ("%.0f%%"):format(to.gpu * 100))) or "",
+      to.clocks[1] and ("clocks %s GHz, "):format(table.concat(to.clocks, " / ")) or "",
+      paint(thermal == 0 and 1 or thermal < 3 and 2 or 3, THERMAL[thermal])),
     ("scene %s, target %d fps, time scale %g"):format(scene(), phigrospp.targetFrameRate(), UE.Time.timeScale),
   }, "\n")
   ui.panel.transform.sizeDelta = { math.max(ui.text.preferredWidth, BARS * ui.width) + 2 * ui.pad,
