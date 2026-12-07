@@ -347,6 +347,29 @@ on("song", function(song)
   info.offset = info.offset + chart.offset / 1000
 end)
 
+-- a chart an older converter made may show wrong (lines it hides, notes it moves): Play offers to update it first.
+-- one played as it is isn't asked about again until the game restarts
+local asIs = {}
+hook(CS.SongSelector, "NormalStart", {
+  skip = function(selector)
+    local mine = have[phigrospp.selected()]
+    if not mine or mine.converter == L.CONVERTER or asIs[mine.key] then return false end
+    coroutine.wrap(function()
+      if not kit.confirm({ title = mine.title, yes = "Update", no = "Play anyway",
+        message = "This chart was converted by an older Phigros++ and may show wrong. Update it?" }) then
+        asIs[mine.key] = true
+        if il2cpp.alive(selector) then selector:NormalStart() end
+        return
+      end
+      local source = L.SITES[mine.site]
+      local entry = source.one(mine.id)
+      if not entry then return toast(("%s doesn't have this chart any more, or can't be reached"):format(source.name)) end
+      if download(entry) then play(entry) end
+    end)()
+    return true
+  end,
+})
+
 -- a chart another player named (a room's, a friend's play, a challenge) that this device lacks, or has another file
 -- of: found on its site and downloaded once the player agrees. the id is theirs, so it's checked before it's asked
 phigrospp.charts.getter(function(id, _, hash)
