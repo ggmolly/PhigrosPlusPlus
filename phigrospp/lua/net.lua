@@ -78,9 +78,9 @@ phigrospp.json = {
   list = function(list) return setmetatable(list or {}, LIST) end,
 }
 
--- done(status, body) runs on the main thread, status is 0 when the server couldn't be reached. timeout is in seconds
--- (30 when not given, 0 for none, for big files). returns the UnityWebRequest, to follow or abort it. without done,
--- in a coroutine, it waits and returns status and body instead (so do request and signed)
+-- done(status, body) runs on the main thread, status is 0 when the server couldn't be reached or the answer was cut.
+-- timeout is in seconds (30 when not given, 0 for none, for big files). returns the UnityWebRequest, to follow or abort
+-- it. without done, in a coroutine, it waits and returns status and body instead (so do request and signed)
 function phigrospp.fetch(method, url, body, done, timeout)
   if not done then
     return phigrospp.wait(function(back) phigrospp.fetch(method, url, body, back, timeout) end)
@@ -131,7 +131,10 @@ on("update", function()
     if request.isDone then
       table.remove(pending, i)
       local data = request.downloadHandler.data
-      local status, body = request.responseCode, data and il2cpp.unbytes(data) or ""
+      -- a connection lost mid-answer keeps the status it got first: ConnectionError and DataProcessingError are 0
+      local result = request.result
+      local status = (result == 2 or result == 4) and 0 or request.responseCode
+      local body = data and il2cpp.unbytes(data) or ""
       request:Dispose()
       local ok, err = xpcall(done, phigrospp.fault, status, body)
       if not ok then print("request failed: " .. err) end
