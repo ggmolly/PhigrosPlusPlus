@@ -135,11 +135,13 @@ for _, m in ipairs({ { CS.JudgeLineControl, "Start" }, { CS.JudgeLineControl, "C
   })
 end
 
+-- the start mirrors the chart when the song list's Mirror is on: a replay's chart is mirrored as it was played
 local real
 hook(il2cpp.find("%f[%w]LevelControl%.<Start>")[1], "MoveNext", {
   before = function()
     local h, info = watchedHeader(), CS.GameInformation.main
     if not h then return end
+    info.levelStartInfo.mirror = h.mirror == 1
     real = { info.screenW, info.screenH }
     info.screenW, info.screenH = h.width, h.height
   end,
@@ -209,7 +211,7 @@ local function simulate(p, n)
     serving, frame.structs = frame, structs(frame.touches)
     level.progressControl.nowTime = frame.t
     fingers:Update()
-    judge:Update()
+    if not frame.still then judge:Update() end
     notes:Update()
     -- the game samples its max combo there once a frame: skipped, a simulated frame's peak would be lost
     level.scoreControl:Update()
@@ -220,7 +222,7 @@ end
 -- the music plays along at normal and slow speeds, from where the replay is, and waits otherwise
 local function music(p)
   local source = level.progressControl.audioSource.audioSource
-  if p.paused or p.starved or p.target or p.speed > 1 then return source:Pause() end
+  if p.paused or p.starved or p.target or p.still or p.speed > 1 then return source:Pause() end
   source.time = p.frames[math.max(p.cursor, 1)].t + level.progressControl._offset
   source.pitch = p.speed * phigrospp.speed() -- a replay of Half Time or Nightcore sounds like it was played
   source:UnPause()
@@ -244,7 +246,7 @@ end
 -- before the music started are always passed, the music only follows a replay once it plays
 local function rewind(p, target)
   phigrospp.restart()
-  p.cursor, p.credit, p.extra, p.live, p.target = 0, 0, 0, true, math.max(target, p.first)
+  p.cursor, p.credit, p.extra, p.live, p.target, p.still = 0, 0, 0, true, math.max(target, p.first), nil
   serving = p.frames[1]
   serving.structs = structs(serving.touches)
   setJudging(true)
@@ -498,6 +500,12 @@ on("update", function()
   serving = p.frames[p.cursor + 1]
   if serving then
     serving.structs = structs(serving.touches)
+    -- the recorded 3, 2, 1 after a pause: the game's music waited and JudgeControl with it
+    if p.live then level.judgeControl.enabled = not serving.still end
+    if serving.still ~= p.still then
+      p.still = serving.still
+      music(p)
+    end
     return
   end
   -- a stream holds still until more of it comes
@@ -566,11 +574,15 @@ local function header(result, streamed)
   return h
 end
 
--- the frames recorded after the first `from` as a replay of their own, and how many are recorded now: a play is
--- streamed with it (rooms). nil while nothing new was
+-- the frames recorded after the first `from` as a replay of their own with their pauses, and how many are recorded
+-- now: a play is streamed with it (rooms). nil while nothing new was
 function phigrospp.replay.chunk(from)
   if mode ~= "record" or #recorded <= from then return nil, from end
-  return file.encode(header(stats(), true), table.move(recorded, from + 1, #recorded, 1, {}), {}), #recorded
+  local moved = {}
+  for _, e in ipairs(events) do
+    if e.frame >= from and e.frame < #recorded then moved[#moved + 1] = { kind = e.kind, frame = e.frame - from, mono = e.mono } end
+  end
+  return file.encode(header(stats(), true), table.move(recorded, from + 1, #recorded, 1, {}), moved), #recorded
 end
 
 -- a watched replay checks it gave the recorded result, a recorded play is written with its result (when it's on)

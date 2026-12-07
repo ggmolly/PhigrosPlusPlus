@@ -367,9 +367,18 @@ phigrospp.replayfile = {
     local identity = phigrospp.identity
     return data .. identity.public() .. identity.sign(("phigros++ replay v%d"):format(version(data)) .. "\0" .. data)
   end,
-  -- the header, frames and events
+  -- the header, frames and events. after a resume the song stands still through the game's 3, 2, 1, where it judges
+  -- nothing: those frames are still (as web/src/pigeon.ts marks them)
   decode = function(data)
     local h, pos = header(data)
-    return h, frames(coder(data:sub(pos)))
+    local list, events = frames(coder(data:sub(pos)))
+    for _, event in ipairs(events) do
+      local first = list[event.frame + 1]
+      for i = event.frame + 1, event.kind == "resume" and #list or 0 do
+        if list[i].t ~= first.t then break end
+        list[i].still = true
+      end
+    end
+    return h, list, events
   end,
 }

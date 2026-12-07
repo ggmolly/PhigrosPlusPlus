@@ -1318,8 +1318,8 @@ function phigrospp.replay.bests(list) end
 ---@param fn fun(header: table)
 function phigrospp.replay.action(icon, fn) end
 
----The frames of the song being played after the first `from`, as a replay of their own, and how many there are now
----(nil, from when none is new): a play streams with it, Rooms sends one twice a second.
+---The frames of the song being played after the first `from`, as a replay of their own with their pauses, and how many
+---there are now (nil, from when none is new): a play streams with it, Rooms sends one twice a second.
 ---```lua
 ---local sent = 0
 ---every(0.5, function()
