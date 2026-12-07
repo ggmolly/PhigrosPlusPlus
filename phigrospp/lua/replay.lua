@@ -198,6 +198,24 @@ local function setJudging(on)
   for _, component in ipairs(judging()) do component.enabled = on end
 end
 
+-- the music plays along at normal and slow speeds, from where the replay is, and waits otherwise
+local function music(p)
+  local source = level.progressControl.audioSource.audioSource
+  if p.paused or p.starved or p.target or p.still or p.speed > 1 then return source:Pause() end
+  source.time = p.frames[math.max(p.cursor, 1)].t + level.progressControl._offset
+  source.pitch = p.speed * phigrospp.speed() -- a replay of Half Time or Nightcore sounds like it was played
+  source:UnPause()
+end
+
+-- the recorded 3, 2, 1 after a pause: the song stands still and JudgeControl waits as it does while the game's music
+-- doesn't play (stopJudge takes the same way out), the music too
+local function stand(p, frame)
+  if frame.still == p.still then return end
+  p.still = frame.still
+  level.judgeControl.stopJudge = p.still or false
+  music(p)
+end
+
 -- recorded frames played inside the current screen frame: the game's per-frame judging and scoring steps with the song
 -- time set like the hook does, hit sounds muted
 local function simulate(p, n)
@@ -210,22 +228,14 @@ local function simulate(p, n)
     local frame = p.frames[p.cursor]
     serving, frame.structs = frame, structs(frame.touches)
     level.progressControl.nowTime = frame.t
+    stand(p, frame)
     fingers:Update()
-    if not frame.still then judge:Update() end
+    judge:Update()
     notes:Update()
     -- the game samples its max combo there once a frame: skipped, a simulated frame's peak would be lost
     level.scoreControl:Update()
   end
   simulating = false
-end
-
--- the music plays along at normal and slow speeds, from where the replay is, and waits otherwise
-local function music(p)
-  local source = level.progressControl.audioSource.audioSource
-  if p.paused or p.starved or p.target or p.still or p.speed > 1 then return source:Pause() end
-  source.time = p.frames[math.max(p.cursor, 1)].t + level.progressControl._offset
-  source.pitch = p.speed * phigrospp.speed() -- a replay of Half Time or Nightcore sounds like it was played
-  source:UnPause()
 end
 
 -- what the coming screen frame plays: k recorded frames, the first by the game's own update and the others simulated
@@ -246,9 +256,10 @@ end
 -- before the music started are always passed, the music only follows a replay once it plays
 local function rewind(p, target)
   phigrospp.restart()
-  p.cursor, p.credit, p.extra, p.live, p.target, p.still = 0, 0, 0, true, math.max(target, p.first), nil
+  p.cursor, p.credit, p.extra, p.live, p.target = 0, 0, 0, true, math.max(target, p.first)
   serving = p.frames[1]
   serving.structs = structs(serving.touches)
+  stand(p, serving)
   setJudging(true)
   music(p)
 end
@@ -500,12 +511,7 @@ on("update", function()
   serving = p.frames[p.cursor + 1]
   if serving then
     serving.structs = structs(serving.touches)
-    -- the recorded 3, 2, 1 after a pause: the game's music waited and JudgeControl with it
-    if p.live then level.judgeControl.enabled = not serving.still end
-    if serving.still ~= p.still then
-      p.still = serving.still
-      music(p)
-    end
+    stand(p, serving)
     return
   end
   -- a stream holds still until more of it comes
