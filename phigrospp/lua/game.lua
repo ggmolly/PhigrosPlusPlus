@@ -505,8 +505,9 @@ hook(CS.LevelControl, "SetCodeForNote", {
         local e = events._items[k]
         local s = e.startTime
         fp = k == 0 and s * unit or fp + (stop - start) * unit * rate
-        -- the game starts an event at its whole tick, where the speed before it still runs
-        list[k] = k == 0 and fp or fp - math.fmod(s, 1) * unit * rate
+        -- the game starts an event at its whole tick with its own speed, so it starts that much behind to be exact
+        -- from its real start on
+        list[k] = k == 0 and fp or fp - math.fmod(s, 1) * unit * e.value
         start, stop, rate = s, e.endTime, e.value
       end
       floors[#floors + 1] = list
