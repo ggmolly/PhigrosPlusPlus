@@ -204,10 +204,8 @@ local function setJudging(on)
   for _, component in ipairs(judging()) do component.enabled = on end
 end
 
--- the music plays along at normal and slow speeds, from where the replay is, and waits otherwise. played fast, the
--- replay makes garbage far quicker than a song does: the collectors run meanwhile
+-- the music plays along at normal and slow speeds, from where the replay is, and waits otherwise
 local function music(p)
-  phigrospp.collecting(p.target ~= nil)
   local source = level.progressControl.audioSource.audioSource
   if p.paused or p.starved or p.target or p.still or p.speed > 1 then return source:Pause() end
   source.time = p.frames[math.max(p.cursor, 1)].t + level.progressControl._offset
@@ -457,8 +455,8 @@ on("song", function(chart)
     if playback.judging then
       playback.cameras = UE.Camera.allCameras -- nothing of it is drawn
       for i = 0, #playback.cameras - 1 do playback.cameras[i].enabled = false end
-      phigrospp.collecting(true)
     end
+    phigrospp.collecting(true)
     print(("replay: watching %s, %d frames"):format(path or followed.player, #frames))
   else
     if phigrospp.charts.custom(chart.id) or phigrospp.modifiers.play() ~= 0 then protect(false) else unprotect() end

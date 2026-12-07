@@ -453,8 +453,8 @@ hook(CS.ProgressControl, "Play", {
 hook(CS.ProgressControl, "LevelOver", { before = function() emit("finish", stats()) end })
 
 -- the game's garbage collector stops it for 100 to 250 ms when it runs, every few seconds, and lua's for up to 40 ms:
--- while a song plays both wait for it to end or pause, the heaps grow by up to 20 MB a minute meanwhile. a replay
--- played fast lets them run, it makes that much in a second
+-- while a song is played both wait for it to end or pause, the heaps grow by up to 20 MB a minute meanwhile. a
+-- replay is watched, not played: they run (replay.lua)
 local collecting = true
 function phigrospp.collecting(on)
   if collecting ~= on then
@@ -466,7 +466,7 @@ function phigrospp.collecting(on)
 end
 on("song", function() phigrospp.collecting(false) end)
 on("pause", function() phigrospp.collecting(true) end)
-on("resume", function() phigrospp.collecting(false) end)
+on("resume", function() phigrospp.collecting(replaying()) end)
 on("leave", function() phigrospp.collecting(true) end)
 -- the collector is the game's, it outlives a reload
 on("unload", function() phigrospp.collecting(true) end)
