@@ -342,15 +342,15 @@ end
 -- background, a sprite renderer, only fills the screen at that size
 local WIDTH = 40.96
 local KEPT = 8 -- covers kept once no loader shows them, so going back to a song doesn't load its cover again
-local illustrations, shown = {}, {} -- path -> sprite, and { loader =, key =, path = } of each loader showing one
+local illustrations, shown = {}, {} -- path -> sprite, and { loader =, path = } of the cover each loader shows
 
--- a chapter can have more covers than memory holds: those no loader shows any more are destroyed past KEPT
-local function illustration(loader, key, path)
-  local alive, used, count = {}, {}, 0
+-- a chapter can have more covers than memory holds: those no loader shows any more are destroyed past KEPT. a loader
+-- scrolled on to another song still shows its last cover until the next one is ready, so that one is kept too
+local function illustration(loader, path)
+  local alive, used, count = { { loader = loader, path = path } }, { [path] = true }, 0
   for _, s in ipairs(shown) do
-    if il2cpp.alive(s.loader) and s.loader._code == s.key then alive[#alive + 1], used[s.path] = s, true end
+    if s.loader ~= loader and il2cpp.alive(s.loader) then alive[#alive + 1], used[s.path] = s, true end
   end
-  alive[#alive + 1] = { loader = loader, key = key, path = path }
   shown = alive
   if illustrations[path] then return illustrations[path] end
   for _ in pairs(illustrations) do count = count + 1 end
@@ -381,7 +381,7 @@ local function show(loader, key, file, settle)
     if not ok or not il2cpp.alive(loader) or loader._code ~= key then return end
     -- what the game's LoadImage does around loading its sprite
     loader:CheckInitialized()
-    loader:set__settedFile(illustration(loader, key, file.path))
+    loader:set__settedFile(illustration(loader, file.path))
     loader:set_imageEnabled(true)
     loader:set_ImageLoaded(true)
     if loader.onLoaded then loader.onLoaded:Invoke() end
