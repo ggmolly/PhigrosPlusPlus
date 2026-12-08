@@ -285,6 +285,16 @@ function phigrospp.dir()
   return dir or source:match("^@(.*/)")
 end
 
+-- the mod a function was called from, `level` calls above the one asking as debug.getinfo counts them:
+-- "owner/name@version" once installed, "mods/<name>" in mods/, nil for the core and the bundle's mods
+function mods.caller(level)
+  local dir, source = folder(level + 1)
+  local repo = dir and dir:match("/installed/([^/]+/[^/]+)/$")
+  if repo then return ("%s@%s"):format(repo, mods.installed[repo].version) end
+  local name = not source:find("^@bundle/") and source:match("/mods/([^/]+)")
+  return name and "mods/" .. name:gsub("%.lua$", "") or nil
+end
+
 -- require("util") is first util.lua (or util/init.lua) of the calling mod's own folder, run once: a mod is written
 -- the same in mods/, in the bundle and once installed, and two mods can each have their util
 local anywhere, own = require, {}

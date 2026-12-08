@@ -575,8 +575,8 @@ local function sharper(h)
 end
 
 -- the header of the play being recorded, with its result. a part of it streamed leaves out how it was played, which
--- takes reading every file, but its game (a room's play is judged on that version), and where a fan chart is from,
--- which older versions watching it can't read
+-- takes reading every file, but its game (a room's play is judged on that version), where a fan chart is from and
+-- the mods dressing the game, which older versions watching it can't read
 local NOWHERE = { site = "", id = "", hash = "" }
 local function header(result, streamed)
   local chart, mods, seed = playing(), phigrospp.modifiers.play()
@@ -585,7 +585,7 @@ local function header(result, streamed)
     date = os.time(), duration = recorded[#recorded].t, accuracy = result.accuracy,
     offset = level.progressControl._offset, mirror = chart.mirror and 1 or 0,
     challenge = level.progressControl._inChallengeMode and 1 or 0, mods = mods, seed = seed, site = source.site,
-    chart = source.id, hash = source.hash }
+    chart = source.id, hash = source.hash, skin = streamed and "" or phigrospp.skins() }
   for _, field in ipairs(RESULT) do h[field] = result[field] end
   local how = streamed and { game = gameVersion(), phigrospp = "", device = "", os = "", refresh = 0, fps = 0,
     files = "", dpi = Screen.dpi } or played()

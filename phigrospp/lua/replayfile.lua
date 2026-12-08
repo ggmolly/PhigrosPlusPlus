@@ -15,22 +15,28 @@ local MAGIC = "PIGEON"
 -- rate, the target frame rate, the song's offset in seconds, every mods/ and core/ file with the start of its
 -- sha-512, and what the game's judgement depends on: the screen's dpi (flicks), mirror and challenge mode (1 when on),
 -- the modifiers it was played with (their bits, modifiers.lua) and the seed Random shuffled the chart from, then for
--- a fan chart the site it's from, its id there and the sha-512 (hex) of its file as published
+-- a fan chart the site it's from, its id there and the sha-512 (hex) of its file as published, then the mods dressing
+-- the game (phigrospp.skins in skin.lua)
 local FIELDS = {
   { "version", "B" }, { "id", "s1" }, { "difficulty", "s1" }, { "width", "I2" }, { "height", "I2" }, { "date", "i8" },
   { "score", "i4" }, { "accuracy", "f" }, { "maxcombo", "I2" }, { "perfect", "I2" }, { "good", "I2" },
   { "bad", "I2" }, { "miss", "I2" }, { "early", "I2" }, { "late", "I2" }, { "duration", "f" },
   { "game", "I4" }, { "phigrospp", "s1" }, { "device", "s1" }, { "os", "s1" }, { "refresh", "d" },
   { "fps", "i2" }, { "offset", "f" }, { "files", "s2" }, { "dpi", "f" }, { "mirror", "B" }, { "challenge", "B" },
-  { "mods", "I4" }, { "seed", "I4" }, { "site", "s1" }, { "chart", "s1" }, { "hash", "s1" },
+  { "mods", "I4" }, { "seed", "I4" }, { "site", "s1" }, { "chart", "s1" }, { "hash", "s1" }, { "skin", "s2" },
 }
 local EVENTS = { "pause", "resume" }
--- the header's format by version: 5 has no modifiers and 6 no fan chart, so not the last fields, and the same
--- frames. a play is written as the oldest version that says it all, which every Phigros++ and phigros.tools since reads
+-- the first field each version added, the ones after it coming with it (the modifiers, a fan chart, the skins), and
+-- the same frames. a play is written as the oldest version that says it all, which every Phigros++ and phigros.tools
+-- since reads
+local ADDED, LATEST = { [6] = "mods", [7] = "site", [8] = "skin" }, 8
 local HEADERS = {}
-for version, fields in pairs({ [5] = #FIELDS - 5, [6] = #FIELDS - 3, [7] = #FIELDS }) do
+for version = 5, LATEST do
   HEADERS[version] = "<c6"
-  for i = 1, fields do HEADERS[version] = HEADERS[version] .. FIELDS[i][2] end
+  for _, field in ipairs(FIELDS) do
+    if field[1] == ADDED[version + 1] then break end
+    HEADERS[version] = HEADERS[version] .. field[2]
+  end
 end
 local BITS, LIMIT, MANT = 15, 30, 16 -- probability precision, slowest adaptation 1/32, adaptive bits under the top one
 local ONE, TOP, MASK = 1 << BITS, 1 << 24, 0xFFFFFFFF
@@ -345,7 +351,7 @@ local function version(data) return data:sub(1, #MAGIC) == MAGIC and data:byte(#
 local function header(data)
   local format = assert(HEADERS[version(data)], "replay: not a Phigros++ replay of a version this one reads")
   local values = table.pack(format:unpack(data)) -- the magic, the fields, where they end
-  local h = { mods = 0, seed = 0, site = "", chart = "", hash = "" }
+  local h = { mods = 0, seed = 0, site = "", chart = "", hash = "", skin = "" }
   for i = 1, #values - 2 do h[FIELDS[i][1]] = values[i + 1] end
   return h, values[#values]
 end
@@ -357,7 +363,9 @@ phigrospp.replayfile = {
   encode = function(h, list, events)
     local values = {}
     for i, field in ipairs(FIELDS) do values[i] = h[field[1]] end
-    values[1] = h.site ~= "" and 7 or h.mods == 0 and 5 or 6
+    local oldest = LATEST
+    while ADDED[oldest] and (h[ADDED[oldest]] == 0 or h[ADDED[oldest]] == "") do oldest = oldest - 1 end
+    values[1] = oldest
     local c = coder()
     frames(c, list, events)
     return HEADERS[values[1]]:pack(MAGIC, table.unpack(values, 1, #FIELDS)) .. c:finish() -- pack leaves the rest

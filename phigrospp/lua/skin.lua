@@ -11,13 +11,39 @@ local function hex(h)
   return colour
 end
 
+-- the mods dressing the game and what each dresses ({ ["owner/name@v1.0.0"] = { note = true } }), named in replays
+local dressers = {}
+
+local function dressed(part)
+  local mod = phigrospp.mods.caller(3)
+  if not mod then return end
+  dressers[mod] = dressers[mod] or {}
+  dressers[mod][part] = true
+end
+
+-- the mods dressing the game as a replay names them: "owner/name@v1.0.0:effect+note,mods/mine:line"
+function phigrospp.skins()
+  local list = {}
+  for mod, parts in pairs(dressers) do
+    local names = {}
+    for part in pairs(parts) do names[#names + 1] = part end
+    table.sort(names)
+    list[#list + 1] = mod .. ":" .. table.concat(names, "+")
+  end
+  table.sort(list)
+  return table.concat(list, ",")
+end
+
 -- SEPlayer plays its sound 7 for taps and holds, 8 for drags and 9 for flicks
 local SOUNDS = { tap = 7, drag = 8, flick = 9 }
 -- by SEPlayer index: the files being decoded, their clips once they are, and the game's own sounds they replaced
 local decoding, clips, original = {}, {}, {}
 
 -- hitsound("tap", "tap.ogg"), ogg vorbis or any other format the device plays
-function hitsound(kind, file) decoding[SOUNDS[kind]] = phigrospp.decode(phigrospp.resolve(file, 2)) end
+function hitsound(kind, file)
+  dressed("hitsound")
+  decoding[SOUNDS[kind]] = phigrospp.decode(phigrospp.resolve(file, 2))
+end
 
 -- the game loads its sounds once, in SEPlayer.Start, which may not have run yet when a clip is ready
 local function replace(index)
@@ -70,7 +96,10 @@ local notes, worn, prefabs, level = {}, {}, {}, {}
 
 -- skin.note("tap", "tap.png"): an image, or a function making the Sprite from the game's own for a skin sizing its
 -- notes itself
-function skin.note(kind, source) notes[kind] = type(source) == "string" and phigrospp.resolve(source, 2) or source end
+function skin.note(kind, source)
+  dressed("note")
+  notes[kind] = type(source) == "string" and phigrospp.resolve(source, 2) or source
+end
 
 -- a texture made of `rows` rows taken evenly from the `height` rows above row y of another. the game stretches a
 -- hold's body over the hold from the shape of its own, so a skin's is brought to that shape first
@@ -110,6 +139,7 @@ local colours, lines = nil, {}
 
 -- skin.line({ ap = "#ffd27f", fc = "#7fd4ff", normal = "#ffffff" }), any of them
 function skin.line(given)
+  dressed("line")
   colours = {}
   for state, colour in pairs(given) do colours[state] = hex(colour) end
 end
@@ -132,6 +162,7 @@ end
 -- skin.effect("hit.png", { columns = 8, rows = 4, seconds = 0.5, scale = 1, perfect = "#ffec9f", good = "#b4e1ff",
 -- sparks = false }): the image's frames, from its top left one, played in place of the game's hit effect
 function skin.effect(file, options)
+  dressed("effect")
   effect = options
   effect.file = phigrospp.resolve(file, 2)
   hook(CS.DestroyThis, "Update", { before = animate })
