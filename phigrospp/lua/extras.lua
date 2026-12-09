@@ -124,6 +124,10 @@ local function draw(line)
       made[#made + 1], made[#made + 2] = texture, d.paint.sprite
       -- a sprite is 100 pixels a unit, the image as large as on Re:PhiEdit's screen
       d.x, d.y = width() / CANVAS * 100 / scale.x, width() / CANVAS * 100 / scale.y
+    else
+      -- as long as Phira draws a line (4000 pixels of Re:PhiEdit's screen) and as thick as the game's own
+      d.x = width() * 4000 / CANVAS / (own.sprite.bounds.m_Extents.x * 2) / scale.x
+      d.y = own.transform.localScale.y
     end
   end
   d.plain = not (extra.ui or extra.text or extra.texture)
