@@ -510,11 +510,14 @@ hook(CS.LevelControl, "SetCodeForNote", {
     for i = 0, all._size - 1 do
       local line = all._items[i]
       local events, unit = line.speedEvents, 1.875 / line.bpm
+      -- a chart of the 2.x format brings each event's floorPosition, which its notes were placed with: those are kept
+      local own = false
+      for k = 1, events._size - 1 do own = own or events._items[k].floorPosition ~= 0 end
       local list, fp, start, stop, rate = { events = events }
       for k = 0, events._size - 1 do
         local e = events._items[k]
         local s = e.startTime
-        fp = k == 0 and s * unit or fp + (stop - start) * unit * rate
+        fp = own and e.floorPosition or k == 0 and s * unit or fp + (stop - start) * unit * rate
         -- the game starts an event at its whole tick with its own speed, so it starts that much behind to be exact
         -- from its real start on
         list[k] = k == 0 and fp or fp - math.fmod(s, 1) * unit * e.value
