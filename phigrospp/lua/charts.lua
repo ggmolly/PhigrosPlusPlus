@@ -555,7 +555,7 @@ local function slide(slider)
   -- chapter 8 and 9 have song screens of their own, with a level slider but no SongSelector
   local s = byId[phigrospp.selected()]
   for i = 0, 3 do
-    local name = s and s.item.levels[i] or LEVELS[i + 1]
+    local name = s and songsItem(s).levels[i] or LEVELS[i + 1]
     CS.LevelSliderController.LEVEL_NAMES[i], slider.levelColor[i] = name, colors[POSITION[name]]
   end
 end
