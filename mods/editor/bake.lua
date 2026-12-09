@@ -56,6 +56,7 @@ function M.ease(n, t) return CURVES[n](t) end
 -- the lists ---------------------------------------------------------------------------------------------------------
 
 local function f32(x) return (string.unpack("f", string.pack("f", x))) end
+M.f32 = f32
 
 -- every list runs from FIRST to LAST: the game crashes on an empty list or past the last end
 local FIRST, LAST = -999999, 1000000000

@@ -3,7 +3,7 @@
 -- notes look, lines drawn as a texture, a text or a part of the screen) goes to the extras chart-codec/README.md lists
 
 local editor = require("editor/bake") -- by its path: the bundle's searcher takes no dotted name
-local ease, FIRST, LAST, NOTE, LINE = editor.ease, editor.FIRST, editor.LAST, editor.NOTE, editor.LINE
+local ease, f32, FIRST, LAST, NOTE, LINE = editor.ease, editor.f32, editor.FIRST, editor.LAST, editor.NOTE, editor.LINE
 
 local W, H = 1350, 900 -- RPE canvas
 -- the most a baked event is off by: px, degrees, alpha, a colour's 0 to 255 and a scale
@@ -43,9 +43,10 @@ local function newClock(bpms)
   end
 end
 
--- one event list sorted by start, events of the same start in the chart's order
+-- one event list sorted by start, events of the same start in the chart's order. `eased` says it runs back past its
+-- first event, see at()
 local function channel(events, clock, scale, eased)
-  local ev = {}
+  local ev = { eased = eased }
   for i, e in ipairs(events) do
     ev[i] = { i = i, s = clock(e.startTime), e = clock(e.endTime), a = e.start * scale, b = e["end"] * scale,
       kind = eased and e.easingType or 1, l = e.easingLeft or 0.0, r = e.easingRight or 1.0 }
@@ -57,8 +58,9 @@ local function channel(events, clock, scale, eased)
   return ev
 end
 
--- a channel at t: its last event started by then says, before the first it holds the first start. with `left` an
--- event starting at t hasn't started, unless it has no length
+-- a channel at t: its last event started by then says. before the first, an eased list runs that event's easing back
+-- from its start as Phira does (a line shrinking to a scale at beat 300 is that much larger before), others hold its
+-- start. with `left` an event starting at t hasn't started, unless it has no length
 local function at(ev, t, left)
   local lo, hi = 0, #ev
   while lo < hi do
@@ -68,8 +70,12 @@ local function at(ev, t, left)
   end
   while left and lo < #ev and ev[lo + 1].s == t and ev[lo + 1].e == t do lo = lo + 1 end
   local v = ev[lo]
-  if not v then return ev[1].a end
-  if t >= v.e then return v.b end
+  if not v then
+    v = ev[1]
+    if not ev.eased or v.e == v.s then return v.a end
+  elseif t >= v.e then
+    return v.b
+  end
   local from, to = ease(v.kind, v.l), ease(v.kind, v.r)
   if from == to then return v.a end
   return v.a + (v.b - v.a) * ((ease(v.kind, v.l + (v.r - v.l) * (t - v.s) / (v.e - v.s)) - from) / (to - from))
@@ -370,10 +376,14 @@ function M.convert(chart)
       for j = 0, a < b and n - 1 or -1 do step(a + (b - a) * j / n, a + (b - a) * (j + 1) / n) end
     end
     step(bounds[#bounds], bounds[#bounds] + 1000)
+    -- the game reads an event's ticks and speed as floats and sums the line's scroll from them: notes are placed on
+    -- the same sums, or one resting on its line sits below it by the rounding and isn't drawn
     local fp, speeds = 0, {}
     for k, g in ipairs(sp) do
+      local s, e = f32(g.a / tick), f32(g.b / tick)
+      g.a, g.b, g.v = s * tick, e * tick, f32(g.v)
       g.fp, fp = fp, fp + (g.b - g.a) * g.v
-      speeds[k] = SPEED:format(g.a / tick, k == #sp and LAST or g.b / tick, g.v)
+      speeds[k] = SPEED:format(s, k == #sp and LAST or e, g.v)
     end
     -- how far the line has scrolled at t: the steps before t's summed, then what its own adds
     local function floor(t)

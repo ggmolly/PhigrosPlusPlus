@@ -8,7 +8,7 @@ local rpe, pec = require("rpe"), require("pec")
 
 -- what rpe.lua and pec.lua write, bumped with any change to it: a chart converted by an older one shows Update, as
 -- the device keeps no file to convert again
-local L = { SITES = { phizone = require("phizone"), phira = require("phira") }, CONVERTER = 2 }
+local L = { SITES = { phizone = require("phizone"), phira = require("phira") }, CONVERTER = 3 }
 
 function L.dir(site) return ("%s/%s/"):format(phigrospp.root, site) end
 
