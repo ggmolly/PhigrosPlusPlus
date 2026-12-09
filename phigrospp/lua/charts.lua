@@ -374,9 +374,13 @@ end
 -- a scrolled song list gives its cover loader each song it passes: a cover not made yet loads once it stays on one
 local SETTLE = 0.1
 
--- shows a custom cover in a loader of the game once it's downloaded, unless the loader moved on to another key
+-- shows a custom cover in a loader of the game once it's downloaded, unless the loader moved on to another key. a
+-- low-res preview loader is done at once: the song list's loading screen waits for one, and asks again every frame
 local function show(loader, key, file, settle)
   loader._code = key
+  if il2cpp.is(loader, CS.AddressableImageLoaderWithLowResPreview) then
+    loader.loadedImage, loader.loadImageOver, loader.loadedLowResImage = true, true, true
+  end
   local function display(ok)
     if not ok or not il2cpp.alive(loader) or loader._code ~= key then return end
     -- what the game's LoadImage does around loading its sprite
@@ -385,9 +389,6 @@ local function show(loader, key, file, settle)
     loader:set_imageEnabled(true)
     loader:set_ImageLoaded(true)
     if loader.onLoaded then loader.onLoaded:Invoke() end
-    if il2cpp.is(loader, CS.AddressableImageLoaderWithLowResPreview) then
-      loader.loadedImage, loader.loadImageOver, loader.loadedLowResImage = true, true, true
-    end
   end
   if illustrations[file.path] or not settle then return get(file, display) end
   after(SETTLE, function() get(file, display) end)
