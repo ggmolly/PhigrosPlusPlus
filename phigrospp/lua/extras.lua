@@ -21,13 +21,14 @@ local level, drawn, hooks, made = nil, {}, {}, {}
 -- charts.lua gives a chart it just loaded with its extras' json (nil without any) and the folder of its images. a
 -- look names its note by its place in the file, which the game is about to sort
 function phigrospp.extras(chart, json, folder)
-  looks, loaded = {}, json and { lines = phigrospp.json.decode(json).lines, folder = folder }
+  looks, loaded = {}, json and { lines = phigrospp.json.decode(json).lines, folder = folder, ui = {} }
   for i, line in ipairs(loaded and loaded.lines or {}) do
     local real = chart.judgeLineList._items[i - 1]
     for _, look in ipairs(line.looks or {}) do
       looks[(look.above == 1 and real.notesAbove or real.notesBelow)._items[look.i]] = look
     end
     if line.hide then line.hide.bpm, loaded.hides = real.bpm, true end
+    if line.ui then loaded.ui[line.ui] = i end
   end
 end
 
@@ -95,6 +96,8 @@ local function draw(line)
   local extra, own = loaded.lines[line.index + 1], line._judgeLineSpriteRenderer
   if extra.z then own.sortingOrder = own.sortingOrder + extra.z end
   if not extra.alpha then return end
+  -- as in Phira, a part of the screen moves with the last line naming it, the others aren't drawn
+  if extra.ui and loaded.ui[extra.ui] ~= line.index + 1 then return end
   local d = { extra = extra, own = own, bpm = line.levelInformation.judgeLineList._items[line.index].bpm, x = 1, y = 1 }
   local scale = line.transform.lossyScale
   if extra.ui then
