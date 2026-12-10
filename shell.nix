@@ -39,6 +39,7 @@ pkgs.mkShell {
     llvmPackages.clang-unwrapped # clang for ios, the ndk has its own
     llvmPackages.lld
     llvmPackages.llvm # llvm-install-name-tool for cmake, llvm-strip and llvm-otool
+    zig_0_17 # builds vendor/coo
     libimobiledevice # idevicesyslog, make ios-logs
     dotnetCorePackages.runtime_8_0 # runs il2cppdumper
   ];

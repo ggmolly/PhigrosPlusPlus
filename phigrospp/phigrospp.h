@@ -23,8 +23,9 @@ typedef struct {
 } Bundle;
 
 void open_sync(lua_State *L);
-void open_phc(lua_State *L);
 void open_media(lua_State *L);
+// the code shared with phigros.tools (vendor/coo, zig): phc, replays, rules, fan charts, chart stage and editor
+void coo_open(lua_State *L);
 void open_gif(lua_State *L);
 float *push_floats(lua_State *L, size_t n);
 Bundle open_bundle(lua_State *L, const char *root);

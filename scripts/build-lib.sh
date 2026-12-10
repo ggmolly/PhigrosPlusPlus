@@ -10,11 +10,13 @@ LUA=$MOD/vendor/lua # github.com/lua/lua at v5.4.7
 DOBBY=$MOD/vendor/dobby # github.com/jmpews/Dobby at b0176de574, later commits don't build
 NACL=$MOD/vendor/tweetnacl # tweetnacl.cr.yp.to 20140427
 OPUS=$MOD/vendor/opus # github.com/xiph/opus at v1.6.1, the linker drops all but the decoder
-TINF=$MOD/vendor/tinf # github.com/jibsen/tinf at v1.2.1, inflates the block areas of .phc charts
+TINF=$MOD/vendor/tinf # github.com/jibsen/tinf at v1.2.1, inflates the bundle
 OGG=$MOD/vendor/ogg # github.com/xiph/ogg at v1.3.6, the pages tremor reads its packets from
 # gitlab.xiph.org/xiph/tremor at 820fb3237e (it has no releases), from github.com/libsdl-org/tremor since xiph's gitlab
 # is often down. decodes ogg vorbis with integers, at half the size of libvorbis
 TREMOR=$MOD/vendor/tremor
+# github.com/ggmolly/coo: the code shared with phigros.tools (charts, replays, rules, fan charts, the editor), in zig
+COO=$MOD/vendor/coo
 # github.com/KhronosGroup/glslang and SPIRV-Cross at vulkan-sdk-1.4.363.0: metal takes no GLSL, on ios they make it MSL
 GLSLANG=$MOD/vendor/glslang
 CROSS=$MOD/vendor/spirv-cross
@@ -46,6 +48,7 @@ if [[ $GAME == ios:* ]]; then
   LINK=(-fuse-ld=lld -install_name @executable_path/Frameworks/$LIB -framework AudioToolbox -framework CoreFoundation
     -framework UIKit -lobjc -lc++ -flto -Wl,-dead_strip -Wl,-exported_symbols_list,/dev/null)
   GAME=${GAME#ios:}
+  ZIG=aarch64-ios.15.0 INCLUDE=$SDK/usr/include SYS_INCLUDE=$SDK/usr/include CRT=$SDK/usr/lib DARWIN=$SDK
 else
   NDK=${ANDROID_NDK:?run it in the nix shell of shell.nix}
   PLATFORM=android LIB=libphigrospp.so OWN=("$SRC/android.c" "$SRC/gles.c")
@@ -58,6 +61,9 @@ else
   LINK=(-l:libc++_static.a -l:libc++abi.a -llog -lmediandk -ldl -lEGL -lGLESv3 -Wl,--gc-sections -Wl,--exclude-libs,ALL
     -Wl,-z,max-page-size=16384 -Wl,--build-id=none)
   GAME=$(aapt2 dump badging "$GAME/base.apk" | sed -n "s/^package:.* versionName='\([^']*\)'.*/\1/p")
+  SYSROOT=$NDK/toolchains/llvm/prebuilt/linux-x86_64/sysroot
+  ZIG=aarch64-linux-android.24 INCLUDE=$SYSROOT/usr/include SYS_INCLUDE=$SYSROOT/usr/include/aarch64-linux-android
+  CRT=$SYSROOT/usr/lib/aarch64-linux-android/24 DARWIN=
 fi
 
 # a vendored cmake project built once per platform in build/<name>-<platform>: its source, the library it makes, its
@@ -86,6 +92,14 @@ if [ $PLATFORM = ios ]; then
   LIBS+=("$OUT"/spirv-cross-$PLATFORM/libspirv-cross-{msl,glsl,core}.a)
 fi
 
+# zig has no libc for these targets: libc.txt points it at the ndk's or the sdk's
+mkdir -p "$OUT/coo-$PLATFORM"
+printf 'include_dir=%s\nsys_include_dir=%s\ncrt_dir=%s\ncc_dir=%s\nmsvc_lib_dir=\nkernel32_lib_dir=\ndarwin_sdk_dir=%s\n' \
+  "$INCLUDE" "$SYS_INCLUDE" "$CRT" "$CRT" "$DARWIN" > "$OUT/coo-$PLATFORM/libc.txt"
+(cd "$COO" && zig build lib -Dtarget=$ZIG -Dlibc-file="$OUT/coo-$PLATFORM/libc.txt" -Dlua-include="$LUA" \
+  --prefix "$OUT/coo-$PLATFORM")
+LIBS+=("$OUT/coo-$PLATFORM/lib/libcoo.a")
+
 # downloaded bundles only run on the game they list, so the one this library ships with must be listed
 grep -qx "$PLATFORM:$GAME" "$SRC/GAMES" || { echo "add $PLATFORM:$GAME to phigrospp/GAMES" >&2; exit 1; }
 
@@ -112,7 +126,7 @@ done
   -Wno-duplicate-decl-specifier -Wno-absolute-value -ffunction-sections -fdata-sections \
   -DTHUNKS=1024 -DLUA_USE_POSIX -DOPUS_BUILD -DOPUS_EXPORT= -DUSE_ALLOCA -DHAVE_LRINTF -DHAVE_LRINT -DLUA_USE_DLOPEN -DNATIVE="$(cat "$SRC/NATIVE")" -DGAME="\"$GAME\"" \
   -I"$LUA" -I"$DOBBY/include" -I"$NACL" -I"$TINF/src" -I"$OPUS/include" -I"$OPUS/celt" -I"$OPUS/silk" -I"$OPUS/silk/float" -I"$OGG/include" -I"$TREMOR" -I"$OUT" \
-  "${sources[@]}" "$TINF/src/tinflate.c" "$SRC/phigrospp.c" "${OWN[@]}" "$SRC/sync.c" "$SRC/bundle.c" "$SRC/phc.c" "$SRC/media.c" "$SRC/gif.c" "$SRC/effects.c" \
+  "${sources[@]}" "$TINF/src/tinflate.c" "$SRC/phigrospp.c" "${OWN[@]}" "$SRC/sync.c" "$SRC/bundle.c" "$SRC/media.c" "$SRC/gif.c" "$SRC/effects.c" \
   "$SRC/thunks.S" "${LIBS[@]}" -o "$OUT/${LIB/./.sym.}" -lm "${LINK[@]}"
 # the symbols stay in build/libphigrospp.sym.*, for make profile to name its functions
 llvm-strip --strip-all -o "$OUT/$LIB" "$OUT/${LIB/./.sym.}"

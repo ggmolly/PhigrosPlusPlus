@@ -1106,7 +1106,7 @@ static void load(void) {
   lua_pushcfunction(L, l_busy);
   lua_setfield(L, -2, "busy");
   open_sync(L);
-  open_phc(L);
+  coo_open(L);
   open_media(L);
   open_gif(L);
   open_platform(L);
