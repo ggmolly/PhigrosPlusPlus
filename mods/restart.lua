@@ -37,7 +37,7 @@ local function playing(x, y)
   end
   local notes, late, early = judge.chartNoteSortByTime, CS.JudgeControl.GoodTimeRange, CS.JudgeControl.BadTimeRange
   local at = CS.UnityEngine.Camera.main:ScreenToWorldPoint({ x, y, 0 })
-  local i = judge.startIndex -- about now, the notes are sorted by time
+  local i = math.max(judge.startIndex, 0) -- about now, the notes are sorted by time (-1 before the first)
   while i > 0 and notes._items[i - 1].realTime > t - early do i = i - 1 end
   while i < notes._size and notes._items[i].realTime < t + HOLD + early do
     local note = notes._items[i]
