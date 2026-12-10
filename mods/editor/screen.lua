@@ -4,9 +4,9 @@
 
 local UE = CS.UnityEngine
 local kit = phigrospp.ui
-local model, bake, edit = require("model"), require("bake"), require("edit")
-local session, Pair = require("session"), require("pair")
-local TPB, tempo, secOf, tickOf, snap, gridOf = model.TPB, model.tempo, model.secOf, model.tickOf, model.snap, model.gridOf
+local editor, Pair = phigrospp.editor, require("pair")
+local TPB, tempo, secOf, tickOf, snap, gridOf = editor.TPB, editor.tempo, editor.secOf, editor.tickOf, editor.snap,
+  editor.gridOf
 
 local afterTest = setting("After a test play", "start", { "start", "where it stopped", tab = "Editor" })
 
@@ -140,7 +140,7 @@ end
 -- the stage gets lines baked again: the ones a step changed, one a frame, or all of them when what each line's bake
 -- reads of the project changed (the lines, the bpm list, the offset)
 local function shapeOf(doc)
-  local parts = { doc.offset, bake.baseBpm(doc) }
+  local parts = { doc.offset, editor.baseBpm(doc) }
   for _, b in ipairs(doc.bpm) do parts[#parts + 1] = b.beat .. ":" .. b.bpm end
   for _, line in ipairs(doc.lines) do parts[#parts + 1] = line.id end
   return table.concat(parts, " ")
@@ -152,12 +152,12 @@ local function rechart()
   local doc, shape = ed.doc, shapeOf(ed.doc)
   if shape ~= ed.shape then
     ed.shape, ed.stale = shape, {}
-    return phigrospp.rechart(bake.bake(doc))
+    return phigrospp.rechart(editor.bake(doc))
   end
   local id = next(ed.stale)
   ed.stale[id] = nil
   for i, line in ipairs(doc.lines) do
-    if line.id == id then return phigrospp.rechart(bake.bakeLine(line, doc.bpm, bake.baseBpm(doc)), i - 1) end
+    if line.id == id then return phigrospp.rechart(editor.bake(doc, id), i - 1) end
   end
 end
 
@@ -215,23 +215,23 @@ local function first()
 end
 
 local ACTIONS = {
-  { { icon = "trash-2" }, function() commit(function(d) return edit.remove(d, selected()) end, {}) end },
-  { { icon = "copy" }, function() ed.clip = edit.copy(ed.doc, selected()) end },
+  { { icon = "trash-2" }, function() commit(function(d) return editor.remove(d, selected()) end, {}) end },
+  { { icon = "copy" }, function() ed.clip = editor.copy(ed.doc, selected()) end },
   { { icon = "cut" }, function()
-    ed.clip = edit.copy(ed.doc, selected())
-    commit(function(d) return edit.remove(d, selected()) end, {})
+    ed.clip = editor.copy(ed.doc, selected())
+    commit(function(d) return editor.remove(d, selected()) end, {})
   end },
-  { "Flip", function() commit(function(d) return edit.flipSide(d, selected()) end) end },
-  { "Mirror", function() commit(function(d) return edit.mirror(d, selected()) end) end },
-  { "Type", function() commit(function(d) return edit.setType(d, selected(), first().type % 4 + 1) end) end },
+  { "Flip", function() commit(function(d) return editor.flipSide(d, selected()) end) end },
+  { "Mirror", function() commit(function(d) return editor.mirror(d, selected()) end) end },
+  { "Type", function() commit(function(d) return editor.setType(d, selected(), first().type % 4 + 1) end) end },
   { "Slower", function()
-    commit(function(d) return edit.setSpeed(d, selected(), math.max(0.25, first().speed - 0.25)) end)
+    commit(function(d) return editor.setSpeed(d, selected(), math.max(0.25, first().speed - 0.25)) end)
   end },
-  { "Faster", function() commit(function(d) return edit.setSpeed(d, selected(), first().speed + 0.25) end) end },
-  { { icon = "left" }, function() commit(function(d) return edit.move(d, selected(), 0, -X_STEP) end) end },
-  { { icon = "right" }, function() commit(function(d) return edit.move(d, selected(), 0, X_STEP) end) end },
-  { { icon = "down" }, function() commit(function(d) return edit.move(d, selected(), -TPB // ed.divisor, 0) end) end },
-  { { icon = "up" }, function() commit(function(d) return edit.move(d, selected(), TPB // ed.divisor, 0) end) end },
+  { "Faster", function() commit(function(d) return editor.setSpeed(d, selected(), first().speed + 0.25) end) end },
+  { { icon = "left" }, function() commit(function(d) return editor.move(d, selected(), 0, -X_STEP) end) end },
+  { { icon = "right" }, function() commit(function(d) return editor.move(d, selected(), 0, X_STEP) end) end },
+  { { icon = "down" }, function() commit(function(d) return editor.move(d, selected(), -TPB // ed.divisor, 0) end) end },
+  { { icon = "up" }, function() commit(function(d) return editor.move(d, selected(), TPB // ed.divisor, 0) end) end },
 }
 
 local function cycle(list, value)
@@ -322,14 +322,14 @@ local function placing(g, x, y)
     at.beat, at.x = g.beat, g.at
     at.hold = beat > g.beat and beat - g.beat or TPB // ed.divisor
   end
-  ed.s.preview(function(d) return edit.placeNote(d, ed.s.line, at) end)
+  ed.s.preview(function(d) return editor.placeNote(d, ed.s.line, at) end)
 end
 
 local function erasing(g, x, y)
   local hit = pick(x, y)
   if not hit or g.gone[hit.n.id] then return end
   g.gone[hit.n.id], g.ids[#g.ids + 1] = true, hit.n.id
-  ed.s.preview(function(d) return edit.remove(d, g.ids) end)
+  ed.s.preview(function(d) return editor.remove(d, g.ids) end)
 end
 
 local gestures = {}
@@ -345,7 +345,7 @@ function gestures.began(x, y, finger)
     return erasing(g, x, y)
   end
   if TYPE[tool] then
-    g.kind, g.id, g.type = "place", model.newId(), TYPE[tool]
+    g.kind, g.id, g.type = "place", editor.newId(), TYPE[tool]
     g.beat, g.at = tickAt(g.sec), xAt(g.unit)
     return placing(g, x, y)
   end
@@ -369,17 +369,17 @@ function gestures.moved(x, y, finger)
   if g.kind == "place" then return placing(g, x, y) end
   if g.kind == "end" then
     local tick = tickAt(a.sec(y))
-    return ed.s.preview(function(d) return edit.setHold(d, g.note.id, tick - g.note.beat) end)
+    return ed.s.preview(function(d) return editor.setHold(d, g.note.id, tick - g.note.beat) end)
   end
   if not g.moved then return end
   if g.kind == "move" then
     local beat = tickAt(secOf(ed.marks, g.note.beat) + a.sec(y) - g.sec)
     local dx = xAt(g.note.x + a.unit(x) - g.unit) - g.note.x
-    return ed.s.preview(function(d) return edit.move(d, g.ids, beat - g.note.beat, dx) end)
+    return ed.s.preview(function(d) return editor.move(d, g.ids, beat - g.note.beat, dx) end)
   end
   local t0, t1 = tickOf(ed.marks, math.min(g.sec, a.sec(y))), tickOf(ed.marks, math.max(g.sec, a.sec(y)))
   local x0, x1 = math.min(g.unit, a.unit(x)), math.max(g.unit, a.unit(x))
-  ed.s.select(edit.notesIn(active(), t0, t1, x0, x1))
+  ed.s.select(editor.notesIn(active(), t0, t1, x0, x1))
   g.box = { x = math.min(g.x, x), y = math.min(g.y, y), w = math.abs(x - g.x), h = math.abs(y - g.y) }
 end
 
@@ -399,7 +399,7 @@ local function pressing()
   local g = ed.gesture
   if not g or g.kind ~= "box" or g.moved or g.pasted or not ed.clip or now() - g.at0 < 0.5 then return end
   g.pasted = true
-  local ops, ids = edit.paste(ed.doc, ed.clip, tickAt(g.sec), ed.s.line)
+  local ops, ids = editor.paste(ed.doc, ed.clip, tickAt(g.sec), ed.s.line)
   commit(ops, ids)
 end
 
@@ -466,7 +466,7 @@ local function chips()
     x = x + size + 8
   end
   button(ed.chips, x, c.top - size / 2 - 8, size, size, { icon = "plus" }, function()
-    local ops, id = edit.addLine(ed.doc)
+    local ops, id = editor.addLine(ed.doc)
     commit(ops)
     ed.s.select({}, id)
   end)
@@ -634,7 +634,6 @@ function S.open(o, left, e)
   -- the selection keeps the notes still on the line edited
   local function changed(dirty)
     ed.version = ed.version + 1
-    bake.forget(dirty)
     for id in pairs(dirty) do ed.stale[id] = true end
     -- the browser deleted the last line under a finger
     if not ed.s.line and ed.gesture then
@@ -650,7 +649,7 @@ function S.open(o, left, e)
   ed = { o = o, doc = doc, stale = {}, shape = shapeOf(doc), t = 0, length = 0, divisor = 4, zoom = 300,
     tool = "Pointer", above = true, left = left, version = 0, longest = setmetatable({}, { __mode = "k" }),
     link = e.link, flush = e.flush, changed = changed, heard = e.committed }
-  ed.s = session(doc, changed, e.committed)
+  ed.s = editor.session(doc, changed, e.committed)
   build()
   -- a linked stage takes the playback as it is, an unlinked one starts paused at 0
   want.dirty = true
@@ -675,8 +674,7 @@ function S.remote(ops) ed.s.remote(ops) end
 -- the document the link replaced, outside the history
 function S.replace(doc)
   ed.doc = doc
-  ed.s = session(doc, ed.changed, ed.heard)
-  bake.forget()
+  ed.s = editor.session(doc, ed.changed, ed.heard)
   ed.shape, ed.stale, ed.chipsKey = nil, { [""] = true }, nil
   ed.version = ed.version + 1
 end

@@ -2,8 +2,7 @@
 -- document), music.<ext>, cover.jpg and <LEVEL>.phc. each with a song is a song of the private chapter "My charts",
 -- which is how a project opens and how the player plays it
 
-local model, bake = require("model"), require("bake")
-local IO, json = CS.System.IO, phigrospp.json
+local IO, json, editor = CS.System.IO, phigrospp.json, phigrospp.editor
 local DIR = phigrospp.root .. "/editor/"
 local COVER = DIR .. "cover.jpg" -- the mod's, copied out of the bundle for the chapter and new projects
 local LEVELS = { "EZ", "HD", "IN", "AT", "SP" }
@@ -38,7 +37,7 @@ function P.list()
   local deep = IO.EnumerationOptions()
   deep.RecurseSubdirectories = true
   local found, list = IO.Directory.GetFiles(DIR, "project.json", deep), {}
-  for i = 0, #found - 1 do list[#list + 1] = json.decode(phigrospp.read(found[i])) end
+  for i = 0, #found - 1 do list[#list + 1] = editor.doc(phigrospp.read(found[i])) end
   table.sort(list, function(a, b) return a.id > b.id end)
   return list
 end
@@ -52,7 +51,7 @@ local function repair(doc)
   local file = IO.File.OpenRead(path)
   local mode = file:ReadByte()
   file:Dispose()
-  if mode == 6 then phigrospp.write(path, phigrospp.tophc(bake.bake(doc))) end
+  if mode == 6 then phigrospp.write(path, editor.phc(doc)) end
 end
 
 -- "My charts", one song a project that can open, gone without any
@@ -85,10 +84,10 @@ function P.save(doc, marks)
     marks = marksOf(doc.id)
     marks.dirty, marks.edited = true, os.time() * 1000
   end
-  phigrospp.write(dir .. "project.json", json.encode(doc))
+  phigrospp.write(dir .. "project.json", editor.json(doc))
   phigrospp.write(dir .. "link.json", json.encode({ n = marks.n, dirty = marks.dirty, edited = marks.edited }))
   if not doc.bpm[1] then return end
-  phigrospp.write(dir .. doc.meta.level .. ".phc", phigrospp.tophc(bake.bake(doc)))
+  phigrospp.write(dir .. doc.meta.level .. ".phc", editor.phc(doc))
   for _, level in ipairs(LEVELS) do
     if level ~= doc.meta.level and IO.File.Exists(dir .. level .. ".phc") then IO.File.Delete(dir .. level .. ".phc") end
   end
@@ -98,7 +97,7 @@ end
 function P.load(id)
   if not IO.File.Exists(P.dir(id) .. "project.json") then return end
   local o = marksOf(id)
-  o.doc = json.decode(phigrospp.read(P.dir(id) .. "project.json"))
+  o.doc = editor.doc(phigrospp.read(P.dir(id) .. "project.json"))
   return o
 end
 
@@ -106,7 +105,7 @@ end
 function P.blank(id)
   IO.Directory.CreateDirectory(P.dir(id))
   phigrospp.write(P.dir(id) .. "cover.jpg", phigrospp.read(COVER))
-  local o = { doc = model.empty(id), n = 0, dirty = false, edited = 0 }
+  local o = { doc = editor.empty(id), n = 0, dirty = false, edited = 0 }
   P.save(o.doc, o)
   return o
 end
@@ -121,12 +120,13 @@ end
 -- a new project of one line and one bpm point around a song file
 function P.create(title, music, ext, bpm)
   local id = ("%x%04x"):format(os.time(), math.random(0, 0xffff))
-  local doc = { v = 1, id = id, meta = {}, offset = 0, bpm = { { id = model.newId(), beat = 0, bpm = bpm } },
-    lines = { { id = model.newId(), z = 0, notes = json.list(), x = json.list(), y = json.list(), rotate = json.list(),
-      alpha = json.list(), speed = json.list() } } }
-  for k, v in pairs(model.META) do doc.meta[k] = v end
-  doc.meta.title = title
-  doc.meta.audio = { hash = P.songHash(music), size = #music, type = TYPES[ext] or "audio/mpeg" }
+  local doc = editor.empty(id)
+  editor.apply(doc, {
+    { op = "set", id = "meta", k = "title", v = title },
+    { op = "set", id = "meta", k = "audio", v = { hash = P.songHash(music), size = #music, type = TYPES[ext] or "audio/mpeg" } },
+    { op = "put", list = "bpm", v = { id = editor.newId(), beat = 0, bpm = bpm } },
+    { op = "put", list = "lines", v = { id = editor.newId(), z = 0 } },
+  })
   IO.Directory.CreateDirectory(P.dir(id))
   phigrospp.write(P.dir(id) .. "music." .. ext, music)
   phigrospp.write(P.dir(id) .. "cover.jpg", phigrospp.read(COVER))
@@ -136,9 +136,10 @@ end
 
 -- a copy under a new id, its own files
 function P.duplicate(doc)
-  local copy = json.decode(json.encode(doc))
-  copy.id = ("%x%04x"):format(os.time(), math.random(0, 0xffff))
-  copy.meta.title = doc.meta.title .. " (copy)"
+  local tree = json.decode(editor.json(doc))
+  tree.id = ("%x%04x"):format(os.time(), math.random(0, 0xffff))
+  tree.meta.title = doc.meta.title .. " (copy)"
+  local copy = editor.doc(json.encode(tree))
   IO.Directory.CreateDirectory(P.dir(copy.id))
   for _, path in ipairs({ P.dir(doc.id) .. "cover.jpg", P.music(doc.id) }) do
     phigrospp.write(P.dir(copy.id) .. path:match("[^/]+$"), phigrospp.read(path))

@@ -7,38 +7,18 @@
 -- as the server ordered them. after each link both ends say `have` and decide from the two the same way (outcome).
 -- every message is handled whole before the next, the host's steps included: none of them waits
 
-local model, songHash = require("model"), require("projects").songHash
-local json = phigrospp.json
+local songHash = require("projects").songHash
+local json, editor = phigrospp.json, phigrospp.editor
 
 local DOMAIN = "phigros.tools editor v1\0"
 -- the song travels in parts of at most PART bytes, BURST of them after each `want`, MAX_AUDIO in all
 local PART, BURST, MAX_AUDIO = 32768, 8, 8 << 20
 local TEXT = 12000 -- the json of the ops one message carries, an op longer than that goes alone
 local TICK = 0.25
--- seconds a playing follower may be off before it seeks, and the sound's owner off what it said before it corrects
-local JUMP, DRIFT = 0.25, 0.02
+-- seconds the sound's owner may be off what it said before it corrects
+local DRIFT = 0.02
 local SAY_EVERY = 0.1 -- the least seconds between two playback states said, a dragged playhead stays under the limit
 local FATAL = { auth = true, ["no-profile"] = true, full = true, elsewhere = true }
-
--- what happens to the project once both ends said `have`, the same on both: "live", "open" by a side, "ask" what,
--- "snap" from a side
-local function outcome(game, window)
-  if game.id == "" and window.id == "" then return "live" end
-  if game.id == "" or window.id == "" then return "open", game.id ~= "" and "window" or "game" end
-  if game.id ~= window.id then return "ask", "project" end
-  -- cold: changes made unpaired or before a reload, whose transactions are gone
-  local function cold(have) return have.dirty and have.ahead == 0 end
-  if game.n == window.n then
-    if not cold(game) and not cold(window) then return "live" end
-    if cold(game) and not window.dirty then return "snap", "game" end
-    if cold(window) and not game.dirty then return "snap", "window" end
-  else
-    local high, low = "game", window
-    if window.n > game.n then high, low = "window", game end
-    if not cold(low) then return "snap", high end
-  end
-  return "ask", "version"
-end
 
 -- ops in messages of at most TEXT characters of json, each valid alone
 local function cut(ops)
@@ -50,22 +30,6 @@ local function cut(ops)
     size = size + length
   end
   return parts
-end
-
--- the whole project as ops that build it from model.empty
-local function snapshot(doc)
-  local ops = {}
-  for k, v in pairs(doc) do
-    if k ~= "v" and k ~= "id" and k ~= "bpm" and k ~= "lines" then ops[#ops + 1] = { op = "set", id = "root", k = k, v = v } end
-  end
-  for _, b in ipairs(doc.bpm) do ops[#ops + 1] = { op = "put", list = "bpm", v = b } end
-  for _, line in ipairs(doc.lines) do
-    ops[#ops + 1] = { op = "put", list = "lines", v = model.head(line) }
-    for _, list in ipairs(model.CHILDREN) do
-      for _, o in ipairs(line[list]) do ops[#ops + 1] = { op = "put", list = list, ["in"] = line.id, v = o } end
-    end
-  end
-  return ops
 end
 
 local function gameNow() return now() * 1000 end
@@ -142,9 +106,7 @@ return function(host, url)
     if clock.rate() ~= transport.rate then clock.setRate(transport.rate) end
     if transport.playing and not clock.playing() then clock.play() end
     if not transport.playing and clock.playing() then clock.pause() end
-    local target = transport.playing and transport.at + (gameNow() - transport.time) / 1000 * transport.rate
-      or transport.at
-    if math.abs(clock.now() - target) > (transport.playing and JUMP or 0.001) then clock.seek(target) end
+    if editor.off(transport, clock.now(), gameNow()) then clock.seek(editor.target(transport, gameNow())) end
     clock.setVolume((linked == 0 or transport.sound == "game") and 1 or 0)
   end
 
@@ -176,7 +138,7 @@ return function(host, url)
   local function sendSnap()
     local doc = host.project().doc
     pending = {}
-    local parts = cut(snapshot(doc))
+    local parts = editor.snapshot(doc)
     for k, ops in ipairs(parts) do
       sent = sent + 1
       lastSnap = sent
@@ -202,7 +164,7 @@ return function(host, url)
 
   function decide()
     if sync ~= "syncing" or not mine or not theirs then return end
-    local o, side = outcome(mine, theirs)
+    local o, side = editor.outcome(mine, theirs)
     asking = nil
     if o == "open" then
       if side ~= "game" then return end
@@ -309,11 +271,11 @@ return function(host, url)
   -- built aside and swapped at the last part: a drop never leaves half a project
   function heard.snap(m)
     if sync ~= "receiving" then return end
-    if m.first then aside = model.empty(m.id) end
+    if m.first then aside = editor.empty(m.id) end
     if not aside then return end
-    model.apply(aside, m.ops)
+    editor.apply(aside, m.ops)
     if not m.last then return end
-    model.apply(aside, own())
+    editor.apply(aside, own())
     host.load(aside)
     aside = nil
     mark(m.n)
@@ -383,7 +345,7 @@ return function(host, url)
     if linked == 0 then return end
     if transport.sound ~= "game" then return follow() end
     if not transport.playing then return end
-    local said = transport.at + (gameNow() - transport.time) / 1000 * transport.rate
+    local said = editor.target(transport, gameNow())
     local at = host.clock.now()
     if math.abs(at - said) <= DRIFT then return end
     transport.at, transport.time = at, gameNow()

@@ -3,7 +3,7 @@
 -- and the open one kept the same as in a browser paired with the game (link.lua)
 
 local kit = phigrospp.ui
-local P, screen, bake, model = require("projects"), require("screen"), require("bake"), require("model")
+local P, screen, editor = require("projects"), require("screen"), phigrospp.editor
 local Pair, newLink = require("pair"), require("link")
 local C = kit.colours
 local SLOPE = CS.SettingItemsManager.InverseSlope
@@ -104,7 +104,7 @@ local host = {
     later()
   end,
   remote = function(ops)
-    if screen.doc() == cur.doc then screen.remote(ops) else bake.forget(select(2, model.apply(cur.doc, ops))) end
+    if screen.doc() == cur.doc then screen.remote(ops) else editor.apply(cur.doc, ops) end
     later()
   end,
   load = function(doc)
@@ -141,11 +141,11 @@ local host = {
 -- a change made from the list: through the link when it's the open project's
 local function change(doc, ops)
   if cur and cur.doc.id == doc.id then
-    bake.forget(select(2, model.apply(cur.doc, ops)))
+    editor.apply(cur.doc, ops)
     committed(ops)
     flush()
   else
-    bake.forget(select(2, model.apply(doc, ops)))
+    editor.apply(doc, ops)
     P.save(doc)
   end
   refresh()
@@ -292,7 +292,7 @@ end)
 on("chart", function(chart)
   local info = CS.GameInformation.main.levelStartInfo
   if not opening or info.songsId ~= P.song(opening.doc.id) then return end
-  CS.UnityEngine.JsonUtility.FromJsonOverwrite(bake.bake(opening.doc), chart)
+  CS.UnityEngine.JsonUtility.FromJsonOverwrite(editor.bake(opening.doc), chart)
   if info.mirror then chart:Mirror() end
 end)
 
