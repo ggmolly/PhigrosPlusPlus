@@ -204,6 +204,8 @@ static int l_webp(lua_State *L) {
 }
 
 void open_platform(lua_State *L) {
+  open_effects(L);
+  swizzle_present();
   lua_pushcfunction(L, l_thermal);
   lua_setfield(L, -2, "thermal");
   lua_pushcfunction(L, l_refresh_rate);

@@ -1,5 +1,5 @@
 -- the ios side of the platform api (android.lua has the same functions). phigrospp.thermal, refreshRate and webp come
--- from ios.c
+-- from ios.c, phigrospp.effects from effects.c
 if phigrospp.platform ~= "ios" then return end
 
 -- a downloaded bundle hooking methods this app's patch has no room for gives way to the built-in one, before anything
@@ -39,6 +39,3 @@ function phigrospp.private() return os.getenv("HOME") .. "/Library" end
 
 -- no file picker without objective-c: it answers like a player backing out of android's
 function phigrospp.pick() end
-
--- metal runs no GLSL: charts' shader effects aren't drawn
-function phigrospp.effects() end

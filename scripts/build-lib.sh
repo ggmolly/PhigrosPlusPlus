@@ -15,6 +15,9 @@ OGG=$MOD/vendor/ogg # github.com/xiph/ogg at v1.3.6, the pages tremor reads its 
 # gitlab.xiph.org/xiph/tremor at 820fb3237e (it has no releases), from github.com/libsdl-org/tremor since xiph's gitlab
 # is often down. decodes ogg vorbis with integers, at half the size of libvorbis
 TREMOR=$MOD/vendor/tremor
+# github.com/KhronosGroup/glslang and SPIRV-Cross at vulkan-sdk-1.4.363.0: metal takes no GLSL, on ios they make it MSL
+GLSLANG=$MOD/vendor/glslang
+CROSS=$MOD/vendor/spirv-cross
 OUT=$MOD/build
 mkdir -p "$OUT/ogg"
 # the integer types libogg's configure would write, its os_types.h asks for them on android
@@ -31,36 +34,56 @@ TYPES
 if [[ $GAME == ios:* ]]; then
   SDK=${IOS_SDK:?run it in the nix shell of shell.nix}
   TARGET=arm64-apple-ios15.0
-  PLATFORM=ios LIB=libphigrospp.dylib OWN=("$SRC/ios.c")
+  PLATFORM=ios LIB=libphigrospp.dylib OWN=("$SRC/ios.c" "$SRC/metal.c" -I"$GLSLANG" -I"$CROSS")
   # ios has no system(), so lua's os.execute says no shell (lua's own option, the vendored code stays as it is)
   CC=(clang -target "$TARGET" -isysroot "$SDK" '-Dl_system(cmd)=((cmd) == NULL ? 0 : -1)')
-  DOBBY_FLAGS=(-DCMAKE_SYSTEM_NAME=iOS -DCMAKE_SYSTEM_PROCESSOR=arm64 -DCMAKE_OSX_SYSROOT="$SDK"
+  CMAKE=(-DCMAKE_SYSTEM_NAME=iOS -DCMAKE_SYSTEM_PROCESSOR=arm64 -DCMAKE_OSX_SYSROOT="$SDK"
     -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0 -DCMAKE_C_COMPILER=clang
     -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_C_COMPILER_TARGET="$TARGET" -DCMAKE_CXX_COMPILER_TARGET="$TARGET"
-    -DCMAKE_ASM_COMPILER_TARGET="$TARGET" -DCMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY
-    -DPlugin.SymbolResolver=ON) # its code patcher looks up a function of the system with it
+    -DCMAKE_ASM_COMPILER_TARGET="$TARGET" -DCMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY)
+  RESOLVER=ON # dobby's code patcher looks up a function of the system with it
   # nothing is exported: dyld runs the constructor, the rest is found through it
   LINK=(-fuse-ld=lld -install_name @executable_path/Frameworks/$LIB -framework AudioToolbox -framework CoreFoundation
-    -framework UIKit -lobjc -lc++ -Wl,-dead_strip -Wl,-exported_symbols_list,/dev/null)
+    -framework UIKit -lobjc -lc++ -flto -Wl,-dead_strip -Wl,-exported_symbols_list,/dev/null)
   GAME=${GAME#ios:}
 else
   NDK=${ANDROID_NDK:?run it in the nix shell of shell.nix}
-  # charts' shader effects are drawn on android only, ios' metal takes no GLSL
-  PLATFORM=android LIB=libphigrospp.so OWN=("$SRC/android.c" "$SRC/effects.c")
+  PLATFORM=android LIB=libphigrospp.so OWN=("$SRC/android.c" "$SRC/gles.c")
   # android's sys/types.h doesn't say the byte order tremor's misc.h takes from it (the vendored code stays as it is)
   CC=("$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android24-clang" -DBYTE_ORDER=1234
     -DLITTLE_ENDIAN=1234)
-  DOBBY_FLAGS=(-DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" -DANDROID_ABI=arm64-v8a
-    -DANDROID_PLATFORM=android-24 -DPlugin.SymbolResolver=OFF)
+  CMAKE=(-DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" -DANDROID_ABI=arm64-v8a
+    -DANDROID_PLATFORM=android-24)
+  RESOLVER=OFF
   LINK=(-l:libc++_static.a -l:libc++abi.a -llog -lmediandk -ldl -lEGL -lGLESv3 -Wl,--gc-sections -Wl,--exclude-libs,ALL
     -Wl,-z,max-page-size=16384 -Wl,--build-id=none)
   GAME=$(aapt2 dump badging "$GAME/base.apk" | sed -n "s/^package:.* versionName='\([^']*\)'.*/\1/p")
 fi
 
-if [ ! -f "$OUT/dobby-$PLATFORM/libdobby.a" ]; then
-  cmake -S "$DOBBY" -B "$OUT/dobby-$PLATFORM" -G Ninja -DCMAKE_POLICY_VERSION_MINIMUM=3.5 "${DOBBY_FLAGS[@]}" \
-    -DCMAKE_BUILD_TYPE=Release -DDOBBY_DEBUG=OFF >/dev/null
-  cmake --build "$OUT/dobby-$PLATFORM" --target dobby_static >/dev/null
+# a vendored cmake project built once per platform in build/<name>-<platform>: its source, the library it makes, its
+# targets, then its own flags
+vendored() {
+  local name=$1 source=$2 lib=$3 targets=$4
+  shift 4
+  if [ ! -f "$OUT/$name-$PLATFORM/$lib" ]; then
+    cmake -S "$source" -B "$OUT/$name-$PLATFORM" -G Ninja -DCMAKE_POLICY_VERSION_MINIMUM=3.5 "${CMAKE[@]}" "$@" >/dev/null
+    cmake --build "$OUT/$name-$PLATFORM" --target $targets >/dev/null
+  fi
+  LIBS+=("$OUT/$name-$PLATFORM/$lib")
+}
+LIBS=()
+vendored dobby "$DOBBY" libdobby.a dobby_static -DCMAKE_BUILD_TYPE=Release -DDOBBY_DEBUG=OFF \
+  -DPlugin.SymbolResolver=$RESOLVER
+if [ $PLATFORM = ios ]; then
+  SMALL=(-DCMAKE_BUILD_TYPE=MinSizeRel "-DCMAKE_CXX_FLAGS=-ffunction-sections -fdata-sections -flto -ffile-prefix-map=$MOD=.")
+  vendored glslang "$GLSLANG" glslang/libglslang.a "glslang glslang-default-resource-limits" "${SMALL[@]}" \
+    -DENABLE_HLSL=OFF -DENABLE_OPT=OFF -DENABLE_GLSLANG_BINARIES=OFF -DGLSLANG_TESTS=OFF -DBUILD_EXTERNAL=OFF \
+    -DENABLE_PCH=OFF -DGLSLANG_ENABLE_INSTALL=OFF
+  LIBS+=("$OUT/glslang-$PLATFORM/glslang/libglslang-default-resource-limits.a")
+  vendored spirv-cross "$CROSS" libspirv-cross-c.a spirv-cross-c "${SMALL[@]}" -DSPIRV_CROSS_SHARED=OFF \
+    -DSPIRV_CROSS_CLI=OFF -DSPIRV_CROSS_ENABLE_TESTS=OFF -DSPIRV_CROSS_ENABLE_HLSL=OFF -DSPIRV_CROSS_ENABLE_CPP=OFF \
+    -DSPIRV_CROSS_ENABLE_REFLECT=OFF -DSPIRV_CROSS_ENABLE_UTIL=OFF -DSPIRV_CROSS_SKIP_INSTALL=ON
+  LIBS+=("$OUT"/spirv-cross-$PLATFORM/libspirv-cross-{msl,glsl,core}.a)
 fi
 
 # downloaded bundles only run on the game they list, so the one this library ships with must be listed
@@ -89,8 +112,8 @@ done
   -Wno-duplicate-decl-specifier -Wno-absolute-value -ffunction-sections -fdata-sections \
   -DTHUNKS=1024 -DLUA_USE_POSIX -DOPUS_BUILD -DOPUS_EXPORT= -DUSE_ALLOCA -DHAVE_LRINTF -DHAVE_LRINT -DLUA_USE_DLOPEN -DNATIVE="$(cat "$SRC/NATIVE")" -DGAME="\"$GAME\"" \
   -I"$LUA" -I"$DOBBY/include" -I"$NACL" -I"$TINF/src" -I"$OPUS/include" -I"$OPUS/celt" -I"$OPUS/silk" -I"$OPUS/silk/float" -I"$OGG/include" -I"$TREMOR" -I"$OUT" \
-  "${sources[@]}" "$TINF/src/tinflate.c" "$SRC/phigrospp.c" "${OWN[@]}" "$SRC/sync.c" "$SRC/bundle.c" "$SRC/phc.c" "$SRC/media.c" "$SRC/gif.c" \
-  "$SRC/thunks.S" "$OUT/dobby-$PLATFORM/libdobby.a" -o "$OUT/${LIB/./.sym.}" -lm "${LINK[@]}"
+  "${sources[@]}" "$TINF/src/tinflate.c" "$SRC/phigrospp.c" "${OWN[@]}" "$SRC/sync.c" "$SRC/bundle.c" "$SRC/phc.c" "$SRC/media.c" "$SRC/gif.c" "$SRC/effects.c" \
+  "$SRC/thunks.S" "${LIBS[@]}" -o "$OUT/${LIB/./.sym.}" -lm "${LINK[@]}"
 # the symbols stay in build/libphigrospp.sym.*, for make profile to name its functions
 llvm-strip --strip-all -o "$OUT/$LIB" "$OUT/${LIB/./.sym.}"
 echo "built: $OUT/$LIB ($(stat -c %s "$OUT/$LIB") bytes)"

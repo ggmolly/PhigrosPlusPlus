@@ -27,9 +27,8 @@ local EFFECTS, UNIFORMS, FILES, SHADER = 1024, 32, 32, 64 << 10
 local FLOATS = { float = 1, vec2 = 2, vec4 = 4 } -- by the type of a uniform with a default
 local ZERO = { 0, 0, 0, 0 } -- what a uniform an effect doesn't set is, as long as its floats
 
--- charts' shader effects (android only), which slow phones and players sensitive to flashing lights turn off
-local android = phigrospp.platform == "android"
-local shaded = setting("Chart effects", android, { shown = function() return android end })
+-- charts' shader effects, which slow phones and players sensitive to flashing lights turn off
+local shaded = setting("Chart effects", true)
 
 -- the chart being played's extras (the json's keys, its folder and what's worked out of them), from its load to its
 -- level's end

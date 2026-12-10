@@ -16,3 +16,9 @@
 [submodule "vendor/tremor"]
 	path = vendor/tremor
 	url = https://github.com/libsdl-org/tremor.git
+[submodule "vendor/glslang"]
+	path = vendor/glslang
+	url = https://github.com/KhronosGroup/glslang.git
+[submodule "vendor/spirv-cross"]
+	path = vendor/spirv-cross
+	url = https://github.com/KhronosGroup/SPIRV-Cross.git
