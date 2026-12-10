@@ -1,14 +1,14 @@
 -- the fan charts on the device, each in phigros++/<site>/<id>/: chart.json (the chart as its site lists it),
--- <LEVEL>.phc with the images its lines show, its song, cover.jpg, blur.jpg, sha512 (of its file as published),
--- converter (the CONVERTER it was converted by) and offset (ms, the player's, kept through an update). nothing goes
--- through phigros.tools
+-- <LEVEL>.phc with the files its extras name (images, hit sounds, shaders, videos), its song, cover.jpg, blur.jpg,
+-- sha512 (of its file as published), converter (the CONVERTER it was converted by) and offset (ms, the player's,
+-- kept through an update). nothing goes through phigros.tools
 
 local IO, json = CS.System.IO, phigrospp.json
 local rpe, pec = require("rpe"), require("pec")
 
 -- what rpe.lua and pec.lua write, bumped with any change to it: a chart converted by an older one shows Update, as
 -- the device keeps no file to convert again
-local L = { SITES = { phizone = require("phizone"), phira = require("phira") }, CONVERTER = 3 }
+local L = { SITES = { phizone = require("phizone"), phira = require("phira") }, CONVERTER = 4 }
 
 function L.dir(site) return ("%s/%s/"):format(phigrospp.root, site) end
 
@@ -53,34 +53,50 @@ local function stepped(fn)
 end
 
 -- a chart file as official chart json and its extras, the same as official() of web/src/fan/chart.ts: Re:PhiEdit
--- json, official json or PEC text, told apart as Phira does unless its site says it's PEC. `offset` (seconds) is
--- what its site adds to the chart's own
-local function official(source, listed, offset)
+-- json, official json or PEC text, told apart as Phira does unless its site says it's PEC. `got` is what its site
+-- unpacked: `offset` (seconds) is what it adds to the chart's own, and a .pez's (with its manifest `info`) is the
+-- package rpe.convert reads
+local function official(source, got)
   source = source:gsub("^\239\187\191", "")
-  local chart, extras = source, nil
-  if listed or source:sub(1, 1) ~= "{" then
-    chart, extras = stepped(function() return rpe.convert(pec.parse(source)) end)
+  local chart, extras, pkg = source, nil, got.info and got
+  got.pec = got.pec or source:sub(1, 1) ~= "{"
+  if got.pec then
+    chart, extras = stepped(function() return rpe.convert(pec.parse(source), pkg) end)
   elseif source:find('"META"', 1, true) then
-    chart, extras = stepped(function() return rpe.convert(json.decode(source)) end)
+    chart, extras = stepped(function() return rpe.convert(json.decode(source), pkg) end)
   end
-  if offset ~= 0 then
-    chart = chart:gsub('"offset"%s*:%s*([%d.eE+-]+)', function(n) return ('"offset":%.9g'):format(n + offset) end, 1)
+  if got.offset ~= 0 then
+    chart = chart:gsub('"offset"%s*:%s*([%d.eE+-]+)', function(n) return ('"offset":%.9g'):format(n + got.offset) end, 1)
   end
   return chart, extras
+end
+
+-- the files the extras name, to go next to the .phc: a .pez's converter names only those it has, a PhiZone chart's
+-- are asked for one by one
+local function named(extras)
+  local out = {}
+  for _, line in ipairs(extras.lines) do
+    out[#out + 1] = line.texture
+    for _, n in ipairs(line.looks or {}) do
+      if n.sound ~= "tap" and n.sound ~= "drag" and n.sound ~= "flick" then out[#out + 1] = n.sound end
+    end
+  end
+  for _, e in ipairs(extras.effects or {}) do out[#out + 1] = e.file end
+  for _, v in ipairs(extras.videos or {}) do out[#out + 1] = v.file end
+  return out
 end
 
 -- a chart's folder out of what was downloaded, as { name = data }. an error says why it can't be made
 local function build(source, e, bodies)
   local got = source.unpack(e, bodies)
-  local chart, extras = official(got.chart, got.pec, got.offset)
+  local chart, extras = official(got.chart, got)
   local files = got.files
   files[e.level .. ".phc"], files["chart.json"] = phigrospp.tophc(chart, extras), json.encode(e.raw)
   files.sha512 = phigrospp.hex(phigrospp.crypto.sha512(got.hashed or got.chart))
-  for _, line in ipairs(extras and json.decode(extras).lines or {}) do
-    local name = line.texture
-    if name and not files[name] then
+  for _, name in ipairs(extras and named(json.decode(extras)) or {}) do
+    if not files[name] then
       if name:find("[%c\\:]") or ("/" .. name .. "/"):find("/%.?%.?/") then error("it holds the unsafe path " .. name, 0) end
-      files[name] = got.texture(name) or error("it misses the image " .. name, 0)
+      files[name] = got.file(name) or error("it misses the file " .. name, 0)
     end
   end
   return files

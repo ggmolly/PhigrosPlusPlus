@@ -1122,6 +1122,7 @@ static void load(void) {
   open_sync(L);
   open_phc(L);
   open_media(L);
+  open_gif(L);
   open_platform(L);
   Bundle bundle = open_bundle(L, root);
   lua_setglobal(L, "phigrospp");

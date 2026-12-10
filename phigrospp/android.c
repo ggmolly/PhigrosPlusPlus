@@ -1,4 +1,5 @@
 // android: libmain.so loads phigros++ through an added DT_NEEDED, before libil2cpp.so, which dlopen brings later
+#include <EGL/egl.h>
 #include <dlfcn.h>
 #include <link.h>
 #include <stdio.h>
@@ -30,6 +31,20 @@ static void *hooked_android_dlopen_ext(const char *filename, int flags, const vo
   void *handle = loader_android_dlopen_ext(filename, flags, info, __builtin_return_address(0));
   loaded(filename, handle);
   return handle;
+}
+
+static EGLBoolean (*real_swap)(EGLDisplay, EGLSurface);
+static EGLBoolean (*real_destroy)(EGLDisplay, EGLContext);
+
+// on unity's render thread, its context current: a frame gets the chart's effects right before it's shown
+static EGLBoolean hooked_swap(EGLDisplay display, EGLSurface surface) {
+  draw_effects(display, surface);
+  return real_swap(display, surface);
+}
+
+static EGLBoolean hooked_destroy(EGLDisplay display, EGLContext context) {
+  lost_context(context);
+  return real_destroy(display, context);
 }
 
 typedef struct {
@@ -88,10 +103,14 @@ void boot_platform(char *root, size_t size) {
       DobbyHook(dlsym(RTLD_DEFAULT, "dlopen"), (void *)hooked_dlopen, NULL) != 0 ||
       DobbyHook(dlsym(RTLD_DEFAULT, "android_dlopen_ext"), (void *)hooked_android_dlopen_ext, NULL) != 0)
     LOGE("couldn't hook dlopen, Phigros++ is off");
+  // the swap hook draws, so it goes in only with the one that tells it a context is gone
+  if (DobbyHook((void *)eglDestroyContext, (void *)hooked_destroy, (dobby_dummy_func_t *)&real_destroy) != 0 ||
+      DobbyHook((void *)eglSwapBuffers, (void *)hooked_swap, (dobby_dummy_func_t *)&real_swap) != 0)
+    LOGE("couldn't hook eglSwapBuffers, charts' effects won't show");
 }
 
-// the android helpers are in lua, through jni (phigrospp/lua/android.lua)
-void open_platform(lua_State *L) { (void)L; }
+// the android helpers are in lua, through jni (phigrospp/lua/android.lua), but for charts' effects
+void open_platform(lua_State *L) { open_effects(L); }
 
 int hook_code(void *code, void *replace, void **original) {
   return DobbyHook(code, replace, (dobby_dummy_func_t *)original);

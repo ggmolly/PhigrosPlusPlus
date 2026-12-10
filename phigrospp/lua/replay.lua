@@ -130,14 +130,18 @@ end
 
 -- while the game lays a replay's chart out, it gets the screen the replay was played on: lines, note sizes and the
 -- flick speed come from Screen's size and dpi, the notes' spread from the size GameInformation kept at launch, which
--- LevelControl's start reads (the rest of that start needs the real Screen)
+-- LevelControl's start reads (the rest of that start needs the real Screen). lines and notes are laid out in the
+-- chart's own play area (phigrospp.box), touches on the whole screen
 local laying, layout = 0, nil
 for method, field in pairs({ get_width = "width", get_height = "height", get_dpi = "dpi" }) do
   hook(Screen, method, { after = function() if layout then return layout[field] end end })
 end
-for _, m in ipairs({ { CS.JudgeLineControl, "Start" }, { CS.JudgeLineControl, "CreateNote" }, { CS.FingerManagement, "Start" } }) do
+for _, m in ipairs({ { CS.JudgeLineControl, "Start", true }, { CS.JudgeLineControl, "CreateNote", true }, { CS.FingerManagement, "Start" } }) do
   hook(m[1], m[2], {
-    before = function() laying, layout = laying + 1, watchedHeader() end,
+    before = function()
+      laying, layout = laying + 1, watchedHeader()
+      if m[3] then layout = phigrospp.box(layout or Screen) or layout end
+    end,
     after = function()
       laying = laying - 1
       if laying == 0 then layout = nil end

@@ -25,9 +25,16 @@ typedef struct {
 void open_sync(lua_State *L);
 void open_phc(lua_State *L);
 void open_media(lua_State *L);
+void open_gif(lua_State *L);
 float *push_floats(lua_State *L, size_t n);
 Bundle open_bundle(lua_State *L, const char *root);
 bool next_file(Bundle *b, const char **path, size_t *path_size, const char **data, size_t *size);
+
+// effects.c, android only: a chart's shader effects. draw_effects draws them over the frame a swap of its surface is
+// about to show, lost_context forgets what was made in a context being destroyed
+void open_effects(lua_State *L);
+void draw_effects(void *display, void *surface);
+void lost_context(void *context);
 
 // what android.c and ios.c give: boot_platform writes the phigros++ folder into root and calls found_il2cpp once the
 // library holding il2cpp is loaded, open_platform adds the platform's own functions to the phigrospp table, hook_code

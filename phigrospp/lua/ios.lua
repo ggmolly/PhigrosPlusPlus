@@ -39,3 +39,6 @@ function phigrospp.private() return os.getenv("HOME") .. "/Library" end
 
 -- no file picker without objective-c: it answers like a player backing out of android's
 function phigrospp.pick() end
+
+-- metal runs no GLSL: charts' shader effects aren't drawn
+function phigrospp.effects() end

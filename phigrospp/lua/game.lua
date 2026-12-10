@@ -260,7 +260,8 @@ local function judged(code)
   return notes:get_Item(code % 100000 // 10), line
 end
 
-local zoomed -- the camera drawing the stage zoomed out, see phigrospp.zoom
+-- the camera drawing the stage zoomed out, see phigrospp.zoom, and how much of the screen's height it takes
+local zoomed, band
 
 -- where a hit is on screen, in pixels: nothing while nothing is drawn (a replay being sought). the game says where a
 -- perfect or a good is, a miss or a bad is where its note sits on its line
@@ -661,7 +662,13 @@ function phigrospp.zoom(z)
     level.cullingMask = 1 << ui
     layer(dimmed, background)
   end
-  zoomed.rect = { 0, (1 - 1 / z) / 2, 1, 1 / z }
+  band = 1 / z
+  zoomed.rect = { 0, (1 - band) / 2, 1, band }
+end
+
+-- how much of the screen's height the stage takes: 1 unless phigrospp.zoom drew it smaller
+function phigrospp.band()
+  return il2cpp.alive(zoomed) and band or 1
 end
 
 -- where a point of the screen touches are read from is drawn, once phigrospp.zoom drew the stage smaller

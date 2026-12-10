@@ -1,5 +1,5 @@
 -- the android side of the platform api (ios.lua has the same functions): sharing and the screen, through raw jni
--- since unity's java helpers are generic methods the bridge can't call
+-- since unity's java helpers are generic methods the bridge can't call. phigrospp.effects comes from effects.c
 if phigrospp.platform ~= "android" then return end
 
 local UE = CS.UnityEngine

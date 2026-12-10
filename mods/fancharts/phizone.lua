@@ -83,13 +83,13 @@ function P.pieces(e)
   return { c.file, s.file, s.illustration .. COVER, s.illustration .. BLUR }
 end
 
--- what the pieces hold: the chart file as published, the files kept as they are, and texture(name) for an image
--- one of its lines shows, which PhiZone lists apart
+-- what the pieces hold: the chart file as published, the files kept as they are, and file(name) for a file its
+-- extras name (an image, a hit sound), which PhiZone lists apart
 function P.unpack(e, bodies)
   local assets
   return { chart = bodies[1], pec = e.raw.format == 1, offset = 0,
     files = { ["music.ogg"] = bodies[2], ["cover.jpg"] = bodies[3], ["blur.jpg"] = bodies[4] },
-    texture = function(name)
+    file = function(name)
       if not assets then
         local status, body = phigrospp.fetch("GET", ("%s/charts/%s/assets?PerPage=200"):format(API, e.id))
         if status ~= 200 then error(("PhiZone answered %d"):format(status), 0) end

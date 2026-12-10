@@ -31,7 +31,7 @@ TYPES
 if [[ $GAME == ios:* ]]; then
   SDK=${IOS_SDK:?run it in the nix shell of shell.nix}
   TARGET=arm64-apple-ios15.0
-  PLATFORM=ios LIB=libphigrospp.dylib
+  PLATFORM=ios LIB=libphigrospp.dylib OWN=("$SRC/ios.c")
   # ios has no system(), so lua's os.execute says no shell (lua's own option, the vendored code stays as it is)
   CC=(clang -target "$TARGET" -isysroot "$SDK" '-Dl_system(cmd)=((cmd) == NULL ? 0 : -1)')
   DOBBY_FLAGS=(-DCMAKE_SYSTEM_NAME=iOS -DCMAKE_SYSTEM_PROCESSOR=arm64 -DCMAKE_OSX_SYSROOT="$SDK"
@@ -45,13 +45,14 @@ if [[ $GAME == ios:* ]]; then
   GAME=${GAME#ios:}
 else
   NDK=${ANDROID_NDK:?run it in the nix shell of shell.nix}
-  PLATFORM=android LIB=libphigrospp.so
+  # charts' shader effects are drawn on android only, ios' metal takes no GLSL
+  PLATFORM=android LIB=libphigrospp.so OWN=("$SRC/android.c" "$SRC/effects.c")
   # android's sys/types.h doesn't say the byte order tremor's misc.h takes from it (the vendored code stays as it is)
   CC=("$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android24-clang" -DBYTE_ORDER=1234
     -DLITTLE_ENDIAN=1234)
   DOBBY_FLAGS=(-DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" -DANDROID_ABI=arm64-v8a
     -DANDROID_PLATFORM=android-24 -DPlugin.SymbolResolver=OFF)
-  LINK=(-l:libc++_static.a -l:libc++abi.a -llog -lmediandk -ldl -Wl,--gc-sections -Wl,--exclude-libs,ALL
+  LINK=(-l:libc++_static.a -l:libc++abi.a -llog -lmediandk -ldl -lEGL -lGLESv3 -Wl,--gc-sections -Wl,--exclude-libs,ALL
     -Wl,-z,max-page-size=16384 -Wl,--build-id=none)
   GAME=$(aapt2 dump badging "$GAME/base.apk" | sed -n "s/^package:.* versionName='\([^']*\)'.*/\1/p")
 fi
@@ -88,7 +89,7 @@ done
   -Wno-duplicate-decl-specifier -Wno-absolute-value -ffunction-sections -fdata-sections \
   -DTHUNKS=1024 -DLUA_USE_POSIX -DOPUS_BUILD -DOPUS_EXPORT= -DUSE_ALLOCA -DHAVE_LRINTF -DHAVE_LRINT -DLUA_USE_DLOPEN -DNATIVE="$(cat "$SRC/NATIVE")" -DGAME="\"$GAME\"" \
   -I"$LUA" -I"$DOBBY/include" -I"$NACL" -I"$TINF/src" -I"$OPUS/include" -I"$OPUS/celt" -I"$OPUS/silk" -I"$OPUS/silk/float" -I"$OGG/include" -I"$TREMOR" -I"$OUT" \
-  "${sources[@]}" "$TINF/src/tinflate.c" "$SRC/phigrospp.c" "$SRC/$PLATFORM.c" "$SRC/sync.c" "$SRC/bundle.c" "$SRC/phc.c" "$SRC/media.c" \
+  "${sources[@]}" "$TINF/src/tinflate.c" "$SRC/phigrospp.c" "${OWN[@]}" "$SRC/sync.c" "$SRC/bundle.c" "$SRC/phc.c" "$SRC/media.c" "$SRC/gif.c" \
   "$SRC/thunks.S" "$OUT/dobby-$PLATFORM/libdobby.a" -o "$OUT/${LIB/./.sym.}" -lm "${LINK[@]}"
 # the symbols stay in build/libphigrospp.sym.*, for make profile to name its functions
 llvm-strip --strip-all -o "$OUT/$LIB" "$OUT/${LIB/./.sym.}"
