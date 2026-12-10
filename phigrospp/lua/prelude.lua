@@ -125,7 +125,8 @@ local function fit(p, v)
     local vc = raw.classof(v)
     return vc == p.class and 3 or raw.assignable(p.class, vc) and 2 or nil
   end
-  return t == "lightuserdata" and 1 or nil
+  -- type() says userdata for a light one too (a pointer), which has no metatable
+  return t == "userdata" and getmetatable(v) == nil and 1 or nil
 end
 
 local function pick(list, name, args)
