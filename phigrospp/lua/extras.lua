@@ -21,6 +21,7 @@ local CANVAS = 1350 -- how wide Re:PhiEdit's screen is, in the pixels its images
 local FAR = 20 -- world units from its line past which NoteUpdateManager hides a note
 local JUMPED = 0.5 -- seconds a video may be away from the song before it's moved there
 local WHITE = { 1, 1, 1 }
+local BRUSH = 30 -- the layer of the discs a brush stamps, which only its own camera draws
 -- a chart's effects past these are left out: more effects and uniforms than the corpus' largest (678 and 22), and its
 -- shader files as many and as large as phigros.tools keeps them (web/server/fancharts.ts)
 local EFFECTS, UNIFORMS, FILES, SHADER = 1024, 32, 32, 64 << 10
@@ -176,6 +177,57 @@ local function sprites(name, still)
   return frames
 end
 
+-- a white disc a unit wide, which brushes stamp
+local function disc()
+  if loaded.disc then return loaded.disc end
+  local n, pixels = 64, {}
+  for y = 0, n - 1 do
+    for x = 0, n - 1 do
+      local edge = n / 2 - math.sqrt((x + 0.5 - n / 2) ^ 2 + (y + 0.5 - n / 2) ^ 2)
+      pixels[#pixels + 1] = string.char(255, 255, 255, math.floor(255 * math.min(1, math.max(0, edge)) + 0.5))
+    end
+  end
+  local texture = UE.Texture2D(n, n, 4, false) -- RGBA32, without mipmaps
+  texture:LoadRawTextureData(il2cpp.bytes(table.concat(pixels)))
+  texture:Apply(false, true)
+  loaded.disc = UE.Sprite.Create(texture, { 0, 0, n, n }, { 0.5, 0.5 }, n)
+  made[#made + 1], made[#made + 2] = texture, loaded.disc
+  return loaded.disc
+end
+
+-- a brush's trail is drawn to a texture of the screen's size by a camera of its own, shown over the screen where its
+-- line is drawn
+local function trail(d, line, own)
+  local main = UE.Camera.main
+  d.texture = UE.RenderTexture(main.pixelWidth, main.pixelHeight, 0, 0) -- DefaultFormat.LDR
+  made[#made + 1] = d.texture
+  d.camera = UE.GameObject("phigrospp-brush"):AddComponent(UE.Camera)
+  d.camera:CopyFrom(main)
+  d.camera.rect, d.camera.aspect, d.camera.targetTexture = { 0, 0, 1, 1 }, main.aspect, d.texture
+  d.camera.clearFlags, d.camera.cullingMask, d.camera.enabled = 4, 1 << BRUSH, false -- Nothing
+  local canvas = UE.GameObject("phigrospp-line"):AddComponent(UE.Canvas)
+  canvas.renderMode, canvas.sortingLayerID, canvas.sortingOrder = 2, own.sortingLayerID, own.sortingOrder -- WorldSpace
+  local z = line.transform.position.z
+  local lo = main:ViewportToWorldPoint({ 0, 0, z - main.transform.position.z })
+  local hi = main:ViewportToWorldPoint({ 1, 1, z - main.transform.position.z })
+  local size = { hi.x - lo.x, hi.y - lo.y }
+  canvas.transform.position, canvas.transform.sizeDelta = { (lo.x + hi.x) / 2, (lo.y + hi.y) / 2, z }, size
+  d.view = phigrospp.ui.place(canvas.transform, "phigrospp-trail", UE.UI.RawImage, { 0, 0 }, size, { 0, 0 })
+  d.view.texture, d.t = d.texture, -math.huge
+  d.paint = UE.GameObject("phigrospp-brush"):AddComponent(UE.SpriteRenderer)
+  d.paint.sprite, d.paint.enabled, d.paint.gameObject.layer = disc(), false, BRUSH
+  d.transform = d.paint.transform
+  d.transform:SetParent(line.transform, false)
+end
+
+-- the texture holds nothing until a disc is stamped
+local function wipe(d)
+  UE.RenderTexture.active = d.texture
+  UE.GL.Clear(false, true, { 0, 0, 0, 0 })
+  UE.RenderTexture.active = nil
+  d.view.enabled = false
+end
+
 -- what draws a line the extras say more about: the game's own is hidden by the chart (its alpha is 0 there)
 local function draw(line)
   local extra, own = loaded.lines[line.index + 1], line._judgeLineSpriteRenderer
@@ -197,6 +249,11 @@ local function draw(line)
     d.turn = { x + part[2] * w, y + part[3] * h }
     d.grow = (loaded.uiFix or extra.ui == "bar") and d.turn or { x + w / 2, y + h / 2 }
     if extra.color and extra.ui ~= "bar" then d.graphics = object:GetComponentsInChildren(UE.UI.Graphic) end
+  elseif extra.brush then
+    trail(d, line, own)
+    wipe(d)
+    -- the disc is a unit wide and its radius in Re:PhiEdit's pixels
+    d.x, d.y = 2 * loaded.wide / CANVAS / scale.x, 2 * loaded.wide / CANVAS / scale.y
   elseif extra.text then
     local canvas = UE.GameObject("phigrospp-line"):AddComponent(UE.Canvas)
     canvas.renderMode, canvas.sortingLayerID, canvas.sortingOrder = 2, own.sortingLayerID, own.sortingOrder -- WorldSpace
@@ -280,9 +337,26 @@ end
 -- the level's parts, from its song on. LevelInformation's floorPositions are where each line is
 local progress, manager, speed, information
 
+-- Phira's brush stamps a disc of its radius in the line's colour, at its alpha times 2.55, each frame it's above 0,
+-- and a radius of 0 or below wipes them. a seek back starts over
+local function stamp(d, t, alpha, sx, sy)
+  local r = value(d.extra.brush, t)
+  if (r <= 0 or t < d.t) and d.view.enabled then wipe(d) end
+  d.t = t
+  if r <= 0 then return end
+  local red, green, blue = 1, 1, 1
+  if d.extra.color then red, green, blue = colour(d.extra.color, t) end
+  d.paint.color = { red, green, blue, math.min(1, alpha * 2.55) }
+  d.transform.localScale = { d.x * sx * r, d.y * sy * r, 1 }
+  d.paint.enabled = true
+  d.camera:Render()
+  d.paint.enabled, d.view.enabled = false, true
+end
+
 local function paint(d, t)
   local extra = d.extra
   local alpha, sx, sy = value(extra.alpha, t), value(extra.scaleX, t), value(extra.scaleY, t)
+  if extra.brush then return stamp(d, t, alpha, sx, sy) end
   d.transform.localScale = { d.x * sx, d.y * sy, 1 }
   if d.group then
     -- the part of the screen is scaled and turned about its points, then moved as its line is from the screen's

@@ -1050,13 +1050,18 @@ function M.convert(chart, pkg)
   for i, l in ipairs(lines) do
     if coroutine.isyieldable() then coroutine.yield() end
     local ext = l.extended or {}
-    -- an image the package lacks, a paint line (Phira's brush, not drawn here) or an empty text draws nothing, a
-    -- text is only on a plain line
+    -- an image the package lacks or an empty text draws nothing, a text is only on a plain line, and a paint line
+    -- (Phira's brush) only stamps while its radius is above 0
     local texture = l.Texture ~= "line.png" and l.Texture or nil
     local lost = texture and not has(texture)
     if lost then texture = nil end
-    local blank = lost or not texture and (ext.paintEvents or ext.textEvents and not ext.textEvents[1])
-    local words = not texture and not blank and ext.textEvents
+    local paints = not texture and not lost and ext.paintEvents
+    local brush = paints and extended(paints, TOL.x, -1, -1)
+    local positive = false
+    for _, g in ipairs(brush or {}) do positive = positive or g.va[1] > 0 or g.vb[1] > 0 end
+    if not positive then brush = nil end
+    local blank = lost or paints and not brush or not texture and not paints and ext.textEvents and not ext.textEvents[1]
+    local words = not texture and not blank and not paints and ext.textEvents
     local tint, wide, tall
     if not blank then
       tint, wide, tall = extended(ext.colorEvents, TOL.c, 255, 255), extended(ext.scaleXEvents, TOL.s, 1),
@@ -1065,7 +1070,7 @@ function M.convert(chart, pkg)
     -- a GIF's frames are read where it is drawn, its length here
     local gif = texture and ext.gifEvents and pkg and pkg.file and length(pkg.file(texture))
     -- the game can only draw a plain line, so such a line is hidden there and the extras say how it shows
-    local drawn = texture or words or l.attachUI or tint or wide or tall
+    local drawn = texture or words or brush or l.attachUI or tint or wide or tall
     local alpha = channels(l, "alphaEvents", 1 / 255)
     local fades = bake(function(t, left)
       return { math.min(1, math.max(0, total(alpha, t, left))) }
@@ -1161,6 +1166,7 @@ function M.convert(chart, pkg)
       if looks[1] then add("looks", "[" .. table.concat(looks, ",") .. "]") end
       if texture then add("texture", quote(texture)) end
       if words then add("text", "[" .. says(words, clock, tick, curves) .. "]") end
+      if brush then add("brush", "[" .. official(brush, tick, SEGMENT, pair) .. "]") end
       if l.attachUI then add("ui", quote(l.attachUI)) end
       if (l.zOrder or 0) ~= 0 then add("z", ("%.9g"):format(l.zOrder)) end
       if tint then add("color", "[" .. official(tint, tick, TINT, rgb) .. "]") end
