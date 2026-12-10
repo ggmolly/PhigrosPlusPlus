@@ -4,11 +4,10 @@
 -- kept through an update). nothing goes through phigros.tools
 
 local IO, json = CS.System.IO, phigrospp.json
-local rpe, pec = require("rpe"), require("pec")
 
--- what rpe.lua and pec.lua write, bumped with any change to it: a chart converted by an older one shows Update, as
+-- what phigrospp.fan.convert writes, bumped with any change to it: a chart converted by an older one shows Update, as
 -- the device keeps no file to convert again
-local L = { SITES = { phizone = require("phizone"), phira = require("phira") }, CONVERTER = 5 }
+local L = { SITES = { phizone = require("phizone"), phira = require("phira") }, CONVERTER = 6 }
 
 function L.dir(site) return ("%s/%s/"):format(phigrospp.root, site) end
 
@@ -41,59 +40,16 @@ function L.song(e)
       source = e.hash and { site = e.site, id = e.id, hash = e.hash } } } }
 end
 
--- runs fn a little each frame: a conversion yields between a chart's lines
-local function stepped(fn)
-  local co = coroutine.create(fn)
-  while true do
-    local results = table.pack(coroutine.resume(co))
-    if not results[1] then error(results[2], 0) end
-    if coroutine.status(co) == "dead" then return table.unpack(results, 2, results.n) end
-    phigrospp.wait(function(back) after(0, back) end)
-  end
-end
-
--- a chart file as official chart json and its extras, the same as official() of web/src/fan/chart.ts: Re:PhiEdit
--- json, official json or PEC text, told apart as Phira does unless its site says it's PEC. `got` is what its site
--- unpacked: `offset` (seconds) is what it adds to the chart's own, and a .pez's (with its manifest `info`) is the
--- package rpe.convert reads
-local function official(source, got)
-  source = source:gsub("^\239\187\191", "")
-  local chart, extras, pkg = source, nil, got.info and got
-  got.pec = got.pec or source:sub(1, 1) ~= "{"
-  if got.pec then
-    chart, extras = stepped(function() return rpe.convert(pec.parse(source), pkg) end)
-  elseif source:find('"META"', 1, true) then
-    chart, extras = stepped(function() return rpe.convert(json.decode(source), pkg) end)
-  end
-  if got.offset ~= 0 then
-    chart = chart:gsub('"offset"%s*:%s*([%d.eE+-]+)', function(n) return ('"offset":%.9g'):format(n + got.offset) end, 1)
-  end
-  return chart, extras
-end
-
--- the files the extras name, to go next to the .phc: a .pez's converter names only those it has, a PhiZone chart's
--- are asked for one by one
-local function named(extras)
-  local out = {}
-  for _, line in ipairs(extras.lines) do
-    out[#out + 1] = line.texture
-    for _, n in ipairs(line.looks or {}) do
-      if n.sound ~= "tap" and n.sound ~= "drag" and n.sound ~= "flick" then out[#out + 1] = n.sound end
-    end
-  end
-  for _, e in ipairs(extras.effects or {}) do out[#out + 1] = e.file end
-  for _, v in ipairs(extras.videos or {}) do out[#out + 1] = v.file end
-  return out
-end
-
--- a chart's folder out of what was downloaded, as { name = data }. an error says why it can't be made
+-- a chart's folder out of what was downloaded, as { name = data }. an error says why it can't be made. its chart
+-- becomes a .phc as official() of web/src/fan/chart.ts makes it, the package being what its site unpacked
 local function build(source, e, bodies)
   local got = source.unpack(e, bodies)
-  local chart, extras = official(got.chart, got)
   local files = got.files
-  files[e.level .. ".phc"], files["chart.json"] = phigrospp.tophc(chart, extras), json.encode(e.raw)
+  local phc, names = phigrospp.fan.convert(got.chart, got)
+  files[e.level .. ".phc"], files["chart.json"] = phc, json.encode(e.raw)
   files.sha512 = phigrospp.hex(phigrospp.crypto.sha512(got.hashed or got.chart))
-  for _, name in ipairs(extras and named(json.decode(extras)) or {}) do
+  -- a .pez's converter names only the files it has, a PhiZone chart's are asked for one by one
+  for _, name in ipairs(names) do
     if not files[name] then
       if name:find("[%c\\:]") or ("/" .. name .. "/"):find("/%.?%.?/") then error("it holds the unsafe path " .. name, 0) end
       files[name] = got.file(name) or error("it misses the file " .. name, 0)
@@ -137,7 +93,10 @@ function L.download(e, done)
       end
       bodies[i] = body
     end
+    -- the conversion holds the game until it's done (seconds for the largest charts): the dialog says so first.
+    -- a timer set now may still run this frame, the one it sets runs the next, after the dialog drew
     request, converting = nil, true
+    phigrospp.wait(function(back) after(0, function() after(0, back) end) end)
     local ok, files = pcall(build, source, e, bodies)
     if job.cancelled then return clean() end
     if not ok then

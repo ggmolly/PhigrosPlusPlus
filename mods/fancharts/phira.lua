@@ -107,8 +107,8 @@ local function manifest(pez)
 end
 
 -- what the .pez holds: the chart as published is the .pez itself, its cover is made out of its picture. the package
--- rpe.convert reads: `info` its manifest, `extra` its extra.json, file(name) any of its files, has(name) whether
--- there is one, told without unpacking it
+-- phigrospp.fan.convert reads: `info` its manifest, `extra` its extra.json, file(name) any of its files, has(name)
+-- whether there is one, told without unpacking it
 function R.unpack(_, bodies)
   local pez = bodies[1]
   local info, names = manifest(pez), {}
