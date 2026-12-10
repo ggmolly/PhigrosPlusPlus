@@ -2086,15 +2086,6 @@ function il2cpp.bytes(s) end
 ---@return string
 function il2cpp.unbytes(array) end
 
----Stops the game's garbage collector, or starts it again with a collection (the core stops it during songs).
----```lua
----il2cpp.gc(false) -- no hitch while this runs
----build()
----il2cpp.gc(true)
----```
----@param on boolean
-function il2cpp.gc(on) end
-
 ---Bytes as lowercase hex.
 ---```lua
 ---print(phigrospp.hex("hi!")) --> 686921

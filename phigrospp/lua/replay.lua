@@ -465,7 +465,6 @@ on("song", function(chart)
       playback.cameras = UE.Camera.allCameras -- nothing of it is drawn
       for i = 0, #playback.cameras - 1 do playback.cameras[i].enabled = false end
     end
-    phigrospp.collecting(true)
     print(("replay: watching %s, %d frames"):format(path or followed.player, #frames))
   else
     if phigrospp.charts.custom(chart.id) or phigrospp.modifiers.play() ~= 0 then protect(false) else unprotect() end
