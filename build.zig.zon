@@ -1,0 +1,10 @@
+.{
+    .name = .phigrospp,
+    .version = "0.0.0",
+    .fingerprint = 0xd7a1d098211c4fbc,
+    .minimum_zig_version = "0.17.0",
+    .dependencies = .{
+        .coo = .{ .path = "vendor/coo" },
+    },
+    .paths = .{ "build.zig", "build.zig.zon", "phigrospp", "vendor" },
+}

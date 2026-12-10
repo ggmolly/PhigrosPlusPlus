@@ -1,6 +1,9 @@
 .direnv/
 __pycache__/
 build/
+# zig build's own when run by hand, and the packages coo fetches
+.zig-cache/
+zig-pkg/
 out/
 # signs the apks: whoever has it can ship an app over every player's game, back it up offline
 keystore.jks

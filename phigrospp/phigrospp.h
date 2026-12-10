@@ -6,7 +6,10 @@
 #include "lua.h"
 
 #ifdef __APPLE__
+#include <stdio.h>
 #define PLATFORM "ios"
+// log.c: log_line also writes in log_file once ios.c opened it
+extern FILE *log_file;
 void log_line(bool error, const char *format, ...) __attribute__((format(printf, 2, 3)));
 #define LOGI(...) log_line(false, __VA_ARGS__)
 #define LOGE(...) log_line(true, __VA_ARGS__)

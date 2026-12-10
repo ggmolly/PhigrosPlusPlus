@@ -6,8 +6,6 @@
 #include <mach/mach.h>
 #include <objc/message.h>
 #include <objc/runtime.h>
-#include <os/log.h>
-#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -24,21 +22,6 @@
 int csops(pid_t pid, unsigned int ops, void *useraddr, size_t usersize);
 
 #define PAGE 16384UL
-
-// log.txt in the folder too: reading the system log needs a computer and a cable
-static FILE *log_file;
-
-void log_line(bool error, const char *format, ...) {
-  char *line;
-  va_list args;
-  va_start(args, format);
-  if (vasprintf(&line, format, args) >= 0) {
-    os_log_with_type(OS_LOG_DEFAULT, error ? OS_LOG_TYPE_ERROR : OS_LOG_TYPE_DEFAULT, "%{public}s", line);
-    if (log_file) fprintf(log_file, "%s%s\n", error ? "E " : "", line);
-    free(line);
-  }
-  va_end(args);
-}
 
 // since ios 26 code the app wrote only runs in pages a debugger wrote in once. so with a debugger attached, writes
 // wait in a queue until flush_code() has it write in their new pages, all in one stop

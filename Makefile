@@ -11,7 +11,7 @@ SPLIT := out/split_config.arm64_v8a.apk
 IOS := build/phigrospp.ios
 SOURCES := $(wildcard phigrospp/* phigrospp/lua/* phigrospp/shaders/* mods/* mods/*/* vendor/lua/* vendor/tweetnacl/* vendor/opus/*/* \
 	vendor/ogg/*/* vendor/tremor/* vendor/coo/build.zig vendor/coo/build.zig.zon vendor/coo/src/* vendor/coo/src/*/*) \
-	scripts/build-lib.sh scripts/bundle.sh
+	build.zig build.zig.zon scripts/build-lib.sh scripts/bundle.sh
 
 # every target talks to the same device or files, one at a time
 .NOTPARALLEL:
@@ -39,7 +39,7 @@ $(SPLIT): $(LIB) scripts/build-apk.sh scripts/patch_libmain.py scripts/patch_apk
 # what patches the game's ipa, on phigros.tools too: the library for each ios game of phigrospp/GAMES and the names
 # the sources may hook. no game file goes in, so CI builds the same (.github/workflows/ios.yml)
 ios: $(IOS)
-HOOKED := $(wildcard phigrospp/*.c phigrospp/lua/*.lua mods/*.lua mods/*/*.lua)
+HOOKED := $(wildcard phigrospp/*.c phigrospp/*.zig phigrospp/lua/*.lua mods/*.lua mods/*/*.lua)
 $(IOS): $(SOURCES) $(DEX) scripts/build-ios.ts
 	node scripts/build-ios.ts $@ $(HOOKED)
 
