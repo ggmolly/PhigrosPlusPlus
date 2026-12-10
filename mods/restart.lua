@@ -20,10 +20,9 @@ hook(CS.UnityEngine.SceneManagement.SceneManager, "LoadScene", { "System.String"
   end,
 })
 
+-- the lines only exist once the level starts, after "song": they're looked for on the first hold
 on("song", function()
-  progress, lines = CS.UnityEngine.Object.FindObjectOfType(CS.ProgressControl), {}
-  local all = CS.UnityEngine.Object.FindObjectsOfType(CS.JudgeLineControl)
-  for i = 0, #all - 1 do lines[all[i].index] = all[i] end
+  progress, lines = CS.UnityEngine.Object.FindObjectOfType(CS.ProgressControl), nil
 end)
 on("leave", function() progress, lines = nil, nil end)
 
@@ -31,6 +30,11 @@ on("leave", function() progress, lines = nil, nil end)
 -- lands, a drag or flick while it's held
 local function playing(x, y)
   local judge, t = progress.judgeControl, progress.nowTime
+  if not lines then
+    local all = CS.UnityEngine.Object.FindObjectsOfType(CS.JudgeLineControl)
+    lines = {}
+    for i = 0, #all - 1 do lines[all[i].index] = all[i] end
+  end
   local notes, late, early = judge.chartNoteSortByTime, CS.JudgeControl.GoodTimeRange, CS.JudgeControl.BadTimeRange
   local at = CS.UnityEngine.Camera.main:ScreenToWorldPoint({ x, y, 0 })
   local i = judge.startIndex -- about now, the notes are sorted by time
