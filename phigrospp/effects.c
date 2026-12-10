@@ -90,7 +90,6 @@ typedef struct {
   int serial;
   Chart *made;
   size_t capacity;  // the floats of a frame with every effect on
-  float *staged;    // a frame read from lua, before it's handed over
 } Handle;
 
 // the chart's effects are no more drawn, unless a newer handle took over
@@ -113,27 +112,23 @@ static int l_gc(lua_State *L) {
   l_close(L);
   Handle *h = lua_touserdata(L, 1);
   free_chart(h->made);
-  free(h->staged);
   return 0;
 }
 
-// handle:frame(time, values, n, area, stage): the chart's time in seconds, its effects on as values[1..n] (for each its
-// index, then its uniforms' floats), the play area's share of the screen's width and the stage's of its height
+// handle:frame(time, values, n, area, stage): the chart's time in seconds, its effects on as the n floats at values
+// (stage:uniforms of coo: for each its index, then its uniforms' floats), the play area's share of the screen's width
+// and the stage's of its height
 static int l_frame(lua_State *L) {
   Handle *h = luaL_checkudata(L, 1, HANDLE);
   float time = (float)luaL_checknumber(L, 2);
-  luaL_checktype(L, 3, LUA_TTABLE);
+  luaL_checktype(L, 3, LUA_TLIGHTUSERDATA);
+  const float *values = lua_touserdata(L, 3);
   lua_Integer n = luaL_checkinteger(L, 4);
   float area = (float)luaL_checknumber(L, 5), stage = (float)luaL_checknumber(L, 6);
   luaL_argcheck(L, n >= 0 && (size_t)n <= h->capacity, 4, "more values than the effects have");
-  for (lua_Integer i = 0; i < n; i++) {
-    lua_rawgeti(L, 3, i + 1);
-    h->staged[i] = (float)lua_tonumber(L, -1);
-    lua_pop(L, 1);
-  }
   pthread_mutex_lock(&lock);
   if (h->serial == shared.serial) {
-    memcpy(shared.frame, h->staged, n * sizeof *h->staged);
+    memcpy(shared.frame, values, n * sizeof *values);
     shared.floats = n, shared.time = time, shared.area = area, shared.stage = stage;
     atomic_store(&pending, n > 0 || shared.fresh);
   }
@@ -187,7 +182,6 @@ static int l_effects(lua_State *L) {
     h->capacity += 1 + e->floats;
   }
   c->frame = malloc(h->capacity * sizeof *c->frame);
-  h->staged = malloc(h->capacity * sizeof *h->staged);
   float *frame = malloc(h->capacity * sizeof *frame), *old;
   pthread_mutex_lock(&lock);
   free_chart(shared.chart);

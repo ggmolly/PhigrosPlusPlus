@@ -27,6 +27,8 @@ local BRUSH = 30 -- the layer of the discs a brush stamps, which only its own ca
 local EFFECTS, UNIFORMS, FILES, SHADER = 1024, 32, 32, 64 << 10
 local FLOATS = { float = 1, vec2 = 2, vec4 = 4 } -- by the type of a uniform with a default
 local ZERO = { 0, 0, 0, 0 } -- what a uniform an effect doesn't set is, as long as its floats
+local F = phigrospp.chart.fields -- where a line's values are in a frame of its stage
+local XYZ, RGBA = {}, {} -- filled for a write to Unity, which copies them
 
 -- charts' shader effects, which slow phones and players sensitive to flashing lights turn off
 local shaded = setting("Chart effects", true)
@@ -36,6 +38,9 @@ local shaded = setting("Chart effects", true)
 local loaded
 local looks = {} -- by ChartNote: how it looks, with `fake` for one that's never judged
 local level, drawn, hooks, made = nil, {}, {}, {}
+-- the extras' tracks worked out by coo: their values at `framed` (the song's time) in `out`, and in `seen`, at the
+-- same places, what was last written to Unity from them
+local stage, out, seen, framed
 
 -- charts.lua gives a chart it just loaded with its extras' json (nil without any) and the folder of its files. a
 -- look names its note by its place in the file, which the game is about to sort
@@ -69,6 +74,47 @@ function phigrospp.extras(chart, json, folder)
     local boxed = phigrospp.box({ width = info.screenW, height = info.screenH })
     if boxed then loaded.screenW, info.screenW = info.screenW, boxed.width end
   end
+  stage, out, seen, framed = phigrospp.chart.stage(loaded), {}, {}, nil
+end
+
+-- fills `out` at now, once a frame for paint, film and show
+local function sample(now)
+  if now ~= framed then
+    framed = now
+    stage:frame(now, out)
+  end
+end
+
+-- a value of `out`, 1 when its track has none (NaN)
+local function one(v)
+  return v == v and v or 1
+end
+
+-- whether v differs from what was last written from place k of `out`, then remembers it
+local function changed(k, v)
+  if seen[k] == v then return false end
+  seen[k] = v
+  return true
+end
+
+local function rescaled(o, x, y)
+  local a, b = changed(o + F.scaleX, x), changed(o + F.scaleY, y)
+  return a or b
+end
+
+local function recoloured(o, r, g, b)
+  local x, y, z = changed(o + F.r, r), changed(o + F.g, g), changed(o + F.b, b)
+  return x or y or z
+end
+
+local function xyz(x, y, z)
+  XYZ[1], XYZ[2], XYZ[3] = x, y, z
+  return XYZ
+end
+
+local function rgba(r, g, b, a)
+  RGBA[1], RGBA[2], RGBA[3], RGBA[4] = r, g, b, a
+  return RGBA
 end
 
 -- the screen a chart of a narrower play area is laid out on in place of `screen` (Screen or a replay's), nil when
@@ -235,7 +281,8 @@ local function draw(line)
   if not extra.alpha then return end
   -- as in Phira, a part of the screen moves with the last line naming it, the others aren't drawn
   if extra.ui and loaded.ui[extra.ui] ~= line.index + 1 then return end
-  local d = { extra = extra, own = own, x = 1, y = 1 }
+  local d = { extra = extra, own = own, x = 1, y = 1, o = line.index * F.stride }
+  for k = d.o + 1, d.o + F.stride do seen[k] = nil end
   local scale = line.transform.lossyScale
   if extra.ui then
     local part = UI[extra.ui]
@@ -293,71 +340,33 @@ hook(CS.JudgeLineControl, "Start", {
   end,
 })
 
--- the event of a list t (its line's time) is in, looked for from the one found last time
-local function find(events, t)
-  local i = events.i or 1
-  while events[i + 1] and events[i].endTime <= t do i = i + 1 end
-  while i > 1 and events[i - 1].endTime > t do i = i - 1 end
-  events.i = i
-  return events[i]
-end
-
--- an event's values and how far into it t is
-local function during(events, t)
-  local e = find(events, t)
-  return e.start, e["end"], math.min(1, math.max(0, (t - e.startTime) / (e.endTime - e.startTime)))
-end
-
-local function value(events, t)
-  if not events then return 1 end
-  local a, b, p = during(events, t)
-  return a + (b - a) * p
-end
-
--- a chart-wide value at t: a number, official events, or its default when absent
-local function number(v, default, t)
-  if type(v) == "table" then return value(v, t) end
-  return v or default
-end
-
-local function colour(events, t)
-  local from, to, p = during(events, t)
-  return from[1] + (to[1] - from[1]) * p, from[2] + (to[2] - from[2]) * p, from[3] + (to[3] - from[3]) * p
-end
-
--- what a line's text says at t: its last step that came, nothing before the first
-local function said(steps, t)
-  local i = steps.i or 0
-  while steps[i + 1] and steps[i + 1].time <= t do i = i + 1 end
-  while i > 0 and steps[i].time > t do i = i - 1 end
-  steps.i = i
-  return i > 0 and steps[i].text or ""
-end
-
 -- the level's parts, from its song on. LevelInformation's floorPositions are where each line is
 local progress, manager, speed, information
 
 -- Phira's brush stamps a disc of its radius in the line's colour, at its alpha times 2.55, each frame it's above 0,
 -- and a radius of 0 or below wipes them. a seek back starts over
-local function stamp(d, t, alpha, sx, sy)
-  local r = value(d.extra.brush, t)
-  if (r <= 0 or t < d.t) and d.view.enabled then wipe(d) end
-  d.t = t
+local function stamp(d, now, alpha, sx, sy)
+  local o = d.o
+  local r = out[o + F.brush]
+  if (r <= 0 or now < d.t) and d.view.enabled then wipe(d) end
+  d.t = now
   if r <= 0 then return end
   local red, green, blue = 1, 1, 1
-  if d.extra.color then red, green, blue = colour(d.extra.color, t) end
-  d.paint.color = { red, green, blue, math.min(1, alpha * 2.55) }
-  d.transform.localScale = { d.x * sx * r, d.y * sy * r, 1 }
+  if d.extra.color then red, green, blue = out[o + F.r], out[o + F.g], out[o + F.b] end
+  alpha = math.min(1, alpha * 2.55)
+  local tinted, faded = recoloured(o, red, green, blue), changed(o + F.alpha, alpha)
+  if tinted or faded then d.paint.color = rgba(red, green, blue, alpha) end
+  if rescaled(o, sx * r, sy * r) then d.transform.localScale = xyz(d.x * sx * r, d.y * sy * r, 1) end
   d.paint.enabled = true
   d.camera:Render()
   d.paint.enabled, d.view.enabled = false, true
 end
 
-local function paint(d, t)
-  local extra = d.extra
-  local alpha, sx, sy = value(extra.alpha, t), value(extra.scaleX, t), value(extra.scaleY, t)
-  if extra.brush then return stamp(d, t, alpha, sx, sy) end
-  d.transform.localScale = { d.x * sx, d.y * sy, 1 }
+local function paint(d, now)
+  local extra, o = d.extra, d.o
+  local alpha, sx, sy = out[o + F.alpha], one(out[o + F.scaleX]), one(out[o + F.scaleY])
+  if extra.brush then return stamp(d, now, alpha, sx, sy) end
+  if rescaled(o, sx, sy) then d.transform.localScale = xyz(d.x * sx, d.y * sy, 1) end
   if d.group then
     -- the part of the screen is scaled and turned about its points, then moved as its line is from the screen's
     -- middle, in the line's colour
@@ -365,13 +374,14 @@ local function paint(d, t)
     local angle = math.rad(d.line.eulerAngles.z)
     local c, s = math.cos(angle), math.sin(angle)
     local x, y = grow[1] + (at.x - grow[1]) * sx - turn[1], grow[2] + (at.y - grow[2]) * sy - turn[2]
-    d.group.alpha, d.transform.rotation = alpha, d.line.rotation
-    d.transform.position = { line.x + turn[1] + c * x - s * y, line.y + turn[2] + s * x + c * y, at.z }
-    if d.graphics then
-      local r, g, b = colour(extra.color, t)
+    if changed(o + F.alpha, alpha) then d.group.alpha = alpha end
+    d.transform.rotation = d.line.rotation
+    d.transform.position = xyz(line.x + turn[1] + c * x - s * y, line.y + turn[2] + s * x + c * y, at.z)
+    local r, g, b = out[o + F.r], out[o + F.g], out[o + F.b]
+    if d.graphics and recoloured(o, r, g, b) then
       for i = 0, #d.graphics - 1 do
         local graphic = d.graphics[i]
-        graphic.color = { r, g, b, graphic.color.a }
+        graphic.color = rgba(r, g, b, graphic.color.a)
       end
     end
     return
@@ -379,20 +389,20 @@ local function paint(d, t)
   -- a plain line keeps the game's colour (white, or a full combo's or an all perfect's)
   local r, g, b = 1, 1, 1
   if extra.color then
-    r, g, b = colour(extra.color, t)
+    r, g, b = out[o + F.r], out[o + F.g], out[o + F.b]
   elseif d.plain then
     local c = d.own.color
     r, g, b = c.r, c.g, c.b
   end
-  d.paint.color = { r, g, b, alpha }
-  if extra.text then
-    local text = said(extra.text, t)
-    if text ~= d.said then d.paint.text, d.said = text, text end
-  end
+  local tinted, faded = recoloured(o, r, g, b), changed(o + F.alpha, alpha)
+  if tinted or faded then d.paint.color = rgba(r, g, b, alpha) end
+  -- the text's step from 1, 0 before the first
+  local step = out[o + F.text]
+  if extra.text and changed(o + F.text, step) then d.paint.text = step > 0 and extra.text[step].text or "" end
   -- a GIF shows the frame at its loops played times its length, modulo it (Phira's get_prog_frame)
   local frames = d.frames
   if frames and frames[2] and frames.length > 0 then
-    local ms, i = math.floor(math.max(0, value(extra.gif, t)) * frames.length) % frames.length, 1
+    local ms, i = math.floor(math.max(0, one(out[o + F.gif])) * frames.length) % frames.length, 1
     while ms >= frames.delays[i] do ms, i = ms - frames.delays[i], i + 1 end
     if i ~= d.frame then d.paint.sprite, d.frame = frames[i], i end
   end
@@ -437,8 +447,9 @@ local function frame(v)
   v.view.texture, v.view.uvRect = texture, uv
 end
 
--- a video shows from its time to its end, following the song's clock, speed and pauses
-local function film(v, now, t)
+-- a video shows from its time to its end, following the song's clock, speed and pauses. its alpha and dim are at k
+-- and k + 1 of `out`
+local function film(v, now, k)
   local player = v.player
   local e = now - v.time * 1.875 / loaded.lines[1].bpm
   local on = player.isPrepared and e >= 0 and e < player.length
@@ -453,8 +464,10 @@ local function film(v, now, t)
   if not on then return end
   if math.abs(player.time - e) > JUMPED then player.time = e end
   player.externalReferenceTime, player.playbackSpeed = e, progress.audioSource.audioSource.pitch
-  local light = 1 - number(v.dim, 0, t)
-  v.view.color = { light, light, light, number(v.alpha, 1, t) }
+  local alpha, dark = one(out[k]), out[k + 1]
+  dark = dark == dark and dark or 0
+  local faded, dimmed = changed(k, alpha), changed(k + 1, dark)
+  if faded or dimmed then v.view.color = rgba(1 - dark, 1 - dark, 1 - dark, alpha) end
 end
 
 -- a note's own hit sounds, decoded once from the chart's folder. poll raises for a file that can't be: its job is
@@ -510,8 +523,9 @@ local function read(path)
   return #text <= SHADER and text or nil
 end
 
--- the chart's effects and shaders handed to effects.c, nil when none can be drawn. an effect's uniforms: its shader's
--- defaults, its vars (one replaces a default as large), then zero for the vars its shader's other effects set
+-- the chart's effects and shaders handed to effects.c and the stage, nil when none can be drawn. an effect's
+-- uniforms: its shader's defaults, its vars (one replaces a default as large), then zero for the vars its shader's
+-- other effects set
 local function shading()
   local sources, shaders, list, files = {}, {}, {}, 0
   -- an effect's shader as { its place in sources, its defaults, the vars (no default) its effects set by name = floats
@@ -567,34 +581,16 @@ local function shading()
       kept[#kept + 1] = e
     end
   end
-  local handle = kept[1] and phigrospp.effects(sources, kept)
-  return handle and { handle = handle, list = kept, values = {} }
+  if not kept[1] then return end
+  stage:shading(kept)
+  return phigrospp.effects(sources, kept)
 end
 
--- the effects on at t (the lines' time) and their uniforms' values, drawn over the next frames. as Phira, they keep
--- the song's time: paused, they stay as they are, and a replay seeking or played faster moves them along
-local function shade(now, t)
-  local s, n = loaded.shading, 0
-  local values = s.values
-  for i, e in ipairs(s.list) do
-    if e.start <= t and t < e["end"] then
-      n = n + 1
-      values[n] = i
-      for _, u in ipairs(e.uniforms) do
-        local floats, events = u[2], u.events
-        if not events then
-          for k = 1, floats do values[n + k] = u.value[k] end
-        elseif floats == 1 then
-          values[n + 1] = value(events, t)
-        else
-          local a, b, p = during(events, t)
-          for k = 1, floats do values[n + k] = a[k] + (b[k] - a[k]) * p end
-        end
-        n = n + floats
-      end
-    end
-  end
-  s.handle:frame(now, values, n, loaded.area or 1, phigrospp.band())
+-- the effects on at now and their uniforms' values, drawn over the next frames. as Phira, they keep the song's time:
+-- paused, they stay as they are, and a replay seeking or played faster moves them along
+local function shade(now)
+  local values, n = stage:uniforms(now)
+  loaded.shading:frame(now, values, n, loaded.area or 1, phigrospp.band())
 end
 
 on("update", function()
@@ -604,31 +600,18 @@ on("update", function()
   if loaded.aspect and loaded.listed and not loaded.barred then bars() end
   if not (drawn[1] or loaded.listed and (loaded.videos or loaded.shading)) then return end
   local now = level.progressControl.nowTime
-  for _, d in ipairs(drawn) do paint(d, now * d.extra.bpm / 1.875) end
+  sample(now)
+  for _, d in ipairs(drawn) do paint(d, now) end
   if not loaded.listed then return end
-  local t = now * loaded.lines[1].bpm / 1.875 -- the lines' time, which every line with chart-wide keys shares
   if loaded.videos then
-    for _, v in ipairs(loaded.videos) do film(v, now, t) end
+    local videos = #loaded.lines * F.stride
+    for i, v in ipairs(loaded.videos) do film(v, now, videos + 2 * i - 1) end
   end
-  if loaded.shading then shade(now, t) end
+  if loaded.shading then shade(now) end
 end)
 
 local PLAIN = {} -- the look of a note without one
 local widths = {} -- by note control: its width before its look and line changed it
-
--- a line's control curve at distance d: linear between its points, held past both ends
-local function curve(points, d)
-  if not points then return 1 end
-  local lo, hi = 1, #points
-  if d <= points[lo][1] then return points[lo][2] end
-  if d >= points[hi][1] then return points[hi][2] end
-  while hi - lo > 1 do
-    local mid = (lo + hi) // 2
-    if points[mid][1] <= d then lo = mid else hi = mid end
-  end
-  local a, b = points[lo], points[hi]
-  return a[2] + (b[2] - a[2]) * (d - a[1]) / (b[1] - a[1])
-end
 
 -- the game copies a hit effect from its prefab: a note with a hit tint gets it from a copy in that colour, kept
 -- behind the camera and from ending as skin.lua's are (a skin's copy is copied too)
@@ -666,12 +649,13 @@ local function show(control, names)
     local d = note.floorPosition - information.floorPositions[index]
     local at = d + (not hold and look.yOffset and look.yOffset / note.speed or 0)
     if curves then
-      k, size, fade = curve(curves.speed, at), curve(curves.size, at), curve(curves.alpha, at)
-      if not hold then x = curve(curves.x, at) end
+      local across
+      k, size, fade, across = stage:control(index + 1, at)
+      if not hold then x = across end
     end
     if extra.incline and not hold then
-      if extra.at ~= now then extra.at, extra.tilt = now, math.sin(math.rad(value(extra.incline, now * extra.bpm / 1.875))) end
-      x = x * (1 - 1.5 * extra.tilt * (d * note.speed * k + (look.yOffset or 0)))
+      sample(now)
+      x = x * (1 - 1.5 * out[index * F.stride + F.tilt] * (d * note.speed * k + (look.yOffset or 0)))
     end
   end
   if look.yOffset or k ~= 1 or x ~= 1 then
@@ -693,9 +677,8 @@ local function show(control, names)
   end
   local hide, hidden = extra.hide, false
   if hide then
-    local at = now * extra.bpm / 1.875
-    local span = find(hide, at)
-    hidden = span.startTime <= at and at < span.endTime
+    sample(now)
+    hidden = out[index * F.stride + F.hidden] == 1
   end
   -- a line Phira draws its notes behind doesn't fade them past their time
   local kept = extra.below and not hold and now > note.realTime
@@ -900,7 +883,7 @@ on("leave", function()
     for _, s in pairs(loaded.sounds or {}) do
       if s.job then s.job:cancel() elseif s.pointer then s.pointer:Unload() end
     end
-    if loaded.shading then loaded.shading.handle:close() end
+    if loaded.shading then loaded.shading:close() end
   end
-  loaded, looks, level, drawn, hooks, made, widths, copies = nil, {}, nil, {}, {}, {}, {}, {}
+  loaded, looks, level, drawn, hooks, made, widths, copies, stage = nil, {}, nil, {}, {}, {}, {}, {}, nil
 end)
