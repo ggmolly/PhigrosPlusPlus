@@ -16,13 +16,21 @@ local DELAY = 2 -- seconds of a followed stream kept ahead of what plays, so fra
 
 if IO.Directory.Exists(ONLINE) then IO.Directory.Delete(ONLINE, true) end
 
+-- the replay as it's uploaded, signed with the player's key. what's signed starts with the file's version
+function file.sign(data)
+  local identity = phigrospp.identity
+  return data .. identity.public() .. identity.sign(("phigros++ replay v%d"):format(file.header(data).version) .. "\0" .. data)
+end
+
 local record = setting("Record replays", true)
 
 local level, mode = UE.Object.FindObjectOfType(CS.LevelControl) -- the song a reload comes during, which isn't recorded
 local armed, watchNext -- the replay the next song start watches
 local whose -- the name#number of the player of the replay started by watch()
 local judged = {} -- the replays (by path) played through once since the game started, see on("song")
-local recorded, events, timed, kept -- recording, its hits' timing, and the play just kept until its result screen compares it with the record
+-- the play's recorder (from its song or restart to leaving it), its hits' timing, and the play just kept until its
+-- result screen compares it with the record
+local rec, timed, kept
 local playback, serving, touching, hooks, simulating, enabled, cross -- watching
 local followed -- the stream of another player's play being followed: { player =, header =, frames =, over = }
 
@@ -52,7 +60,7 @@ end
 -- from on("song") on: its frames are only served once the replay plays
 function replaying() return mode == "watch" end
 
--- what every replay was played with, read once: see replayfile.lua's header
+-- what every replay was played with, read once: see the header of coo's replay
 local environment, game
 
 local function gameVersion()
@@ -468,7 +476,7 @@ on("song", function(chart)
     print(("replay: watching %s, %d frames"):format(path or followed.player, #frames))
   else
     if phigrospp.charts.custom(chart.id) or phigrospp.modifiers.play() ~= 0 then protect(false) else unprotect() end
-    mode, recorded, events, timed = "record", {}, {}, { sum = 0, n = 0 }
+    mode, rec, timed = "record", file.recorder(), { sum = 0, n = 0 }
   end
 end)
 
@@ -477,10 +485,9 @@ on("update", function()
   if not mode or not level.progressControl.isPlaying then return end
   local progress = level.progressControl
   if mode == "record" then
-    recorded[#recorded + 1] = { t = progress.nowTime, dt = Time.deltaTime, touches = readTouches(),
-      udt = Time.unscaledDeltaTime, scale = Time.timeScale, real = Time.realtimeSinceStartup,
-      music = progress.audioSource.audioSource.time, mono = math.floor(now() * 1e6 + 0.5),
-      dsp = math.floor(UE.AudioSettings.dspTime * 1e6 + 0.5), focus = UE.Application.isFocused }
+    rec:push(progress.nowTime, Time.deltaTime, readTouches(), Time.unscaledDeltaTime, Time.timeScale,
+      Time.realtimeSinceStartup, progress.audioSource.audioSource.time, math.floor(now() * 1e6 + 0.5),
+      math.floor(UE.AudioSettings.dspTime * 1e6 + 0.5), UE.Application.isFocused)
     return
   end
   local p = playback
@@ -542,15 +549,15 @@ on("update", function()
 end)
 
 -- nothing is recorded while paused, the replay knows when it was
-for _, kind in ipairs({ "pause", "resume" }) do
-  on(kind, function()
-    if mode == "record" then events[#events + 1] = { kind = kind, frame = #recorded, mono = math.floor(now() * 1e6 + 0.5) } end
+for kind, name in ipairs({ "pause", "resume" }) do
+  on(name, function()
+    if mode == "record" then rec:event(kind, math.floor(now() * 1e6 + 0.5)) end
   end)
 end
 
 -- a play restarted in place is recorded from its new start
 on("restart", function()
-  if mode == "record" then recorded, events, timed = {}, {}, { sum = 0, n = 0 } end
+  if mode == "record" then rec, timed = file.recorder(), { sum = 0, n = 0 } end
 end)
 
 -- the play's timing accuracy as phigros.tools counts it (web/src/judge.ts's timingAccuracy): taps and holds hit, a
@@ -585,7 +592,7 @@ local function header(result, streamed)
   local chart, mods, seed = playing(), phigrospp.modifiers.play()
   local source = not streamed and phigrospp.charts.source(chart.id, chart.difficulty) or NOWHERE
   local h = { id = chart.id, difficulty = chart.difficulty, width = Screen.width, height = Screen.height,
-    date = os.time(), duration = recorded[#recorded].t, accuracy = result.accuracy,
+    date = os.time(), duration = rec:time(), accuracy = result.accuracy,
     offset = level.progressControl._offset, mirror = chart.mirror and 1 or 0,
     challenge = level.progressControl._inChallengeMode and 1 or 0, mods = mods, seed = seed, site = source.site,
     chart = source.id, hash = source.hash, skin = streamed and "" or phigrospp.skins() }
@@ -599,12 +606,8 @@ end
 -- the frames recorded after the first `from` as a replay of their own with their pauses, and how many are recorded
 -- now: a play is streamed with it (rooms). nil while nothing new was
 function phigrospp.replay.chunk(from)
-  if mode ~= "record" or #recorded <= from then return nil, from end
-  local moved = {}
-  for _, e in ipairs(events) do
-    if e.frame >= from and e.frame < #recorded then moved[#moved + 1] = { kind = e.kind, frame = e.frame - from, mono = e.mono } end
-  end
-  return file.encode(header(stats(), true), table.move(recorded, from + 1, #recorded, 1, {}), moved), #recorded
+  if mode ~= "record" or rec:count() <= from then return nil, from end
+  return rec:chunk(header(stats(), true), from), rec:count()
 end
 
 -- a watched replay checks it gave the recorded result, a recorded play is written with its result (when it's on)
@@ -632,9 +635,9 @@ on("finish", function(result)
     local score = r.header.mods == 0 and r.header.hash == h.hash and r.header.score
     beaten = beaten or score and (score > h.score or score == h.score and not sharp)
   end
-  local path, data = ("%s/%d.pigeon"):format(dir, h.date), file.encode(h, recorded, events)
+  local path, data = ("%s/%d.pigeon"):format(dir, h.date), rec:encode(h)
   phigrospp.write(path, data)
-  print(("replay: %s, %d frames, %d bytes"):format(path, #recorded, #data))
+  print(("replay: %s, %d frames, %d bytes"):format(path, rec:count(), #data))
   phigrospp.emit("replays", path)
   if mods == 0 then
     kept = { path = path, score = h.score, chart = chart, sharp = sharp }
@@ -688,7 +691,7 @@ on("leave", function()
     phigrospp.frameRate()
   end
   unserve()
-  mode = nil
+  mode, rec = nil, nil
 end)
 
 -- the song list's Play plays the player's picks
