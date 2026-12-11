@@ -109,8 +109,9 @@ local function send(method, path, body, done, again)
   local message = string.pack("<i8", stamp) .. body
   local signature = identity.sign(DOMAIN .. ("%s %s\n"):format(method, path) .. message)
   phigrospp.request(method, path, identity.public() .. signature .. message, function(status, response)
-    if status == 409 and not again then
-      stamp = math.max(stamp, math.tointeger(tonumber(response:match("\"last\":%s*(%d+)"))))
+    local last = status == 409 and not again and response:match("\"last\":%s*(%d+)")
+    if last then
+      stamp = math.max(stamp, tonumber(last))
       return send(method, path, body, done, true)
     end
     table.remove(queue, 1)
