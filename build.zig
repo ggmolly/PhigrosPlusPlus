@@ -4,12 +4,14 @@ const std = @import("std");
 const Translator = @import("translate_c").Translator;
 
 // the files of phigrospp/ ported to zig: <name>.zig replaces <name>.c and root.zig imports it
-const PORTED = [_][]const u8{ "effects", "gles", "bundle", "metal", "media", "android", "ios", "sync", "gif" };
+const PORTED = [_][]const u8{ "effects", "gles", "bundle", "metal", "media", "android", "ios", "sync", "gif", "phigrospp" };
 
 // the c files of phigrospp/ per platform, log.c being the one never ported
 const SHARED = [_][]const u8{ "phigrospp", "sync", "bundle", "media", "gif", "effects" };
 const ANDROID = [_][]const u8{ "android", "gles" };
 const IOS = [_][]const u8{ "ios", "metal", "log" };
+// the hooks phigrospp_thunks (thunks.S) has room for
+const THUNKS = 1024;
 
 // the vendored c: github.com/lua/lua at v5.4.7, github.com/xiph/opus at v1.6.1 (the linker drops all but the decoder),
 // github.com/xiph/ogg at v1.3.6 (the pages tremor reads its packets from) and gitlab.xiph.org/xiph/tremor at 820fb3237e
@@ -110,6 +112,7 @@ pub fn build(b: *std.Build) void {
     const config = b.addOptions();
     config.addOption([]const u8, "game", game);
     config.addOption(u32, "native", std.fmt.parseInt(u32, std.mem.trim(u8, native, " \n"), 10) catch std.debug.panic("-Dnative: {s}", .{native}));
+    config.addOption(usize, "thunks", THUNKS);
     root.addImport("config", config.createModule());
     root.addAnonymousImport("phigrospp.bundle", .{ .root_source_file = b.path("build/phigrospp.bundle") });
 
@@ -131,7 +134,7 @@ pub fn build(b: *std.Build) void {
     }) catch @panic("OOM");
     for (INCLUDES) |dir| root.addIncludePath(b.path(dir));
     root.addCSourceFiles(.{ .files = sources.items, .flags = flags });
-    root.addCMacro("THUNKS", "1024");
+    root.addCMacro("THUNKS", b.fmt("{d}", .{THUNKS}));
     root.addAssemblyFile(b.path("phigrospp/thunks.S"));
     const objects = b.addLibrary(.{ .name = "phigrospp", .root_module = root });
     objects.setLibCFile(.{ .cwd_relative = libc });

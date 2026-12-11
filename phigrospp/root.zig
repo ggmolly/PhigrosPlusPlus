@@ -15,6 +15,7 @@ comptime {
     if (!old.media) _ = @import("media.zig");
     if (builtin.os.tag != .ios and !old.android) _ = @import("android.zig");
     if (builtin.os.tag == .ios and !old.ios) _ = @import("ios.zig");
+    if (!old.phigrospp) _ = @import("phigrospp.zig");
 }
 
 pub const std_options: std.Options = .{ .logFn = log };
