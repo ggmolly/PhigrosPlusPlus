@@ -8,6 +8,7 @@ comptime {
     _ = @import("coo");
     if (!old.effects) _ = @import("effects.zig");
     if (builtin.os.tag != .ios and !old.gles) _ = @import("gles.zig");
+    if (!old.sync) _ = @import("sync.zig");
     if (!old.bundle) _ = @import("bundle.zig");
     if (builtin.os.tag == .ios and !old.metal) _ = @import("metal.zig");
     if (!old.media) _ = @import("media.zig");

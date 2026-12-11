@@ -4,7 +4,7 @@ const std = @import("std");
 const Translator = @import("translate_c").Translator;
 
 // the files of phigrospp/ ported to zig: <name>.zig replaces <name>.c and root.zig imports it
-const PORTED = [_][]const u8{ "effects", "gles", "bundle", "metal", "media", "android", "ios" };
+const PORTED = [_][]const u8{ "effects", "gles", "bundle", "metal", "media", "android", "ios", "sync" };
 
 // the c files of phigrospp/ per platform, log.c being the one never ported
 const SHARED = [_][]const u8{ "phigrospp", "sync", "bundle", "media", "gif", "effects" };
