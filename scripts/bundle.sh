@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# writes build/phigrospp.bundle (see bundle.c): the core lua in load order, the recovery words, the file picker's dex
+# writes build/phigrospp.bundle (see bundle.zig): the core lua in load order, the recovery words, the file picker's dex
 # (make builds it), Phira's shader presets and the built-in mods, behind a "phigros++ <native> <version>
 # <platform>:<game>... hooks:<version>" line
 # and the size of the files, which follow as raw deflate. build-lib.sh and release.sh run this

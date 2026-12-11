@@ -1,8 +1,0 @@
-.{
-    .name = .bundle_check,
-    .version = "0.0.0",
-    .fingerprint = 0xa7d619b8e6ea8b39,
-    .minimum_zig_version = "0.17.0",
-    .dependencies = .{ .coo = .{ .path = "../../vendor/coo" } },
-    .paths = .{""},
-}

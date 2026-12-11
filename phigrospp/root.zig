@@ -1,21 +1,22 @@
-//! the zig of libphigrospp: each file exports the c symbols of the .c of the same name, listed in build.zig's PORTED
+//! the zig of libphigrospp, each file exporting the symbols the others call
 const std = @import("std");
 const builtin = @import("builtin");
-// old.<name>: -Dold named it, its .c is built in place of its .zig
-const old = @import("old");
 
 comptime {
     _ = @import("coo");
-    if (!old.gif) _ = @import("gif.zig");
-    if (!old.effects) _ = @import("effects.zig");
-    if (builtin.os.tag != .ios and !old.gles) _ = @import("gles.zig");
-    if (!old.sync) _ = @import("sync.zig");
-    if (!old.bundle) _ = @import("bundle.zig");
-    if (builtin.os.tag == .ios and !old.metal) _ = @import("metal.zig");
-    if (!old.media) _ = @import("media.zig");
-    if (builtin.os.tag != .ios and !old.android) _ = @import("android.zig");
-    if (builtin.os.tag == .ios and !old.ios) _ = @import("ios.zig");
-    if (!old.phigrospp) _ = @import("phigrospp.zig");
+    _ = @import("phigrospp.zig");
+    _ = @import("gif.zig");
+    _ = @import("effects.zig");
+    _ = @import("sync.zig");
+    _ = @import("bundle.zig");
+    _ = @import("media.zig");
+    if (builtin.os.tag == .ios) {
+        _ = @import("ios.zig");
+        _ = @import("metal.zig");
+    } else {
+        _ = @import("android.zig");
+        _ = @import("gles.zig");
+    }
 }
 
 pub const std_options: std.Options = .{ .logFn = log };

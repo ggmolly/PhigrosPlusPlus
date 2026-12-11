@@ -9,7 +9,7 @@ LIB := build/libphigrospp.so
 DEX := build/picker.dex
 SPLIT := out/split_config.arm64_v8a.apk
 IOS := build/phigrospp.ios
-SOURCES := $(wildcard phigrospp/* phigrospp/lua/* phigrospp/shaders/* mods/* mods/*/* vendor/lua/* vendor/tweetnacl/* vendor/opus/*/* \
+SOURCES := $(wildcard phigrospp/* phigrospp/lua/* phigrospp/shaders/* mods/* mods/*/* vendor/lua/* vendor/opus/*/* \
 	vendor/ogg/*/* vendor/tremor/* vendor/coo/build.zig vendor/coo/build.zig.zon vendor/coo/src/* vendor/coo/src/*/*) \
 	build.zig build.zig.zon scripts/build-lib.sh scripts/bundle.sh
 

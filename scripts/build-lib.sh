@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 # usage: build-lib.sh <apks folder | ios:<version>>, builds the library (build.zig) with the tools of shell.nix (make
 # runs this): build/libphigrospp.so against the android ndk for the game of a folder of apks, build/libphigrospp.dylib
-# against the ios sdk for a version of the ios game, without any of its files. OLD=<names> builds those ported files
-# from their .c (build.zig's -Dold)
+# against the ios sdk for a version of the ios game, without any of its files
 set -euo pipefail
 GAME=${1:?usage: build-lib.sh <apks folder | ios:<version>>}
 MOD=$(dirname "$(dirname "$(realpath "$0")")")
@@ -79,19 +78,12 @@ fi
 grep -qx "$PLATFORM:$GAME" "$SRC/GAMES" || { echo "add $PLATFORM:$GAME to phigrospp/GAMES" >&2; exit 1; }
 
 "$MOD/scripts/bundle.sh"
-node -e '
-  const fs = require("fs");
-  const [bundle, key] = process.argv.slice(1);
-  const bytes = (data) => [...data].join(",");
-  process.stdout.write(`static const char builtin[] = {${bytes(fs.readFileSync(bundle))},0};\n`);
-  process.stdout.write(`static const unsigned char release_key[] = {${bytes(Buffer.from(fs.readFileSync(key, "ascii").trim(), "hex"))}};\n`);
-' "$OUT/phigrospp.bundle" "$SRC/release.pub" > "$OUT/bundle.h"
 
 # zig has no libc for these targets: libc.txt points it at the ndk's or the sdk's
 printf 'include_dir=%s\nsys_include_dir=%s\ncrt_dir=%s\ncc_dir=%s\nmsvc_lib_dir=\nkernel32_lib_dir=\ndarwin_sdk_dir=%s\n' \
   "$INCLUDE" "$SYS_INCLUDE" "$CRT" "$CRT" "$DARWIN" > "$OUT/libc-$PLATFORM.txt"
 (cd "$MOD" && zig build "${ZIG[@]}" -Dlibc-file="$OUT/libc-$PLATFORM.txt" "${CC[@]/#/-Dcc=}" "${LIBS[@]/#/-Dlib=}" \
-  -Dgame="$GAME" -Dnative="$(cat "$SRC/NATIVE")" ${OLD:+-Dold=$OLD} --cache-dir "$OUT/zig-cache" --prefix "$OUT/zig-$PLATFORM")
+  -Dgame="$GAME" -Dnative="$(cat "$SRC/NATIVE")" --cache-dir "$OUT/zig-cache" --prefix "$OUT/zig-$PLATFORM")
 # the symbols stay in build/libphigrospp.sym.*, for make profile to name its functions
 cp "$OUT/zig-$PLATFORM/lib/$LIB" "$OUT/${LIB/./.sym.}"
 llvm-strip --strip-all -o "$OUT/$LIB" "$OUT/${LIB/./.sym.}"
