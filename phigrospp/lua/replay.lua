@@ -560,7 +560,7 @@ on("restart", function()
   if mode == "record" then rec, timed = file.recorder(), { sum = 0, n = 0 } end
 end)
 
--- the play's timing accuracy as phigros.tools counts it (web/src/judge.ts's timingAccuracy): taps and holds hit, a
+-- the play's timing accuracy as phigros.tools counts it (timingAccuracy of coo's src/judge/root.zig): taps and holds hit, a
 -- hold by its head, 100 when all are on time and 0 at the edge of a bad of normal play (challenge mode too) or Easy
 local TIMED = { tap = true, hold = true }
 on("hit", function(hit)

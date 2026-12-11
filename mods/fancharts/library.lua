@@ -41,7 +41,7 @@ function L.song(e)
 end
 
 -- a chart's folder out of what was downloaded, as { name = data }. an error says why it can't be made. its chart
--- becomes a .phc as official() of web/src/fan/chart.ts makes it, the package being what its site unpacked
+-- becomes a .phc as official() of coo's src/fan/root.zig makes it, the package being what its site unpacked
 local function build(source, e, bodies)
   local got = source.unpack(e, bodies)
   local files = got.files

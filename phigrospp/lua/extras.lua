@@ -727,7 +727,7 @@ local function unswap()
 end
 
 -- Phira's judge area divides a touch's distance along the line to a note by its reach: taps, holds starting and
--- flicks within a second are moved toward the finger for its test, the same sums as web/src/judge.ts
+-- flicks within a second are moved toward the finger for its test, the same sums as coo's src/judge/root.zig
 local function near(_, finger)
   local list, now = loaded.reaches, progress.nowTime
   local i = list.i or 1
