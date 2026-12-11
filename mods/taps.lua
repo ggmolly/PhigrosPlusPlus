@@ -2,23 +2,24 @@
 -- fades out where it ended, and a finger leaves a trail that fades behind it
 
 local UE = CS.UnityEngine
-local SIZE, OUTLINE, COUNT, FADE, TRAIL = 110, 14, 10, 0.35, 0.2 -- pixels, pixels, squares, seconds, seconds
+-- of the screen's height, of the screen's height, squares, seconds, seconds
+local SIZE, OUTLINE, COUNT, FADE, TRAIL = 0.05, 0.0065, 10, 0.35, 0.2
 -- by TouchPhase: began, moved, stationary, ended, canceled
 local COLOURS = { [0] = { 1, 0.85, 0.3 }, { 1, 1, 1 }, { 1, 1, 1 }, { 1, 1, 1 }, { 1, 1, 1 } }
 local SHADOW = { 0, 0, 0, 0.55 }
 local HIDDEN = { 0, 0, 0, 0 }
 
-local canvas, squares, segments = nil, nil, nil
+local canvas, squares, segments, size = nil, nil, nil, nil
 local fading = {}
 local trails = {} -- the points of each finger's path by id, oldest first: { x, y, at }
 
-local function square(parent, size)
+local function square(parent, side)
   local image = UE.GameObject("phigrospp-tap"):AddComponent(UE.UI.Image)
   image.transform:SetParent(parent, false)
   image.raycastTarget = false
   image.color = HIDDEN
   local t = image.transform
-  t.anchorMin, t.anchorMax, t.sizeDelta, t.localEulerAngles = { 0, 0 }, { 0, 0 }, { size, size }, { 0, 0, 45 }
+  t.anchorMin, t.anchorMax, t.sizeDelta, t.localEulerAngles = { 0, 0 }, { 0, 0 }, { side, side }, { 0, 0, 45 }
   return image
 end
 
@@ -28,8 +29,9 @@ local function build()
   canvas = go:AddComponent(UE.Canvas)
   canvas.renderMode = 0 -- ScreenSpaceOverlay
   canvas.sortingOrder = 32767
-  squares, segments = {}, {}
-  for i = 1, COUNT do squares[i] = { shadow = square(go.transform, SIZE + OUTLINE), fill = square(go.transform, SIZE) } end
+  squares, segments, size = {}, {}, UE.Screen.height * SIZE
+  local outline = UE.Screen.height * OUTLINE
+  for i = 1, COUNT do squares[i] = { shadow = square(go.transform, size + outline), fill = square(go.transform, size) } end
 end
 
 -- the segments are drawn under the squares, a new one goes to the back
@@ -82,7 +84,7 @@ on("update", function()
       local image = segment(drawn)
       image.color = { 1, 1, 1, 0.5 * fade }
       local rect = image.transform
-      rect.sizeDelta, rect.anchoredPosition = { math.sqrt(dx * dx + dy * dy), SIZE * 0.5 * fade }, { (a.x + b.x) / 2, (a.y + b.y) / 2 }
+      rect.sizeDelta, rect.anchoredPosition = { math.sqrt(dx * dx + dy * dy), size * 0.5 * fade }, { (a.x + b.x) / 2, (a.y + b.y) / 2 }
       rect.localEulerAngles = { 0, 0, math.deg(math.atan(dy, dx)) }
     end
   end
