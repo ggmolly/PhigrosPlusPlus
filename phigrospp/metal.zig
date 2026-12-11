@@ -1,7 +1,8 @@
-//! a chart's shader effects on ios: gles.c's passes in metal, drawn in a command buffer of their own as unity presents
+//! a chart's shader effects on ios: gles.zig's passes in metal, in a command buffer of their own as unity presents
 //! a frame (swizzled, which writes no code). metal takes no GLSL: glslang and SPIRV-Cross make it MSL first
 const std = @import("std");
 const c = @import("c");
+const fx = @import("effects.zig");
 
 const Id = ?*anyopaque;
 const Sel = ?*anyopaque;
@@ -76,7 +77,7 @@ const FLOAT4 = 6;
 const UNIFORMS = 4096; // the most bytes setFragmentBytes takes
 const SAMPLERS = 16; // the textures a shader may read, each the screen (metal's most samplers)
 
-// Phira's vertex shader as gles.c's, upside down: the targets keep the stage's bottom row first, so that uv and
+// Phira's vertex shader as gles.zig's, upside down: the targets keep the stage's bottom row first, so that uv and
 // gl_FragCoord read them as in GL. grab copies the screen's stage into a target, show a target back onto it
 const BUILT_IN =
     \\#include <metal_stdlib>
@@ -102,7 +103,7 @@ const BUILT_IN =
 
 // the render thread's own: the chart it draws and the objects drawing it, made for the screen's pixel format
 const Gpu = struct {
-    chart: [*c]c.Chart = null,
+    chart: [*c]fx.Chart = null,
     pipelines: [*]Id = undefined, // by source, nil for one that can't be made
     builtins: [*][3]c_int = undefined, // where each one's uniforms have time, screenSize and UVScale
     sizes: [*]c_ulong = undefined, // of each one's uniforms
@@ -407,9 +408,9 @@ fn viewport(x: c_int, y: c_int, width: c_int, height: c_int) Viewport {
 
 // the screen's stage is copied into a target, then each pass reads the target the last one drew and draws into the
 // other, and the last target is shown. passes over the play area draw only there, global ones over the whole stage
-fn draw(buffer: Id, screen: Id, f: *const c.Frame, count: c_int, width: c_int, height: c_int) void {
+fn draw(buffer: Id, screen: Id, f: *const fx.Frame, count: c_int, width: c_int, height: c_int) void {
     const chart = f.chart;
-    const p = c.place(f, width, height);
+    const p = fx.place(f, width, height);
     const top: c_uint = @bitCast(p.top);
     var from: usize = 0;
     if (width != gpu.width or p.rows != gpu.height) resize(get(screen, "device"), width, p.rows);
@@ -444,12 +445,12 @@ var passing: std.atomic.Value(Id) = .init(nil);
 
 // draws the effects over a drawable in a command buffer of unity's queue, true when they were (it then presents it)
 fn effects(queue: Id, drawable: Id) bool {
-    var f: c.Frame = undefined;
-    if (!c.take_frame(&f)) return false;
+    var f: fx.Frame = undefined;
+    if (!fx.take_frame(&f)) return false;
     const pool = objc_autoreleasePoolPush();
     if (f.fresh) {
         release();
-        c.free_chart(f.left);
+        fx.free_chart(f.left);
     }
     gpu.chart = f.chart;
     const screen = get(drawable, "texture");
@@ -461,7 +462,7 @@ fn effects(queue: Id, drawable: Id) bool {
     } else if (f.chart != null) {
         if (gpu.built and gpu.format != format) release();
         if (!gpu.built) build(get(screen, "device"), format);
-        count = c.order(&f);
+        count = fx.order(&f);
     }
     if (count != 0) {
         const buffer = get(queue, "commandBuffer");
@@ -495,7 +496,7 @@ fn present(drawable: Id, selector: Sel) callconv(.c) void {
 var done = false;
 
 // the command buffers' class is only known by making one
-export fn swizzle_present() void {
+pub fn swizzle_present() void {
     if (done) return;
     done = true;
     const default: ?*anyopaque = @ptrFromInt(std.math.maxInt(usize) - 1); // RTLD_DEFAULT on darwin

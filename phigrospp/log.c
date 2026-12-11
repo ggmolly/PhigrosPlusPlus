@@ -1,9 +1,9 @@
-// log_line, ios's LOGI and LOGE, in c as zig can't define a variadic function. zig's own log (root.zig) calls it too
+// log_line, ios's log, in c as zig can't define a variadic function and os_log_with_type is a macro. root.zig calls it
 #include <os/log.h>
 #include <stdarg.h>
+#include <stdbool.h>
+#include <stdio.h>
 #include <stdlib.h>
-
-#include "phigrospp.h"
 
 // log.txt in the folder too: reading the system log needs a computer and a cable
 FILE *log_file;

@@ -1,7 +1,8 @@
 //! a chart's shader effects on android: Phira's full-screen passes run over each frame on unity's render thread,
-//! before eglSwapBuffers shows it (android.c)
+//! before eglSwapBuffers shows it (android.zig)
 const std = @import("std");
 const c = @import("c");
+const fx = @import("effects.zig");
 
 // Phira's vertex shader (prpr/src/core/effect.rs) over a quad from (0, 0) to (1, 1): `uv` spans the part of the stage
 // drawn over, (0, 0) at its bottom left
@@ -19,7 +20,7 @@ const QUAD = [_]c.GLfloat{ 0, 0, 1, 0, 0, 1, 1, 1 };
 
 // the render thread's own: the chart it draws, and the objects drawing it in the context they live in
 var gpu: struct {
-    chart: ?*c.Chart = null,
+    chart: ?*fx.Chart = null,
     programs: ?[*]c.GLuint = null, // by source, 0 for one that doesn't compile
     builtins: ?[*][3]c.GLint = null, // where each program has time, screenSize and UVScale
     vertex: c.GLuint = 0,
@@ -205,9 +206,9 @@ fn resize(width: c_int, height: c_int) void {
 
 // the screen's stage is copied into a target, then each pass reads the target the last one drew and draws into the
 // other, the last one onto the screen. passes over the play area draw only there, global ones over the whole stage
-fn draw(f: *const c.Frame, count: usize, width: c_int, height: c_int) void {
-    const ch: *const c.Chart = f.chart;
-    const p = c.place(f, width, height);
+fn draw(f: *const fx.Frame, count: usize, width: c_int, height: c_int) void {
+    const ch: *const fx.Chart = f.chart;
+    const p = fx.place(f, width, height);
     var from: usize = 0;
     if (width != gpu.width or p.rows != gpu.height) resize(width, p.rows);
     c.glBindFramebuffer(c.GL_READ_FRAMEBUFFER, 0);
@@ -245,15 +246,15 @@ fn draw(f: *const c.Frame, count: usize, width: c_int, height: c_int) void {
     }
 }
 
-export fn draw_effects(display: ?*anyopaque, surface: ?*anyopaque) void {
-    var f: c.Frame = undefined;
-    if (!c.take_frame(&f)) return;
+pub fn draw_effects(display: ?*anyopaque, surface: ?*anyopaque) void {
+    var f: fx.Frame = undefined;
+    if (!fx.take_frame(&f)) return;
     const context = c.eglGetCurrentContext();
     var mine = context != null and context == built.load(.seq_cst);
     gpu.chart = f.chart;
     if (f.fresh) {
         release(mine);
-        c.free_chart(f.left);
+        fx.free_chart(f.left);
         mine = false;
     }
     var width: c.EGLint = undefined;
@@ -268,11 +269,11 @@ export fn draw_effects(display: ?*anyopaque, surface: ?*anyopaque) void {
         release(false);
         build(context);
     }
-    const count = c.order(&f);
+    const count = fx.order(&f);
     if (count != 0) draw(&f, @intCast(count), width, height);
     restore(&s);
 }
 
-export fn lost_context(context: ?*anyopaque) void {
+pub fn lost_context(context: ?*anyopaque) void {
     _ = built.cmpxchgStrong(context, null, .seq_cst, .seq_cst);
 }

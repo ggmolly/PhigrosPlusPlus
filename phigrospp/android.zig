@@ -9,10 +9,9 @@ extern fn eglDestroyContext(display: ?*anyopaque, context: ?*anyopaque) c_uint;
 extern fn snprintf(buffer: [*]u8, size: usize, format: [*:0]const u8, ...) c_int;
 extern fn strcmp(a: [*:0]const u8, b: [*:0]const u8) c_int;
 extern fn strchr(string: [*:0]const u8, char: c_int) ?[*]u8;
-extern fn found_il2cpp(handle: ?*anyopaque) void;
-extern fn draw_effects(display: ?*anyopaque, surface: ?*anyopaque) void;
-extern fn lost_context(context: ?*anyopaque) void;
-extern fn open_effects(L: ?*State) void;
+const found_il2cpp = @import("phigrospp.zig").found_il2cpp;
+const gles = @import("gles.zig");
+const open_effects = @import("effects.zig").open_effects;
 
 // the linker picks the namespace of a library from the caller address, so the hooks below
 // call the linker directly with the real caller instead of going through libdl
@@ -44,12 +43,12 @@ var real_destroy: ?*const fn (?*anyopaque, ?*anyopaque) callconv(.c) c_uint = nu
 
 // on unity's render thread, its context current: a frame gets the chart's effects right before it's shown
 fn hooked_swap(display: ?*anyopaque, surface: ?*anyopaque) callconv(.c) c_uint {
-    draw_effects(display, surface);
+    gles.draw_effects(display, surface);
     return real_swap.?(display, surface);
 }
 
 fn hooked_destroy(display: ?*anyopaque, context: ?*anyopaque) callconv(.c) c_uint {
-    lost_context(context);
+    gles.lost_context(context);
     return real_destroy.?(display, context);
 }
 
@@ -103,7 +102,7 @@ fn libdl_import(symbol: [:0]const u8) ?*anyopaque {
     return import.address;
 }
 
-export fn boot_platform(root: [*]u8, size: usize) void {
+pub fn boot_platform(root: [*]u8, size: usize) void {
     var package: [256]u8 = @splat(0);
     const default = "sh.molly.phigrosplusplus";
     @memcpy(package[0..default.len], default);
@@ -126,13 +125,13 @@ export fn boot_platform(root: [*]u8, size: usize) void {
 }
 
 // the android helpers are in lua, through jni (phigrospp/lua/android.lua), but for charts' effects
-export fn open_platform(L: ?*State) void {
+pub fn open_platform(L: ?*State) void {
     open_effects(L);
 }
 
-export fn hook_code(code: ?*anyopaque, replace: ?*anyopaque, original: ?*?*anyopaque) c_int {
+pub fn hook_code(code: ?*anyopaque, replace: ?*anyopaque, original: ?*?*anyopaque) c_int {
     return DobbyHook(code, replace, original);
 }
 
 // hooks take effect as soon as dobby writes them
-export fn flush_code() void {}
+pub fn flush_code() void {}

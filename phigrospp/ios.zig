@@ -16,9 +16,9 @@ extern fn objc_getClass(name: [*:0]const u8) ?*anyopaque;
 extern fn sel_registerName(name: [*:0]const u8) ?*anyopaque;
 extern fn objc_msgSend() void;
 extern fn UIImageJPEGRepresentation(image: ?*anyopaque, quality: f64) ?*anyopaque;
-extern fn found_il2cpp(handle: ?*anyopaque) void;
-extern fn open_effects(L: ?*State) void;
-extern fn swizzle_present() void;
+const found_il2cpp = @import("phigrospp.zig").found_il2cpp;
+const open_effects = @import("effects.zig").open_effects;
+const swizzle_present = @import("metal.zig").swizzle_present;
 // log.c: log_line also writes in it
 extern var log_file: ?*std.c.FILE;
 
@@ -114,8 +114,8 @@ fn stub_of(code: [*]const u32) ?[*]const u32 {
         stub[3] == 0xD61F0200) stub else null;
 }
 
-export fn hook_code(code: *anyopaque, replace: ?*anyopaque, original: ?*?*anyopaque) c_int {
-    const stub = stub_of(@ptrCast(@alignCast(code))) orelse return if (jit) DobbyHook(code, replace, original) else -1;
+pub fn hook_code(code: ?*anyopaque, replace: ?*anyopaque, original: ?*?*anyopaque) c_int {
+    const stub = stub_of(@ptrCast(@alignCast(code.?))) orelse return if (jit) DobbyHook(code, replace, original) else -1;
     const page: u64 = (stub[0] >> 29 & 3) | (stub[0] >> 5 & 0x7FFFF) << 2;
     const slot = (@intFromPtr(stub) & ~@as(usize, 0xFFF)) +% @as(usize, @bitCast(@as(i64, @bitCast(page << 43)) >> 31)) +%
         (stub[1] >> 10 & 0xFFF) * 8;
@@ -144,7 +144,7 @@ fn drop() void {
     queued = 0;
 }
 
-export fn flush_code() void {
+pub fn flush_code() void {
     if (queued == 0) return;
     // the debugger can leave once the game started: hooks in new pages then wait for the next launch
     if (!traced()) {
@@ -181,9 +181,9 @@ export fn flush_code() void {
     std.c.free(table);
 }
 
-export fn boot_platform(root: [*:0]u8, size: usize) void {
+pub fn boot_platform(root: [*]u8, size: usize) void {
     _ = snprintf(root, size, "%s/Documents/phigros++", std.c.getenv("HOME"));
-    _ = std.c.mkdir(root, 0o755);
+    _ = std.c.mkdir(@ptrCast(root), 0o755);
     var path: [1024]u8 = undefined;
     _ = snprintf(&path, path.len, "%s/log.txt", root);
     log_file = std.c.fopen(@ptrCast(&path), "w");
@@ -239,7 +239,7 @@ fn l_webp(L: ?*State) callconv(.c) c_int {
     return 1;
 }
 
-export fn open_platform(L: ?*State) void {
+pub fn open_platform(L: ?*State) void {
     open_effects(L);
     swizzle_present();
     c.lua_pushcclosure(L, l_thermal, 0);

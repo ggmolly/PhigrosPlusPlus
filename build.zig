@@ -69,15 +69,13 @@ pub fn build(b: *std.Build) void {
     const coo = b.dependency("coo", .{ .target = target, .optimize = .fast, .@"lua-include" = @as([]const u8, "vendor/lua"), .@"libc-file" = libc });
     root.addImport("coo", coo.module("lua"));
 
-    // the c headers the zig reads as module "c": effects.h, on ios glslang's and SPIRV-Cross's, on android EGL and GLES3
+    // the c headers the zig reads as module "c": on ios glslang's and SPIRV-Cross's, on android EGL and GLES3
     const header = b.addWriteFiles().add("c.h", if (ios)
-        \\#include "effects.h"
         \\#include "glslang/Include/glslang_c_interface.h"
         \\#include "glslang/Public/resource_limits_c.h"
         \\#include "spirv_cross_c.h"
         \\
     else
-        \\#include "effects.h"
         \\#include <EGL/egl.h>
         \\#include <GLES3/gl3.h>
         \\
@@ -88,7 +86,6 @@ pub fn build(b: *std.Build) void {
         .optimize = .fast,
         .libc_file = b.graph.cwdRelativePath(libc),
     });
-    translator.addIncludePath(b.path("phigrospp"));
     if (ios) for ([_][]const u8{ "vendor/glslang", "vendor/spirv-cross" }) |dir| translator.addIncludePath(b.path(dir));
     // aro does not define the api level the ndk's headers require, clang reads it from the triple
     if (target.result.abi.isAndroid()) translator.defineCMacro("__ANDROID_MIN_SDK_VERSION__", b.fmt("{d}", .{target.result.os.version_range.linux.android}));

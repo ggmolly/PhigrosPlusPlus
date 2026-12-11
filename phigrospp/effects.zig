@@ -1,10 +1,50 @@
-//! a chart's shader effects handed from lua to the render thread, where gles.zig or metal.c draws them
+//! a chart's shader effects handed from lua to the render thread, where gles.zig or metal.zig draws them
 const std = @import("std");
 const api = @import("coo").api;
 const lua = api.c;
-const c = @import("c");
 
 const HANDLE = "phigrospp.effects";
+
+pub const Uniform = extern struct {
+    name: [*c]u8,
+    size: c_int, // its floats: 1, 2 or 4
+    at: c_int, // where the backend sets it in its shader, -1 for nowhere
+};
+
+pub const Effect = extern struct {
+    source: c_int, // its shader among the chart's
+    count: c_int, // its uniforms
+    floats: c_int, // and their floats
+    global: bool,
+    uniforms: [*c]Uniform,
+};
+
+pub const Chart = extern struct {
+    sources: [*c][*c]u8, // GLSL on android, MSL on ios
+    effects: [*c]Effect,
+    ready: [*c]bool, // by source: whether the backend could make it, else its effects are left out
+    order: [*c]c_int, // the offsets in frame of the effects a frame runs, in the order they run
+    source_count: c_int,
+    count: c_int,
+    frame: [*c]f32, // the render thread's copy of the last frame
+};
+
+// a frame as take_frame gives it. fresh: the chart changed, so the backend drops what it made for the one before,
+// then frees left
+pub const Frame = extern struct {
+    chart: [*c]Chart, // the chart to draw, none once lua closed it
+    left: [*c]Chart,
+    fresh: bool,
+    floats: usize, // of chart.frame
+    // the chart's time in seconds, the play area's share of the screen's width and the stage's share of its height
+    time: f32,
+    area: f32,
+    stage: f32,
+};
+
+// where a frame with effects is drawn on a screen: the stage's rows down from the top and how many, the columns left
+// of the play area, and whether the passes start boxed in it (then what they leave of their targets is the screen)
+pub const Place = extern struct { top: c_int, rows: c_int, left: c_int, boxed: bool };
 // the most shaders, effects or uniforms of an effect a chart may have, so every count and sum fits a c int
 const MOST = 1 << 20;
 
@@ -17,7 +57,7 @@ fn free(memory: anytype) void {
 // what lua hands the render thread, under the lock. the render thread takes a chart and frees it once left
 var lock: std.c.pthread_mutex_t = .{};
 var shared: struct {
-    chart: ?*c.Chart = null, // the chart set last if the render thread didn't take it yet
+    chart: ?*Chart = null, // the chart set last if the render thread didn't take it yet
     fresh: bool = false, // a chart was set or left since the render thread last took one
     serial: c_int = 0, // the handle that may set frames: the last one made
     frame: ?[*]f32 = null, // for each effect on: its index from 1, then its uniforms' values
@@ -28,9 +68,9 @@ var shared: struct {
 } = .{};
 // the render thread has something to do: a chart to build or free, or effects on. all it reads otherwise
 var pending: std.atomic.Value(bool) = .init(false);
-var drawn: ?*c.Chart = null; // the render thread's
+var drawn: ?*Chart = null; // the render thread's
 
-export fn free_chart(chart: ?*c.Chart) void {
+pub fn free_chart(chart: ?*Chart) void {
     const ch = chart orelse return;
     for (0..@intCast(ch.source_count)) |i| free(ch.sources[i]);
     for (0..@intCast(ch.count)) |i| {
@@ -45,7 +85,7 @@ export fn free_chart(chart: ?*c.Chart) void {
     free(ch);
 }
 
-export fn take_frame(f: *c.Frame) bool {
+pub fn take_frame(f: *Frame) bool {
     if (!pending.load(.acquire)) return false;
     _ = std.c.pthread_mutex_lock(&lock);
     f.fresh = shared.fresh;
@@ -68,7 +108,7 @@ export fn take_frame(f: *c.Frame) bool {
 }
 
 // the effect a frame's value names from 1, null for none. a value out of range is refused before it becomes an int
-fn named(ch: *const c.Chart, value: f32) ?usize {
+fn named(ch: *const Chart, value: f32) ?usize {
     if (!(value >= 1 and value < @as(f64, @floatFromInt(ch.count)) + 1)) return null;
     const index: usize = @trunc(value);
     return index - 1;
@@ -76,8 +116,8 @@ fn named(ch: *const c.Chart, value: f32) ?usize {
 
 // as Phira runs them: those over the play area, then the global ones, each kind in the chart's order. a frame cut
 // short ends at its last whole effect
-export fn order(f: *const c.Frame) c_int {
-    const ch: *c.Chart = f.chart;
+pub fn order(f: *const Frame) c_int {
+    const ch: *Chart = f.chart;
     var count: c_int = 0;
     for ([_]bool{ false, true }) |global| {
         var i: usize = 0;
@@ -97,8 +137,8 @@ export fn order(f: *const c.Frame) c_int {
 }
 
 // zoomed out, the stage is a band across the screen's middle (phigrospp.zoom), the play area a column across it
-export fn place(f: *const c.Frame, width: c_int, height: c_int) c.Place {
-    const ch: *const c.Chart = f.chart;
+pub fn place(f: *const Frame, width: c_int, height: c_int) Place {
+    const ch: *const Chart = f.chart;
     const top: c_int = @trunc(@as(f32, @floatFromInt(height)) * (1 - f.stage) / 2 + 0.5);
     const left: c_int = @trunc(@as(f32, @floatFromInt(width)) * (1 - f.area) / 2 + 0.5);
     return .{ .top = top, .left = left, .rows = height - 2 * top, .boxed = left > 0 and !ch.effects[named(ch, ch.frame[@intCast(ch.order[0])]).?].global };
@@ -107,7 +147,7 @@ export fn place(f: *const c.Frame, width: c_int, height: c_int) c.Place {
 // what sends a chart's frames to the render thread. it owns the chart it makes until it hands it over
 const Handle = struct {
     serial: c_int,
-    made: ?*c.Chart,
+    made: ?*Chart,
     capacity: usize, // the floats of a frame with every effect on
 };
 
@@ -184,7 +224,7 @@ fn effects(L: ?*lua.lua_State) callconv(.c) c_int {
     const h: *Handle = @ptrCast(@alignCast(lua.lua_newuserdatauv(L, @sizeOf(Handle), 0)));
     h.* = .{ .serial = 0, .made = null, .capacity = 0 };
     lua.luaL_setmetatable(L, HANDLE);
-    h.made = @ptrCast(@alignCast(owned(L, std.c.calloc(1, @sizeOf(c.Chart)))));
+    h.made = @ptrCast(@alignCast(owned(L, std.c.calloc(1, @sizeOf(Chart)))));
     const ch = h.made.?;
     const source_count = length(L, 1, 1);
     const count = length(L, 2, 2);
@@ -193,7 +233,7 @@ fn effects(L: ?*lua.lua_State) callconv(.c) c_int {
     ch.sources = @ptrCast(@alignCast(owned(L, std.c.calloc(n_sources, @sizeOf(?[*:0]u8)))));
     ch.ready = @ptrCast(@alignCast(owned(L, std.c.calloc(n_sources, @sizeOf(bool)))));
     ch.source_count = source_count;
-    ch.effects = @ptrCast(@alignCast(owned(L, std.c.calloc(n_effects, @sizeOf(c.Effect)))));
+    ch.effects = @ptrCast(@alignCast(owned(L, std.c.calloc(n_effects, @sizeOf(Effect)))));
     ch.order = @ptrCast(@alignCast(owned(L, std.c.malloc(n_effects * @sizeOf(c_int)))));
     ch.count = count;
     for (0..n_sources) |i| {
@@ -212,7 +252,7 @@ fn effects(L: ?*lua.lua_State) callconv(.c) c_int {
         e.global = lua.lua_toboolean(L, -1) != 0;
         _ = lua.lua_getfield(L, -3, "uniforms");
         const uniforms = length(L, -1, 2);
-        e.uniforms = @ptrCast(@alignCast(owned(L, std.c.calloc(@intCast(uniforms), @sizeOf(c.Uniform)))));
+        e.uniforms = @ptrCast(@alignCast(owned(L, std.c.calloc(@intCast(uniforms), @sizeOf(Uniform)))));
         e.count = uniforms;
         for (0..@intCast(uniforms)) |j| {
             const u = &e.uniforms[j];
@@ -247,7 +287,7 @@ fn effects(L: ?*lua.lua_State) callconv(.c) c_int {
     return 1;
 }
 
-export fn open_effects(L: ?*lua.lua_State) void {
+pub fn open_effects(L: ?*lua.lua_State) void {
     _ = lua.luaL_newmetatable(L, HANDLE);
     api.set(L, "__gc", gc);
     lua.lua_createtable(L, 0, 2);

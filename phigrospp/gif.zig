@@ -341,6 +341,6 @@ fn gif(L: ?*c.lua_State) callconv(.c) c_int {
     return 4;
 }
 
-export fn open_gif(L: ?*c.lua_State) void {
+pub fn open_gif(L: ?*c.lua_State) void {
     api.set(L, "gif", gif);
 }

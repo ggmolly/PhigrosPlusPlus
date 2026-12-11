@@ -1,4 +1,4 @@
--- the mod api (see the wiki's Mod API page) on top of the raw bridge from phigrospp.c
+-- the mod api (see the wiki's Mod API page) on top of the raw bridge from phigrospp.zig
 
 local raw = __il2cpp
 __il2cpp = nil
@@ -480,7 +480,7 @@ on("scene", function()
   created = alive
 end)
 
--- a version as a number to compare, as bundle.c does: a beta ("1.2.3-beta.4") comes before its release
+-- a version as a number to compare, as bundle.zig does: a beta ("1.2.3-beta.4") comes before its release
 function phigrospp.versionNumber(version)
   local major, minor, patch, rest = version:match("^(%d+)%.(%d+)%.(%d+)(.*)$")
   local beta = rest == "" and 999 or tonumber(rest:match("^%-beta%.(%d+)$"))

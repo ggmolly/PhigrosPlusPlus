@@ -21,8 +21,8 @@ const RELEASE_KEY = key: {
 const MAX_BUNDLE = 16 << 20;
 const MAX_FILES = 32 << 20;
 
-/// the files of a bundle not read yet (phigrospp.h)
-const Bundle = extern struct {
+/// the files of a bundle not read yet
+pub const Bundle = extern struct {
     at: [*]const u8,
     end: [*]const u8,
 
@@ -34,7 +34,7 @@ const Bundle = extern struct {
 // a version as a C string of at most 31 bytes, as the C's char[32]
 const Version = [32]u8;
 
-extern fn crypto_sign_ed25519_tweet_open(m: [*]u8, mlen: *u64, sm: [*]const u8, n: u64, pk: *const [32]u8) c_int;
+const crypto_sign_ed25519_tweet_open = @import("sync.zig").crypto_sign_ed25519_tweet_open;
 extern fn fopen(path: [*:0]const u8, mode: [*:0]const u8) ?*anyopaque;
 extern fn fseek(f: *anyopaque, offset: c_long, whence: c_int) c_int;
 extern fn ftell(f: *anyopaque) c_long;
@@ -132,7 +132,7 @@ fn isNative(word: []const u8) bool {
     return parsed.end > 0 and parsed.value == config.native;
 }
 
-export fn next_file(b: *Bundle, path: *[*]const u8, path_size: *usize, data: *[*]const u8, size: *usize) bool {
+pub fn next_file(b: *Bundle, path: *[*]const u8, path_size: *usize, data: *[*]const u8, size: *usize) bool {
     const rest = b.rest();
     const newline = std.mem.indexOfScalar(u8, rest, '\n') orelse return false;
     const parsed = strtoul(rest[newline + 1 ..]);
@@ -228,7 +228,7 @@ fn load(f: *anyopaque) error{ TooLarge, OutOfMemory }!struct { []u8, usize } {
 
 // the bundle to run: phigros++/bundle when it can replace the built-in one. sets version, app (the built-in
 // version), native, game, check and bundle (its files by path) on the table on top of the stack
-export fn open_bundle(L: ?*State, root: [*:0]const u8) Bundle {
+pub fn open_bundle(L: ?*State, root: [*:0]const u8) Bundle {
     var app: Version = undefined;
     var version: Version = undefined;
     var buffer: [600]u8 = undefined;

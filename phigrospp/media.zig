@@ -14,7 +14,7 @@ const TOO_LONG = "longer than 20 minutes";
 // what a decoder says of a file that isn't its own
 const Other = error{Other};
 
-extern fn push_floats(L: ?*State, n: usize) [*]f32;
+const push_floats = @import("phigrospp.zig").push_floats;
 
 const OpusDecoder = opaque {};
 extern fn opus_decoder_create(fs: i32, channels: c_int, err: *c_int) ?*OpusDecoder;
@@ -488,7 +488,7 @@ fn l_cancel(L: ?*State) callconv(.c) c_int {
     return 0;
 }
 
-export fn open_media(L: ?*State) void {
+pub fn open_media(L: ?*State) void {
     api.class(L, Job, DECODE_MT, &.{ .{ .name = "poll", .function = l_poll }, .{ .name = "cancel", .function = l_cancel } });
     api.set(L, "decode", l_decode);
 }

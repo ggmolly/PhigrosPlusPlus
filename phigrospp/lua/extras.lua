@@ -523,7 +523,7 @@ local function read(path)
   return #text <= SHADER and text or nil
 end
 
--- the chart's effects and shaders handed to effects.c and the stage, nil when none can be drawn. an effect's
+-- the chart's effects and shaders handed to effects.zig and the stage, nil when none can be drawn. an effect's
 -- uniforms: its shader's defaults, its vars (one replaces a default as large), then zero for the vars its shader's
 -- other effects set
 local function shading()

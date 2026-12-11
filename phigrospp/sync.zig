@@ -90,7 +90,7 @@ pub fn x25519(secret: *const [32]u8, public: ?*const [32]u8) [32]u8 {
 }
 
 // tweetnacl's crypto_sign_open, which bundle.zig calls: m holds the n - 64 bytes of the message when it returns 0
-export fn crypto_sign_ed25519_tweet_open(m: [*]u8, mlen: *u64, sm: [*]const u8, n: u64, pk: *const [32]u8) c_int {
+pub fn crypto_sign_ed25519_tweet_open(m: [*]u8, mlen: *u64, sm: [*]const u8, n: u64, pk: *const [32]u8) c_int {
     mlen.* = std.math.maxInt(u64);
     if (n < 64) return -1;
     const a = key(pk) catch return -1;
@@ -154,7 +154,7 @@ fn l_x25519(L: ?*c.lua_State) callconv(.c) c_int {
 }
 
 // adds crypto to the table on top of the stack
-export fn open_sync(L: ?*c.lua_State) void {
+pub fn open_sync(L: ?*c.lua_State) void {
     c.luaL_checkversion_(L, c.LUA_VERSION_NUM, c.LUAL_NUMSIZES);
     c.lua_createtable(L, 0, 6);
     api.set(L, "random", l_random);

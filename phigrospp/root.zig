@@ -1,22 +1,10 @@
-//! the zig of libphigrospp, each file exporting the symbols the others call
+//! the zig of libphigrospp: phigrospp.zig hooks il2cpp and runs the mods, importing the files it reaches
 const std = @import("std");
 const builtin = @import("builtin");
 
 comptime {
     _ = @import("coo");
     _ = @import("phigrospp.zig");
-    _ = @import("gif.zig");
-    _ = @import("effects.zig");
-    _ = @import("sync.zig");
-    _ = @import("bundle.zig");
-    _ = @import("media.zig");
-    if (builtin.os.tag == .ios) {
-        _ = @import("ios.zig");
-        _ = @import("metal.zig");
-    } else {
-        _ = @import("android.zig");
-        _ = @import("gles.zig");
-    }
 }
 
 pub const std_options: std.Options = .{ .logFn = log };

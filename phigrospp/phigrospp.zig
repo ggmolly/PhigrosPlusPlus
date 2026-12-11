@@ -6,7 +6,7 @@ const config = @import("config");
 const coo = @import("coo");
 const api = coo.api;
 const c = api.c;
-const platform = @import("root");
+const say = @import("root").say;
 const State = api.State;
 const P = ?*anyopaque;
 const ios = builtin.os.tag == .ios;
@@ -14,17 +14,19 @@ const ios = builtin.os.tag == .ios;
 const PLATFORM = if (ios) "ios" else "android";
 const THUNKS = config.thunks;
 
-// what the other files give (phigrospp.h)
-const Bundle = extern struct { at: [*]const u8, end: [*]const u8 };
-extern fn open_sync(L: ?*State) void;
-extern fn open_media(L: ?*State) void;
-extern fn open_gif(L: ?*State) void;
-extern fn open_platform(L: ?*State) void;
-extern fn open_bundle(L: ?*State, root: [*:0]const u8) Bundle;
-extern fn next_file(b: *Bundle, path: *[*]const u8, path_size: *usize, data: *[*]const u8, size: *usize) bool;
-extern fn boot_platform(root: [*]u8, size: usize) void;
-extern fn hook_code(code: P, replace: P, original: ?*P) c_int;
-extern fn flush_code() void;
+const open_sync = @import("sync.zig").open_sync;
+const open_media = @import("media.zig").open_media;
+const open_gif = @import("gif.zig").open_gif;
+const bundle_zig = @import("bundle.zig");
+const Bundle = bundle_zig.Bundle;
+const open_bundle = bundle_zig.open_bundle;
+const next_file = bundle_zig.next_file;
+// what differs by platform: finding il2cpp, hooking code and the platform's own lua functions
+const platform = if (ios) @import("ios.zig") else @import("android.zig");
+const boot_platform = platform.boot_platform;
+const open_platform = platform.open_platform;
+const hook_code = platform.hook_code;
+const flush_code = platform.flush_code;
 
 extern fn snprintf(buffer: [*]u8, size: usize, format: [*:0]const u8, ...) c_int;
 extern fn sleep(seconds: c_uint) c_uint;
@@ -729,7 +731,7 @@ fn l_bytes(L: ?*State) callconv(.c) c_int {
 }
 
 // a new float[] pushed on the stack, for code that fills it (media.zig)
-export fn push_floats(L: ?*State, n: usize) [*]f32 {
+pub fn push_floats(L: ?*State, n: usize) [*]f32 {
     const array = il2cpp.array_new(single_class, n);
     push_object(L, array);
     return @ptrCast(@alignCast(at(array) + ARRAY_DATA));
@@ -1034,7 +1036,7 @@ fn drop_hook(hook: *Hook) void {
 
 fn hook_error(hook: *Hook) void {
     const method = targets[hook.target].method;
-    platform.say(true, "hook %s.%s: %s", .{
+    say(true, "hook %s.%s: %s", .{
         il2cpp.class_get_name(il2cpp.method_get_class(method)),
         il2cpp.method_get_name(method),
         c.lua_tolstring(state, -1, null),
@@ -1207,7 +1209,7 @@ fn l_print(L: ?*State) callconv(.c) c_int {
         c.luaL_addvalue(&b);
     }
     c.luaL_pushresult(&b);
-    platform.say(false, "%s", .{c.lua_tolstring(L, -1, null)});
+    say(false, "%s", .{c.lua_tolstring(L, -1, null)});
     return 0;
 }
 
@@ -1247,7 +1249,7 @@ fn run(nargs: c_int, what: []const u8) bool {
     c.lua_pushcclosure(L, traceback, 0);
     c.lua_rotate(L, base, 1);
     const ok = c.lua_pcallk(L, nargs, 0, base, 0, null) == c.LUA_OK;
-    if (!ok) platform.say(true, "%.*s: %s", .{ @as(c_int, @intCast(what.len)), what.ptr, c.lua_tolstring(L, -1, null) });
+    if (!ok) say(true, "%.*s: %s", .{ @as(c_int, @intCast(what.len)), what.ptr, c.lua_tolstring(L, -1, null) });
     c.lua_settop(L, base - 1);
     return ok;
 }
@@ -1400,7 +1402,7 @@ fn load() void {
             status = c.luaL_loadbufferx(L, source, size, c.lua_tolstring(L, -1, null), "t");
             c.lua_remove(L, -2);
         }
-        if (status != c.LUA_OK) platform.say(true, "%s", .{c.lua_tolstring(L, -1, null)});
+        if (status != c.LUA_OK) say(true, "%s", .{c.lua_tolstring(L, -1, null)});
         if (status != c.LUA_OK or !run(0, name[0..length])) {
             c.lua_close(L);
             state = null;
@@ -1528,7 +1530,7 @@ fn hooked_il2cpp_init(domain_name: [*c]const u8) callconv(.c) c_int {
     return result;
 }
 
-export fn found_il2cpp(handle: P) void {
+pub fn found_il2cpp(handle: P) void {
     il2cpp_handle = handle;
     const init = std.c.dlsym(handle, "il2cpp_init");
     if (init == null or hook_code(init, @ptrCast(@constCast(&hooked_il2cpp_init)), @ptrCast(&original_il2cpp_init)) != 0)
