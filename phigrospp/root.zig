@@ -11,6 +11,8 @@ comptime {
     if (!old.bundle) _ = @import("bundle.zig");
     if (builtin.os.tag == .ios and !old.metal) _ = @import("metal.zig");
     if (!old.media) _ = @import("media.zig");
+    if (builtin.os.tag != .ios and !old.android) _ = @import("android.zig");
+    if (builtin.os.tag == .ios and !old.ios) _ = @import("ios.zig");
 }
 
 pub const std_options: std.Options = .{ .logFn = log };
