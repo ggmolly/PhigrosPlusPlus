@@ -19,3 +19,6 @@
 [submodule "vendor/spirv-cross"]
 	path = vendor/spirv-cross
 	url = https://github.com/KhronosGroup/SPIRV-Cross.git
+[submodule "vendor/coo"]
+	path = vendor/coo
+	url = https://github.com/ggmolly/coo
