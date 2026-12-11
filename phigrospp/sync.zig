@@ -89,7 +89,7 @@ pub fn x25519(secret: *const [32]u8, public: ?*const [32]u8) [32]u8 {
     return X25519.scalarmult(secret.*, point) catch @splat(0);
 }
 
-// tweetnacl's crypto_sign_open, which bundle.c calls: m holds the n - 64 bytes of the message when it returns 0
+// tweetnacl's crypto_sign_open, which bundle.zig calls: m holds the n - 64 bytes of the message when it returns 0
 export fn crypto_sign_ed25519_tweet_open(m: [*]u8, mlen: *u64, sm: [*]const u8, n: u64, pk: *const [32]u8) c_int {
     mlen.* = std.math.maxInt(u64);
     if (n < 64) return -1;
@@ -99,7 +99,7 @@ export fn crypto_sign_ed25519_tweet_open(m: [*]u8, mlen: *u64, sm: [*]const u8, 
         @memset(m[0..message.len], 0);
         return -1;
     }
-    @memcpy(m[0..message.len], message);
+    std.mem.copyForwards(u8, m[0..message.len], message);
     mlen.* = message.len;
     return 0;
 }
