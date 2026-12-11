@@ -10,7 +10,7 @@ end
 
 local PHI, FC, WHITE, GREY = hex("#f5f25b"), hex("#4f8df5"), { 1, 1, 1, 1 }, hex("#a0a0a0")
 
--- windows in ms, read from the game when a song starts
+-- windows in ms, read from the game when a song starts and again when they change (a practice's challenge timing)
 local JUDGE = {
   perfect = { colour = hex("#ffeca0") },
   good = { colour = hex("#a2eeff") },
@@ -98,11 +98,15 @@ local judged = true -- a judgement since the last frame, so the accuracy and gra
 -- reused for every tick, every frame: the bridge copies their values into the game
 local tickColour, tickSize = { 0, 0, 0, 0 }, { LAYOUT.tickThickness, 0 }
 
--- the parts are picked when a song starts, settings can't change during one
-local function buildHud(owner, score)
+local function readWindows()
   local judge = CS.JudgeControl
   JUDGE.perfect.window, JUDGE.good.window = judge.PerfectTimeRange * 1000, judge.GoodTimeRange * 1000
   JUDGE.bad.window = judge.BadTimeRange * 1000
+end
+
+-- the parts are picked when a song starts, settings can't change during one
+local function buildHud(owner, score)
+  readWindows()
   local layer, size, alignment = score.gameObject.layer, score.fontSize, score.alignment
   local scorePos = score.transform.anchoredPosition
   -- TextAnchor is row * 3 + column, the line goes under the score whatever its vertical anchor
@@ -123,10 +127,12 @@ local function buildHud(owner, score)
   local canvas = canvasOf(score)
   local barY = -canvas:InverseTransformPoint(score.transform.position).y
   local function x(ms) return math.max(-1, math.min(1, ms / JUDGE.bad.window)) * LAYOUT.barLength / 2 end
+  local bands = {}
   for _, kind in ipairs({ "bad", "good", "perfect" }) do
-    rectangle(canvas, layer, "phigrospp-bar-" .. kind, JUDGE[kind].colour, { 0, barY },
+    _, bands[kind] = rectangle(canvas, layer, "phigrospp-bar-" .. kind, JUDGE[kind].colour, { 0, barY },
       { x(JUDGE[kind].window) * 2, LAYOUT.barThickness })
   end
+  h.bands, h.bad = bands, math.floor(JUDGE.bad.window + 0.5)
   rectangle(canvas, layer, "phigrospp-bar-centre", WHITE, { 0, barY }, { 2, LAYOUT.tickLength * 0.6 })
   local ticks = {}
   for i = 1, LAYOUT.ticks do
@@ -147,6 +153,13 @@ local function outQuint(t) return 1 - (1 - t) ^ 5 end
 -- osu! BarHitErrorMeter: ticks fade in over 100 ms, then fade and shrink over 5 s. a tick is only redrawn when the
 -- change shows (a step of alpha, half a pixel), most frames of the slow fade change nothing
 local function updateBar(time)
+  -- whole ms, so challenge mode's windows moving with the frame times don't redraw the bar every frame
+  local bad = math.floor(CS.JudgeControl.BadTimeRange * 1000 + 0.5)
+  if bad ~= hud.bad then
+    hud.bad = bad
+    readWindows()
+    for kind, rect in pairs(hud.bands) do rect.sizeDelta = { hud.x(JUDGE[kind].window) * 2, LAYOUT.barThickness } end
+  end
   if #pending > 0 then
     for _, event in ipairs(pending) do
       local tick = hud.ticks[hud.next]
