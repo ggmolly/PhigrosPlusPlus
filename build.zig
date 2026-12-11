@@ -1,9 +1,10 @@
 //! libphigrospp for android or ios: the zig of phigrospp/ (root.zig, with coo), the c not ported yet, lua and the
 //! decoders, linked with cmake's archives. run by scripts/build-lib.sh, which makes those, bundle.h and the libc file
 const std = @import("std");
+const Translator = @import("translate_c").Translator;
 
 // the files of phigrospp/ ported to zig: <name>.zig replaces <name>.c and root.zig imports it
-const PORTED = [_][]const u8{"bundle"};
+const PORTED = [_][]const u8{ "effects", "gles", "bundle" };
 
 // the c files of phigrospp/ per platform, log.c being the one never ported
 const SHARED = [_][]const u8{ "phigrospp", "sync", "bundle", "media", "gif", "effects" };
@@ -74,6 +75,31 @@ pub fn build(b: *std.Build) void {
     });
     const coo = b.dependency("coo", .{ .target = target, .optimize = .fast, .@"lua-include" = @as([]const u8, "vendor/lua"), .@"libc-file" = libc });
     root.addImport("coo", coo.module("lua"));
+
+    // the c headers the zig reads as module "c": effects.h, on ios glslang's and SPIRV-Cross's, on android EGL and GLES3
+    const header = b.addWriteFiles().add("c.h", if (ios)
+        \\#include "effects.h"
+        \\#include "glslang/Include/glslang_c_interface.h"
+        \\#include "glslang/Public/resource_limits_c.h"
+        \\#include "spirv_cross_c.h"
+        \\
+    else
+        \\#include "effects.h"
+        \\#include <EGL/egl.h>
+        \\#include <GLES3/gl3.h>
+        \\
+    );
+    const translator: Translator = .init(b.dependency("translate_c", .{}), .{
+        .c_source_file = header,
+        .target = target,
+        .optimize = .fast,
+        .libc_file = b.graph.cwdRelativePath(libc),
+    });
+    translator.addIncludePath(b.path("phigrospp"));
+    if (ios) for ([_][]const u8{ "vendor/glslang", "vendor/spirv-cross" }) |dir| translator.addIncludePath(b.path(dir));
+    // aro does not define the api level the ndk's headers require, clang reads it from the triple
+    if (target.result.abi.isAndroid()) translator.defineCMacro("__ANDROID_MIN_SDK_VERSION__", b.fmt("{d}", .{target.result.os.version_range.linux.android}));
+    root.addImport("c", translator.mod);
 
     // old.<name> is true when -Dold names a ported file: root.zig skips its .zig and its .c is built instead
     const options = b.addOptions();
