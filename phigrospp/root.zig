@@ -9,6 +9,7 @@ comptime {
     if (!old.effects) _ = @import("effects.zig");
     if (builtin.os.tag != .ios and !old.gles) _ = @import("gles.zig");
     if (!old.bundle) _ = @import("bundle.zig");
+    if (builtin.os.tag == .ios and !old.metal) _ = @import("metal.zig");
 }
 
 pub const std_options: std.Options = .{ .logFn = log };
