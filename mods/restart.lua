@@ -6,7 +6,6 @@ local HOLD = 0.3 -- seconds the pause button is held to restart
 local REACH = 1.9 -- world units (the screen is 10 high) around a finger where a note is too close to restart
 
 local progress -- the song's ProgressControl
-local lines -- its JudgeLineControls by index
 
 -- the pause menu's Retry (Pause.Update) loads the level while the menu shows. a game event can load it once the menu
 -- is gone, for another song (Back in Doppelganger's anomaly plays Evanescent)
@@ -20,28 +19,21 @@ hook(CS.UnityEngine.SceneManagement.SceneManager, "LoadScene", { "System.String"
   end,
 })
 
--- the lines only exist once the level starts, after "song": they're looked for on the first hold
-on("song", function()
-  progress, lines = CS.UnityEngine.Object.FindObjectOfType(CS.ProgressControl), nil
-end)
-on("leave", function() progress, lines = nil, nil end)
+on("song", function() progress = CS.UnityEngine.Object.FindObjectOfType(CS.ProgressControl) end)
+on("leave", function() progress = nil end)
 
 -- whether a note is hit too close to the finger at x, y, which may be playing it instead: a tap or hold as the finger
 -- lands, a drag or flick while it's held
 local function playing(x, y)
   local judge, t = progress.judgeControl, progress.nowTime
-  if not lines then
-    local all = CS.UnityEngine.Object.FindObjectsOfType(CS.JudgeLineControl)
-    lines = {}
-    for i = 0, #all - 1 do lines[all[i].index] = all[i] end
-  end
+  local lines = judge.judgeLineControls
   local notes, late, early = judge.chartNoteSortByTime, CS.JudgeControl.GoodTimeRange, CS.JudgeControl.BadTimeRange
   local at = CS.UnityEngine.Camera.main:ScreenToWorldPoint({ x, y, 0 })
   local i = math.max(judge.startIndex, 0) -- about now, the notes are sorted by time (-1 before the first)
   while i > 0 and notes._items[i - 1].realTime > t - early do i = i - 1 end
   while i < notes._size and notes._items[i].realTime < t + HOLD + early do
     local note = notes._items[i]
-    local line = lines[math.floor(note.noteCode) // 1000000].transform
+    local line = lines._items[math.floor(note.noteCode) // 1000000].transform
     local from, right = line.position, line.right
     local dx, dy = from.x + right.x * note.positionX - at.x, from.y + right.y * note.positionX - at.y
     local slide, dt = note.type == 2 or note.type == 4, note.realTime - t

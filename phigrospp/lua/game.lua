@@ -10,7 +10,6 @@ local nonstop -- phigrospp.pausing(false): the hooks keeping the song from being
 local SCORE = { "_score", "_percent", "_combo", "maxcombo", "perfect", "good", "bad", "miss", "early", "late",
   "isAllPerfect", "isFullCombo" }
 local fresh
-local lines -- the level's judge lines by index, looked for when a hit needs one
 local recharting, preview -- phigrospp.rechart laying the chart out again, and phigrospp.preview's state
 
 function language() return LANGUAGES[CS.MultiLanguageManager.GetCurrentLanguage()] end
@@ -213,7 +212,7 @@ local function enter(level)
   chart = { id = info.songsId, name = info.songsName, difficulty = info.songsLevel, level = info.songsDifficulty,
     composer = info.composer, charter = info.charter, illustrator = info.illustrator, mirror = info.mirror,
     notes = level.levelInformation.numOfNotes }
-  scorer, paused, lines, stage = level.scoreControl, false, nil, level
+  scorer, paused, stage = level.scoreControl, false, level
   fresh = {}
   for _, field in ipairs(SCORE) do fresh[field] = scorer[field] end
 end
@@ -249,13 +248,8 @@ local KINDS = { "tap", "drag", "hold", "flick" } -- by a chart note's type
 -- the chart's note a judgement is about and its line, from the note's code: its line (millions), its side of the
 -- line (100000 for below) and its place in that side's notes (tens)
 local function judged(code)
-  if not lines then
-    local all = CS.UnityEngine.Object.FindObjectsOfType(CS.JudgeLineControl)
-    lines = {}
-    for i = 0, #all - 1 do lines[all[i].index] = all[i] end
-  end
   code = math.floor(code)
-  local line = lines[code // 1000000]
+  local line = stage.judgeControl.judgeLineControls._items[code // 1000000]
   local notes = code % 1000000 >= 100000 and line.notesBelow or line.notesAbove
   return notes:get_Item(code % 100000 // 10), line
 end
@@ -581,7 +575,7 @@ function phigrospp.rechart(json, index)
   recharting = true
   stage:SortForAllNoteWithTime()
   recharting = false
-  chart.notes, lines = sorted._size, nil
+  chart.notes = sorted._size
   if not index then relines(real._size) end
   -- Start reads its line's lists, and a new line needs it before notes are made on it
   local all = stage.judgeControl.judgeLineControls
