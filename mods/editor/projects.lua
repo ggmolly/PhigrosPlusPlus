@@ -41,10 +41,12 @@ end
 
 -- every project's document, newest first
 function P.list()
-  local dirs, list = IO.Directory.GetDirectories(DIR), {}
-  for i = 0, #dirs - 1 do
-    local id = dirs[i]:match("[^/]+$")
-    if IO.File.Exists(P.dir(id) .. "project.json") then list[#list + 1] = read(id) end
+  local deep = IO.EnumerationOptions()
+  deep.RecurseSubdirectories = true
+  local found, list = IO.Directory.GetFiles(DIR, "project.json", deep), {}
+  for i = 0, #found - 1 do
+    local id = found[i]:match("([^/]+)/project%.json$")
+    if found[i] == P.dir(id) .. "project.json" then list[#list + 1] = read(id) end
   end
   table.sort(list, function(a, b) return a.id > b.id end)
   return list
