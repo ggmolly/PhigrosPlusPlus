@@ -3,14 +3,14 @@
 
 if phigrospp.platform ~= "android" then return end
 
-local UE = CS.UnityEngine
 local ASKED = phigrospp.root .. "/import-asked"
 local GAME = "/data/data/com.PigeonGames.Phigros/shared_prefs/com.PigeonGames.Phigros.v2.playerprefs.xml"
 
 -- the copy takes the owner and SELinux label of the folder it goes in, as files the app writes itself have
 local function copy()
-  local app = UE.Application.identifier
-  local dir = ("/data/data/%s/shared_prefs"):format(app)
+  -- unity strips Application.identifier on android, the app's data folder is named after its package
+  local data = phigrospp.private():match("^(.*)/files$")
+  local app, dir = data:match("[^/]+$"), data .. "/shared_prefs"
   local to = ("%s/%s.v2.playerprefs.xml"):format(dir, app)
   local script = ("test -f %s && cp %s %s && chown $(stat -c %%u:%%g %s) %s && chmod 660 %s && chcon $(stat -c %%C %s) %s"
     .. " && am force-stop %s"):format(GAME, GAME, to, dir, to, to, dir, to, app)
