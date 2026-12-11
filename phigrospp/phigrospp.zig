@@ -6,6 +6,7 @@ const config = @import("config");
 const coo = @import("coo");
 const api = coo.api;
 const c = api.c;
+const platform = @import("root");
 const State = api.State;
 const P = ?*anyopaque;
 const ios = builtin.os.tag == .ios;
@@ -232,11 +233,6 @@ fn ensure_attached() void {
 fn fail(L: ?*State, comptime format: [*:0]const u8, args: anytype) noreturn {
     _ = @call(.auto, c.luaL_error, .{ L, format } ++ args);
     unreachable;
-}
-
-// a c string for the log, "(null)" as bionic's printf says for none
-fn str(text: [*c]const u8) []const u8 {
-    return if (text == null) "(null)" else std.mem.span(@as([*:0]const u8, @ptrCast(text)));
 }
 
 fn at(p: P) [*]u8 {
@@ -1038,10 +1034,10 @@ fn drop_hook(hook: *Hook) void {
 
 fn hook_error(hook: *Hook) void {
     const method = targets[hook.target].method;
-    std.log.err("hook {s}.{s}: {s}", .{
-        str(il2cpp.class_get_name(il2cpp.method_get_class(method))),
-        str(il2cpp.method_get_name(method)),
-        str(c.lua_tolstring(state, -1, null)),
+    platform.say(true, "hook %s.%s: %s", .{
+        il2cpp.class_get_name(il2cpp.method_get_class(method)),
+        il2cpp.method_get_name(method),
+        c.lua_tolstring(state, -1, null),
     });
     if (hook.active) {
         hook.errors += 1;
@@ -1211,7 +1207,7 @@ fn l_print(L: ?*State) callconv(.c) c_int {
         c.luaL_addvalue(&b);
     }
     c.luaL_pushresult(&b);
-    std.log.info("{s}", .{str(c.lua_tolstring(L, -1, null))});
+    platform.say(false, "%s", .{c.lua_tolstring(L, -1, null)});
     return 0;
 }
 
@@ -1251,7 +1247,7 @@ fn run(nargs: c_int, what: []const u8) bool {
     c.lua_pushcclosure(L, traceback, 0);
     c.lua_rotate(L, base, 1);
     const ok = c.lua_pcallk(L, nargs, 0, base, 0, null) == c.LUA_OK;
-    if (!ok) std.log.err("{s}: {s}", .{ what, str(c.lua_tolstring(L, -1, null)) });
+    if (!ok) platform.say(true, "%.*s: %s", .{ @as(c_int, @intCast(what.len)), what.ptr, c.lua_tolstring(L, -1, null) });
     c.lua_settop(L, base - 1);
     return ok;
 }
@@ -1404,7 +1400,7 @@ fn load() void {
             status = c.luaL_loadbufferx(L, source, size, c.lua_tolstring(L, -1, null), "t");
             c.lua_remove(L, -2);
         }
-        if (status != c.LUA_OK) std.log.err("{s}", .{str(c.lua_tolstring(L, -1, null))});
+        if (status != c.LUA_OK) platform.say(true, "%s", .{c.lua_tolstring(L, -1, null)});
         if (status != c.LUA_OK or !run(0, name[0..length])) {
             c.lua_close(L);
             state = null;
