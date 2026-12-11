@@ -81,6 +81,11 @@ pub fn build(b: *std.Build) void {
     while (names.next()) |name| if (name.len > 0 and !ported(name)) std.debug.panic("-Dold: {s} isn't ported", .{name});
     for (PORTED) |name| options.addOption(bool, name, named(old, name));
     root.addImport("old", options.createModule());
+    const config = b.addOptions();
+    config.addOption([]const u8, "game", game);
+    config.addOption(u32, "native", std.fmt.parseInt(u32, std.mem.trim(u8, native, " \n"), 10) catch std.debug.panic("-Dnative: {s}", .{native}));
+    root.addImport("config", config.createModule());
+    root.addAnonymousImport("phigrospp.bundle", .{ .root_source_file = b.path("build/phigrospp.bundle") });
 
     var sources: std.ArrayList([]const u8) = .empty;
     const arena = b.graph.arena;
