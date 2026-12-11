@@ -32,12 +32,20 @@ function P.songHash(bytes) return phigrospp.hex(phigrospp.crypto.sha512(bytes):s
 
 local function credit(value, fallback) return value ~= "" and value or fallback end
 
+-- a project's document, its id the name of its folder whatever the file says (a zip of the site's editor unpacked)
+local function read(id)
+  local tree = json.decode(phigrospp.read(P.dir(id) .. "project.json"))
+  tree.id = id
+  return editor.doc(json.encode(tree))
+end
+
 -- every project's document, newest first
 function P.list()
-  local deep = IO.EnumerationOptions()
-  deep.RecurseSubdirectories = true
-  local found, list = IO.Directory.GetFiles(DIR, "project.json", deep), {}
-  for i = 0, #found - 1 do list[#list + 1] = editor.doc(phigrospp.read(found[i])) end
+  local dirs, list = IO.Directory.GetDirectories(DIR), {}
+  for i = 0, #dirs - 1 do
+    local id = dirs[i]:match("[^/]+$")
+    if IO.File.Exists(P.dir(id) .. "project.json") then list[#list + 1] = read(id) end
+  end
   table.sort(list, function(a, b) return a.id > b.id end)
   return list
 end
@@ -97,7 +105,7 @@ end
 function P.load(id)
   if not IO.File.Exists(P.dir(id) .. "project.json") then return end
   local o = marksOf(id)
-  o.doc = editor.doc(phigrospp.read(P.dir(id) .. "project.json"))
+  o.doc = read(id)
   return o
 end
 
