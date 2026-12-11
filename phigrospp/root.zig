@@ -6,6 +6,7 @@ const old = @import("old");
 
 comptime {
     _ = @import("coo");
+    if (!old.bundle) _ = @import("bundle.zig");
 }
 
 pub const std_options: std.Options = .{ .logFn = log };

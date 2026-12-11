@@ -3,7 +3,7 @@
 const std = @import("std");
 
 // the files of phigrospp/ ported to zig: <name>.zig replaces <name>.c and root.zig imports it
-const PORTED = [_][]const u8{};
+const PORTED = [_][]const u8{"bundle"};
 
 // the c files of phigrospp/ per platform, log.c being the one never ported
 const SHARED = [_][]const u8{ "phigrospp", "sync", "bundle", "media", "gif", "effects" };
