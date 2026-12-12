@@ -85,5 +85,10 @@ end)
 
 -- a script copied along with the label may write the game version back into it
 on("update", function()
-  if il2cpp.alive(label) and label.text ~= LABEL then label.text = LABEL end
+  if not label then return end
+  if not il2cpp.alive(label) then
+    label = nil -- gone with the title screen
+    return
+  end
+  if label.text ~= LABEL then label.text = LABEL end
 end)

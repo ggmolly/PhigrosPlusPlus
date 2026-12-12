@@ -84,8 +84,9 @@ end
 
 -- the game gets a new surface each time it comes back, without the rate
 on("update", function()
-  if UE.Application.isFocused and not focused then phigrospp.frameRate(rate) end
-  focused = UE.Application.isFocused
+  local back = UE.Application.isFocused
+  if back and not focused then phigrospp.frameRate(rate) end
+  focused = back
 end)
 
 -- a function calling a java getter of an object, with no local reference left behind each time

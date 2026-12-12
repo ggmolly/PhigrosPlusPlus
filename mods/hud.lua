@@ -93,15 +93,15 @@ local showAccuracy = setting("Accuracy", true)
 local showBar = setting("Timing bar", true)
 local showCounts = setting("Judgement counts", false)
 local hud
-local pending = {}
+local pending = {} -- the hits since the last frame, by pairs: kind, ms
 local judged = true -- a judgement since the last frame, so the accuracy and grade can change
 -- reused for every tick, every frame: the bridge copies their values into the game
-local tickColour, tickSize = { 0, 0, 0, 0 }, { LAYOUT.tickThickness, 0 }
+local tickColour, tickSize, spot = { 0, 0, 0, 0 }, { LAYOUT.tickThickness, 0 }, { 0, 0 }
+local Judge = CS.JudgeControl
 
 local function readWindows()
-  local judge = CS.JudgeControl
-  JUDGE.perfect.window, JUDGE.good.window = judge.PerfectTimeRange * 1000, judge.GoodTimeRange * 1000
-  JUDGE.bad.window = judge.BadTimeRange * 1000
+  JUDGE.perfect.window, JUDGE.good.window = Judge.PerfectTimeRange * 1000, Judge.GoodTimeRange * 1000
+  JUDGE.bad.window = Judge.BadTimeRange * 1000
 end
 
 -- the parts are picked when a song starts, settings can't change during one
@@ -154,21 +154,21 @@ local function outQuint(t) return 1 - (1 - t) ^ 5 end
 -- change shows (a step of alpha, half a pixel), most frames of the slow fade change nothing
 local function updateBar(time)
   -- whole ms, so challenge mode's windows moving with the frame times don't redraw the bar every frame
-  local bad = math.floor(CS.JudgeControl.BadTimeRange * 1000 + 0.5)
+  local bad = math.floor(Judge.BadTimeRange * 1000 + 0.5)
   if bad ~= hud.bad then
     hud.bad = bad
     readWindows()
     for kind, rect in pairs(hud.bands) do rect.sizeDelta = { hud.x(JUDGE[kind].window) * 2, LAYOUT.barThickness } end
   end
-  if #pending > 0 then
-    for _, event in ipairs(pending) do
-      local tick = hud.ticks[hud.next]
-      hud.next = hud.next % #hud.ticks + 1
-      tick.born, tick.colour, tick.live, tick.alpha, tick.length = time, JUDGE[event.kind].colour, true, nil, nil
-      tick.rect.anchoredPosition = { hud.x(event.ms), hud.barY }
-      hud.average = hud.average * 0.9 + event.ms * 0.1
-    end
-    pending = {}
+  for i = 1, #pending, 2 do
+    local kind, ms = pending[i], pending[i + 1]
+    local tick = hud.ticks[hud.next]
+    hud.next = hud.next % #hud.ticks + 1
+    tick.born, tick.colour, tick.live, tick.alpha, tick.length = time, JUDGE[kind].colour, true, nil, nil
+    spot[1], spot[2] = hud.x(ms), hud.barY
+    tick.rect.anchoredPosition = spot
+    hud.average = hud.average * 0.9 + ms * 0.1
+    pending[i], pending[i + 1] = nil, nil
   end
   for _, tick in ipairs(hud.ticks) do
     if tick.live then
@@ -199,7 +199,8 @@ local function updateBar(time)
   local shown = math.floor(hud.arrowX * 10 + 0.5)
   if shown ~= hud.arrowShown then
     hud.arrowShown = shown
-    hud.arrow.anchoredPosition = { hud.arrowX, hud.arrowY }
+    spot[1], spot[2] = hud.arrowX, hud.arrowY
+    hud.arrow.anchoredPosition = spot
   end
 end
 
@@ -237,16 +238,25 @@ local function refresh(self)
   local pace = 900000 * exact + (fc and 100000 or 100000 * self.maxcombo / count)
   local rank = count > 0 and grade(math.floor(pace + 0.5), fc) or ""
 
-  if accuracy ~= hud.accuracy or rank ~= hud.rank then
-    hud.accuracy, hud.rank = accuracy, rank
-    if hud.acc then hud.acc.text = ("%.2f%%"):format(accuracy / 100) end
-    if hud.grade then
-      local lift = rank == "φ" and hud.infoSize * LAYOUT.phiLift or 0
-      local right = hud.acc and hud.scoreRight - hud.acc.preferredWidth - hud.infoSize * 0.35 or hud.scoreRight
-      hud.grade.text = rank
-      hud.grade.color = rank == "φ" and PHI or fc and FC or WHITE
-      hud.grade.transform.anchoredPosition = { right, hud.infoY + lift }
-    end
+  if accuracy == hud.accuracy and rank == hud.rank then return end
+  local moved, renamed = accuracy ~= hud.accuracy, rank ~= hud.rank
+  hud.accuracy, hud.rank = accuracy, rank
+  if hud.acc and moved then hud.acc.text = ("%.2f%%"):format(accuracy / 100) end
+  if not hud.grade then return end
+  -- the grade sits left of the accuracy, whose width only changes with its text
+  if moved then
+    hud.right = hud.acc and hud.scoreRight - hud.acc.preferredWidth - hud.infoSize * 0.35 or hud.scoreRight
+  end
+  local colour = rank == "φ" and PHI or fc and FC or WHITE
+  local y = hud.infoY + (rank == "φ" and hud.infoSize * LAYOUT.phiLift or 0)
+  if renamed then hud.grade.text = rank end
+  if colour ~= hud.colour then
+    hud.colour = colour
+    hud.grade.color = colour
+  end
+  if hud.right ~= hud.gradeX or y ~= hud.gradeY then
+    hud.gradeX, hud.gradeY, spot[1], spot[2] = hud.right, y, hud.right, y
+    hud.grade.transform.anchoredPosition = spot
   end
 end
 
@@ -258,7 +268,8 @@ for method, kind in pairs({ Perfect = "perfect", Good = "good", Bad = "bad", Mis
     before = function(_, _, judgeTime)
       judged = true
       if kind and hud and hud.ticks and judgeTime ~= 0 then
-        pending[#pending + 1] = { kind = kind, ms = judgeTime * 1000 }
+        local n = #pending
+        pending[n + 1], pending[n + 2] = kind, judgeTime * 1000
       end
     end,
   })

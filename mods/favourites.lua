@@ -135,7 +135,7 @@ local function makeChip(selector)
   ui.tappable(chip, function()
     if selected() then toggle(selected()) end
   end)
-  return { corner = corner.gameObject, star = star }
+  return { corner = corner.gameObject, shown = corner.gameObject.activeSelf, star = star }
 end
 
 -- the level Play starts for each song, picked under its cover on the page
@@ -288,7 +288,12 @@ on("update", function()
   if not selector or selector.SongItems._size == 0 then return end -- the list fills in after the scene starts
   chip = chip or makeChip(selector)
   local id = selected()
-  if chip.corner.activeSelf ~= (id ~= nil) then chip.corner:SetActive(id ~= nil) end
-  local lit = id and starred(id)
+  if chip.shown ~= (id ~= nil) then
+    chip.shown = id ~= nil
+    chip.corner:SetActive(chip.shown)
+  end
+  local lit = id ~= nil and starred(id) ~= nil
+  if lit == chip.lit then return end
+  chip.lit = lit
   chip.star.sprite, chip.star.color = lit and FILLED or OUTLINE, lit and ui.colours.gold or ui.colours.white
 end)

@@ -236,16 +236,22 @@ local function create()
   open(doc)
 end
 
+local paired -- what the pair button says
+
+local function pairing()
+  Pair.open(V.stage(), V.width, CS.UnityEngine.Object.FindObjectOfType(CS.ChapterSelector).nowLevel.font, link)
+end
+
+local function drawTop(root)
+  V.back(root, V.hide)
+  V.titles(root, { "My charts" }, "My charts", function() end)
+  V.action(root, { V.width - 360, V.top + 38 }, 300, "New chart", create)
+  V.action(root, { V.width - 680, V.top + 38 }, 300, paired, pairing)
+end
+
 local function top()
-  local label = Pair.label(link.state())
-  V.part("top", label, function(root)
-    V.back(root, V.hide)
-    V.titles(root, { "My charts" }, "My charts", function() end)
-    V.action(root, { V.width - 360, V.top + 38 }, 300, "New chart", create)
-    V.action(root, { V.width - 680, V.top + 38 }, 300, label, function()
-      Pair.open(V.stage(), V.width, CS.UnityEngine.Object.FindObjectOfType(CS.ChapterSelector).nowLevel.font, link)
-    end)
-  end)
+  paired = Pair.label(link.state())
+  V.part("top", paired, drawTop)
 end
 
 function draw()

@@ -67,7 +67,11 @@ local function nameOf(scene) return Scene.GetPathInternal(scene.m_Handle):match(
 
 function scene() return current end
 
+-- counts the frames, for what is worth reading once a frame only
+phigrospp.frame = 0
+
 on("update", function()
+  phigrospp.frame = phigrospp.frame + 1
   runTimers()
   local active = SceneManager.GetActiveScene()
   if active.m_Handle ~= handle then
@@ -293,6 +297,8 @@ on("update", function()
     asking = nil
     resume(done.co, done.keyboard.status == 1 and done.keyboard.text or nil) -- Done
   end
+  -- dead areas are only forgotten while a finger is down, which is all they're looked at for
+  if #areas == 0 or UE.Input.touchCount == 0 then return end
   live(areas, function() return false end)
   if #areas == 0 then return end
   local all, busy = UE.Input.touches, il2cpp.alive(phigrospp.ui.dialog)
@@ -301,13 +307,13 @@ on("update", function()
     local id, phase, px, py = touch.m_FingerId, touch.m_Phase, touch.m_Position.x, touch.m_Position.y
     if phase == 0 then -- Began
       fingers[id] = nil
-      for a = #areas, 1, -1 do
+      for a = busy and 0 or #areas, 1, -1 do
         local area = areas[a]
         local x, y, hit = inside(area.transform, px, py)
-        local shown = area.transform.gameObject.activeInHierarchy and not phigrospp.ui.toasted(px, py)
-        if not fingers[id] and hit and not busy and shown then
+        if hit and area.transform.gameObject.activeInHierarchy and not phigrospp.ui.toasted(px, py) then
           fingers[id] = area
           if area.on.began then resume(coroutine.create(area.on.began), x, y, id) end
+          break
         end
       end
     elseif fingers[id] and il2cpp.alive(fingers[id].transform) then
@@ -324,6 +330,7 @@ local SLIDE = 0.35 -- seconds a panel or page takes to come and go
 local SPIN = 360 -- degrees a spinner turns in a second
 local SCROLLBAR = 4 -- an upright list's scroll bar, wide
 local COVER = 2048 / 1080 -- how wide the game's illustrations are for their height
+local SLOPE = CS.SettingItemsManager.InverseSlope
 
 
 on("update", function()
@@ -340,8 +347,11 @@ on("update", function()
   live(panels, function(p)
     local f = phigrospp.ui.slide(p.start)
     local shown = p.closing and 1 - f or f
-    p.group.alpha, p.group.blocksRaycasts = shown, not p.closing
-    p.transform.anchoredPosition = { 160 * (1 - shown), 0 }
+    if shown ~= p.shown or p.closing then
+      p.shown = shown
+      p.group.alpha, p.group.blocksRaycasts = shown, not p.closing
+      p.transform.anchoredPosition = { 160 * (1 - shown), 0 }
+    end
     if not p.closing or f < 1 then return false end
     UE.Object.Destroy(p.transform.gameObject)
     if p.closed then p.closed() end
@@ -350,19 +360,26 @@ on("update", function()
   -- the rows slide sideways as they scroll, along the slant, like the game's lists. they're centred on the middle of
   -- the list: rows above it lean right and below it left
   live(lists, function(l)
+    -- what's written only changes with the view's size and the content's height and scroll
+    local view, y = l.transform.rect, l.content.anchoredPosition.y
     if not l.width then
       -- an upright one stays where it is, with a bar on its right while what it holds is taller than it
-      local high, tall = l.transform.rect.m_Height, l.content.sizeDelta.y
+      local high, tall = view.m_Height, l.content.sizeDelta.y
+      if high == l.high and tall == l.tall and y == l.y and view.m_Width == l.wide then return end
+      l.high, l.tall, l.y, l.wide = high, tall, y, view.m_Width
       l.bar.enabled = tall > high + 1
-      if not l.bar.enabled then return end
+      if tall <= high + 1 then return end
       local length = high * high / tall
-      local scrolled = math.max(0, math.min(1, l.content.anchoredPosition.y / (tall - high)))
+      local scrolled = math.max(0, math.min(1, y / (tall - high)))
       l.bar.transform.sizeDelta = { SCROLLBAR, length }
-      l.bar.transform.anchoredPosition = { l.transform.rect.m_Width - SCROLLBAR, (high - length) * (1 - scrolled) }
+      l.bar.transform.anchoredPosition = { view.m_Width - SCROLLBAR, (high - length) * (1 - scrolled) }
       return
     end
-    local view, slope = l.transform.rect, CS.SettingItemsManager.InverseSlope
-    l.rows.anchoredPosition = { (view.m_Width - l.width) / 2 + (view.m_Height / 2 + l.content.anchoredPosition.y) * slope, -16 }
+    local x = (view.m_Width - l.width) / 2 + (view.m_Height / 2 + y) * SLOPE
+    if x ~= l.x then
+      l.x = x
+      l.rows.anchoredPosition = { x, -16 }
+    end
   end)
   live(spinners, function(s) s.transform.localEulerAngles = { 0, 0, -now() * SPIN % 360 } end)
   live(videos, function(v)

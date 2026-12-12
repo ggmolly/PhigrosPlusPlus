@@ -146,8 +146,21 @@ end
 -- rows a mod adds once the screen is built (in its on("load")) build it again too
 local function layout()
   local list = {}
-  for _, name in ipairs(shownTabs()) do list[#list + 1] = name .. " " .. #tabs[name] end
-  return table.concat(list, "\n")
+  for _, name in ipairs(shownTabs()) do list[#list + 1], list[#list + 2] = name, #tabs[name] end
+  return list
+end
+
+-- whether layout() is still what was built, without making it every frame
+local function same()
+  local n = 0
+  for _, name in ipairs(tabs) do
+    local t = tabs[name]
+    if not t.shown or t.shown() then
+      if built[n + 1] ~= name or built[n + 2] ~= #t then return false end
+      n = n + 2
+    end
+  end
+  return n == #built
 end
 
 local function text(s)
@@ -204,17 +217,24 @@ local function progressRow(manager)
   return item, { track = track, fill = f, texts = texts }
 end
 
+-- redrawn every frame, it only writes what changed
 local function drawBar(fn, b)
   local done, label = fn()
   done = math.max(0, math.min(1, done))
-  b.fill.anchorMax = { done, 1 }
-  b.fill.gameObject:SetActive(done > 0)
-  if type(label) ~= "table" then label = { center = label } end
+  if done ~= b.done then
+    b.done = done
+    b.fill.anchorMax = { done, 1 }
+    b.fill.gameObject:SetActive(done > 0)
+  end
   local width = b.track.rect.m_Width - 2 * BAR_PADDING
   for side, pair in pairs(b.texts) do
-    pair[1].text, pair[2].text = label[side] or "", label[side] or ""
-    pair[2].transform.sizeDelta = { width, 0 }
+    local s
+    if type(label) == "table" then s = label[side] else s = side == "center" and label or nil end
+    s = s or ""
+    if s ~= pair.shown then pair[1].text, pair[2].text, pair.shown = s, s, s end
+    if width ~= b.width then pair[2].transform.sizeDelta = { width, 0 } end
   end
+  b.width = width
 end
 
 -- a toggle row with the arrow button of the game's Misc page in place of its toggle
@@ -397,27 +417,28 @@ local function copy(original, name)
   return object
 end
 
--- the game's list of setting rows, made of its own items, with the tab's rows shown
-local function list(screen, viewport, content, holder, name)
+-- the game's list of setting rows, made of its own items, with the tab's rows shown. index is the screen's tab it's on
+local function list(screen, viewport, content, holder, name, index)
   local gameplay = screen.settingItemsManager
   local manager = content.gameObject:AddComponent(CS.SettingItemsManager)
   manager.viewport, manager.content, manager.itemsHolder = viewport, content, holder
   manager.buttonPrefab, manager.sliderPrefab, manager.togglePrefab = gameplay.buttonPrefab, gameplay.sliderPrefab,
       gameplay.togglePrefab
-  local rows = {}
+  local rows, items = {}, {}
   for _, entry in ipairs(tabs[name]) do
     local item, follows = addItem(manager, entry)
-    if follows == true then added.items[entry] = item end
+    if follows == true then added.items[entry], items[entry] = item, item end
     if type(follows) == "table" then added.bars[entry.label] = follows
     elseif type(entry.label) == "function" and entry.type ~= "row" then
       added.titles[entry.label] = { item = item, shown = entry.label() } -- a label that changes
     end
     if entry.shown then
-      rows[#rows + 1] = { item = item.gameObject, shown = entry.shown }
-      item.gameObject:SetActive(entry.shown() and true or false)
+      local on = entry.shown() and true or false
+      rows[#rows + 1] = { item = item.gameObject, shown = entry.shown, on = on }
+      item.gameObject:SetActive(on)
     end
   end
-  added.lists[#added.lists + 1] = { manager = manager, rows = rows }
+  added.lists[#added.lists + 1] = { manager = manager, rows = rows, items = items, index = index }
   return manager, added.lists[#added.lists]
 end
 
@@ -456,7 +477,7 @@ local function addPage(screen, name)
   local holder = UE.GameObject("Items"):AddComponent(UE.RectTransform)
   holder:SetParent(box, false)
   holder.anchorMin, holder.anchorMax, holder.pivot, holder.sizeDelta = { 0, 1 }, { 1, 1 }, { 0.5, 1 }, { 0, 0 }
-  local manager, rows = list(screen, box, box, holder, name)
+  local manager, rows = list(screen, box, box, holder, name, page.index)
   arrange(manager, holder)
   local grown = box.sizeDelta.y + PAGE_GAP
   local moved, at = {}, {}
@@ -467,7 +488,8 @@ local function addPage(screen, name)
   end
   content.sizeDelta = { content.sizeDelta.x, content.sizeDelta.y + grown }
   added.pages[#added.pages + 1] = { box = box, content = content, blocks = blocks, grown = grown, moved = moved,
-    scroll = scroll, scrolled = scroll.enabled, manager = manager, at = at, holder = holder }
+    scroll = scroll, scrolled = scroll.enabled, manager = manager, at = at, holder = holder,
+    slope = CS.SettingItemsManager.InverseSlope }
   rows.page = added.pages[#added.pages]
   scroll.enabled = true
 end
@@ -477,9 +499,9 @@ local function refresh(rows)
   local changed
   for _, row in ipairs(rows.rows) do
     local shown = row.shown() and true or false
-    if shown ~= row.item.activeSelf then
+    if shown ~= row.on then
       row.item:SetActive(shown)
-      changed = true
+      row.on, changed = shown, true
     end
   end
   if not changed then return end
@@ -546,7 +568,7 @@ local function addTab(screen, name, index)
       tabs[name].draw(area, button:GetComponent(UE.UI.Text).font)
     end
   else
-    local manager = list(screen, content.parent, content, items, name)
+    local manager = list(screen, content.parent, content, items, name, index)
     manager.offset = screen.settingItemsManager.offset
     manager:RefreshItems()
     -- the game lays a list out from the panel's left edge, and again whenever it changes: the whole scroll view
@@ -592,7 +614,9 @@ local function scrollable(bar)
   local scroll = view.gameObject:AddComponent(UE.UI.ScrollRect)
   scroll.viewport, scroll.content, scroll.horizontal, scroll.vertical = view, content, true, false
   scroll.movementType = 2 -- Clamped
-  added.scroll = { view = view, content = content, slider = slider, left = arrow(view, "<", 0), right = arrow(view, ">", 1) }
+  -- the tabs are all there once the bar is refreshed, the last one is kept to fit the view to
+  added.scroll = { view = view, content = content, slider = slider, left = arrow(view, "<", 0), right = arrow(view, ">", 1),
+    strip = strip, last = strip:GetChild(strip.childCount - 1), padding = bar.paddingLeft }
 end
 
 local function unscrollable(s, strip)
@@ -606,9 +630,9 @@ end
 
 -- fits the scroll view to the tabs, and brings a newly selected tab into view
 local function follow()
-  local s, strip = added.scroll, added.bar.transform
-  local last, viewWidth = strip:GetChild(strip.childCount - 1), s.view.rect.m_Width
-  local width = math.max(viewWidth, last.anchoredPosition.x + last.rect.m_Width / 2 + added.bar.paddingLeft)
+  local s = added.scroll
+  local strip, last, viewWidth = s.strip, s.last, s.view.rect.m_Width
+  local width = math.max(viewWidth, last.anchoredPosition.x + last.rect.m_Width / 2 + s.padding)
   if width ~= s.width then
     s.width = width
     s.content.sizeDelta = { width, 0 }
@@ -619,7 +643,9 @@ local function follow()
     s.content.anchoredPosition = { math.max(viewWidth - width, math.min(0, viewWidth / 2 - x)), 0 }
   end
   local x = s.content.anchoredPosition.x
-  s.left.enabled, s.right.enabled = x < -1, x > viewWidth - width + 1
+  local left, right = x < -1, x > viewWidth - width + 1
+  if left ~= s.leftShown then s.left.enabled, s.leftShown = left, left end
+  if right ~= s.rightShown then s.right.enabled, s.rightShown = right, right end
 end
 
 local function inject(screen)
@@ -691,9 +717,8 @@ end
 on("update", function()
   if added and not il2cpp.alive(added.screen) then added = nil end
   -- a tab or row shown or hidden while the screen is open: it's built again
-  local wanted = layout()
-  if wanted ~= built then
-    built = wanted
+  if not (built and same()) then
+    built = layout()
     local screen = added and added.screen or UE.Object.FindObjectOfType(CS.Setting)
     local open = added and added.reopen or screen and screen.currentTab
     if added then remove() end
@@ -714,7 +739,7 @@ on("update", function()
     if added.scroll then follow() end
     -- a scrolled page slides sideways along the slant, like the game's lists (SettingItemsManager.RefreshPosition)
     for _, page in ipairs(added.pages) do
-      page.blocks.anchoredPosition = { page.content.anchoredPosition.y * CS.SettingItemsManager.InverseSlope, 0 }
+      page.blocks.anchoredPosition = { page.content.anchoredPosition.y * page.slope, 0 }
       -- the page's animator puts its blocks back where the game has them as it opens, they go below the rows again
       -- and the rows take the place of the block they go above
       for i, block in ipairs(page.moved) do
@@ -725,21 +750,28 @@ on("update", function()
         end
       end
     end
-    for entry, item in pairs(added.items) do
-      local key = entry.key
-      if item.Value ~= values[key] then
-        values[key] = math.type(values[key]) == "integer" and math.floor(item.Value + 0.5) or item.Value
-        if entry.type == "slider" then item:SetTitle(title(entry)) end
-        saveSoon()
-        phigrospp.emit("setting", entry.label, values[key])
+    -- the player only changes the rows of the open tab
+    local open = added.screen.currentTab
+    for _, rows in ipairs(added.lists) do
+      if rows.index == open then
+        for entry, item in pairs(rows.items) do
+          local key, value = entry.key, item.Value
+          if value ~= values[key] then
+            values[key] = math.type(values[key]) == "integer" and math.floor(value + 0.5) or value
+            if entry.type == "slider" then item:SetTitle(title(entry)) end
+            saveSoon()
+            phigrospp.emit("setting", entry.label, values[key])
+          end
+        end
       end
     end
     for _, rows in ipairs(added.lists) do refresh(rows) end
     for fn, b in pairs(added.bars) do drawBar(fn, b) end
     for label, row in pairs(added.titles) do
-      if label() ~= row.shown then
-        row.shown = label()
-        row.item:SetTitle(text(row.shown))
+      local shown = label()
+      if shown ~= row.shown then
+        row.shown = shown
+        row.item:SetTitle(text(shown))
       end
     end
   end

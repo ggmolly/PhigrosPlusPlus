@@ -163,17 +163,30 @@ on("link", function(url)
 end)
 
 -- a value of the game's save as SaveManagement.LoadString reads it, without the rewrite LoadString makes of a value
--- saved the old way (DES). nil when the save has none
-local function saved(key)
+-- saved the old way (DES). nil when the save has none. memo keeps the key's encrypted names and its last value
+-- decrypted, for a key read often
+local function saved(key, memo)
   local SaveManagement, PlayerPrefs = CS.SaveManagement, CS.UnityEngine.PlayerPrefs
-  local current, old = SaveManagement.Encrypt(key), SaveManagement.EncryptDES(key)
-  if PlayerPrefs.HasKey(current) then return SaveManagement.Decrypt(PlayerPrefs.GetString(current)) end
-  if PlayerPrefs.HasKey(old) then return SaveManagement.DecryptDES(PlayerPrefs.GetString(old)) end
+  local m = memo or {}
+  m.current = m.current or SaveManagement.Encrypt(key)
+  m.old = m.old or SaveManagement.EncryptDES(key)
+  local name, decrypt = m.current, SaveManagement.Decrypt
+  if not PlayerPrefs.HasKey(name) then
+    name, decrypt = m.old, SaveManagement.DecryptDES
+    if not PlayerPrefs.HasKey(name) then return end
+  end
+  local value = PlayerPrefs.GetString(name)
+  if value ~= m.value or name ~= m.name then m.value, m.name, m.text = value, name, decrypt(value) end
+  return m.text
 end
+
+-- read each time the game shows the player's name or intro (sync.lua's hooks)
+local looks = { avatar = {}, background = {} }
 
 -- the avatar and background the player picked on their profile, "" while they keep the game's
 function appearance()
-  return { avatar = saved("UserIconKeyName") or "", background = saved("UserIllustrationKeyName") or "" }
+  return { avatar = saved("UserIconKeyName", looks.avatar) or "",
+    background = saved("UserIllustrationKeyName", looks.background) or "" }
 end
 
 -- every chart the player has a record on: { id, difficulty = "IN", score, accuracy, fc }, from their save. the game

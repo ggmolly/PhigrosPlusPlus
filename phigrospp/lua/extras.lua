@@ -461,7 +461,9 @@ end
 local function film(v, now, k)
   local player = v.player
   local e = now - v.time * 1.875 / loaded.lines[1].bpm
-  local on = player.isPrepared and e >= 0 and e < player.length
+  v.prepared = v.prepared or player.isPrepared
+  v.length = v.length or v.prepared and player.length
+  local on = v.prepared and e >= 0 and e < v.length
   if on ~= v.on then
     v.on, v.view.enabled = on, on
     if on then frame(v) end
@@ -472,7 +474,10 @@ local function film(v, now, k)
   end
   if not on then return end
   if math.abs(player.time - e) > JUMPED then player.time = e end
-  player.externalReferenceTime, player.playbackSpeed = e, progress.audioSource.audioSource.pitch
+  player.externalReferenceTime = e
+  v.source = v.source or progress.audioSource.audioSource
+  local pitch = v.source.pitch
+  if pitch ~= v.speed then player.playbackSpeed, v.speed = pitch, pitch end
   local alpha, dark = one(out[k]), out[k + 1]
   dark = dark == dark and dark or 0
   local faded, dimmed = changed(k, alpha), changed(k + 1, dark)
@@ -620,7 +625,31 @@ on("update", function()
 end)
 
 local PLAIN = {} -- the look of a note without one
-local widths = {} -- by note control: its width before its look and line changed it
+
+-- by note control, what never changes of it: its note and what the note says, its line's index, its transform, what
+-- draws it, and its width before its look and line changed it. the hooks run for every note every frame
+local parts = setmetatable({}, { __mode = "k" })
+local function partsOf(control)
+  local p = parts[control]
+  if p then return p end
+  local note = control.noteInfor
+  p = { note = note, index = control.judgeLine.index, code = note.noteCode, time = note.realTime,
+    hold = note.holdTime, fp = note.floorPosition, speed = note.speed }
+  parts[control] = p
+  return p
+end
+
+-- the lines' floor positions at the song's time `floorsAt`, read once for all their notes
+local floors, floorsAt = {}, nil
+local function floorOf(index, now)
+  if now ~= floorsAt then floors, floorsAt = {}, now end
+  local f = floors[index]
+  if not f then
+    f = information.floorPositions[index]
+    floors[index] = f
+  end
+  return f
+end
 
 -- the game copies a hit effect from its prefab: a note with a hit tint gets it from a copy in that colour, kept
 -- behind the camera and from ending as skin.lua's are (a skin's copy is copied too)
@@ -648,15 +677,21 @@ end
 -- a note drawn as its look and its line say, after the game placed it: `names` are what draws it. the game writes
 -- the colour of a note whose time is past (it fades) every frame, and of a missed hold
 local function show(control, names)
-  local note, index = control.noteInfor, control.judgeLine.index
-  local look, extra = looks[note] or PLAIN, loaded.lines[index + 1]
+  local p = partsOf(control)
+  local index = p.index
+  local look, extra = looks[p.note] or PLAIN, loaded.lines[index + 1]
   if look == PLAIN and not extra.notes then return end
-  local t, now, hold, curves = control.transform, progress.nowTime, names[3], extra.control
+  local fresh = not p.t
+  if fresh then
+    p.t, p.renderers = control.transform, {}
+    for i = 2, #names do p.renderers[i] = control[names[i]] end
+  end
+  local t, now, hold, curves = p.t, progress.nowTime, names[3], extra.control
   -- Phira's control curves and incline go by the note's distance to its line in floor units
   local k, x, size, fade = 1, 1, 1, 1
   if curves or extra.incline then
-    local d = note.floorPosition - information.floorPositions[index]
-    local at = d + (not hold and look.yOffset and look.yOffset / note.speed or 0)
+    local d = p.fp - floorOf(index, now)
+    local at = d + (not hold and look.yOffset and look.yOffset / p.speed or 0)
     if curves then
       local across
       k, size, fade, across = stage:control(index + 1, at)
@@ -664,18 +699,18 @@ local function show(control, names)
     end
     if extra.incline and not hold then
       sample(now)
-      x = x * (1 - 1.5 * out[index * F.stride + F.tilt] * (d * note.speed * k + (look.yOffset or 0)))
+      x = x * (1 - 1.5 * out[index * F.stride + F.tilt] * (d * p.speed * k + (look.yOffset or 0)))
     end
   end
   if look.yOffset or k ~= 1 or x ~= 1 then
-    local p = t.localPosition
-    t.localPosition = { p.x * x, p.y * k + (look.above == 1 and 1 or -1) * (look.yOffset or 0) * speed, p.z }
+    local at = t.localPosition
+    t.localPosition = xyz(at.x * x, at.y * k + (look.above == 1 and 1 or -1) * (look.yOffset or 0) * speed, at.z)
   end
   local stretched = hold and k ~= 1 and k ~= 0
   if look.size or size ~= 1 or stretched then
     local s = t.localScale
-    widths[control] = widths[control] or s.x
-    t.localScale = { widths[control] * (look.size or 1) * size, stretched and s.y * k or s.y, s.z }
+    p.width = p.width or s.x
+    t.localScale = xyz(p.width * (look.size or 1) * size, stretched and s.y * k or s.y, s.z)
     if stretched then
       unstretch(control.holdHead.transform, k)
       unstretch(control.holdEnd.transform, k)
@@ -690,29 +725,34 @@ local function show(control, names)
     hidden = out[index * F.stride + F.hidden] == 1
   end
   -- a line Phira draws its notes behind doesn't fade them past their time
-  local kept = extra.below and not hold and now > note.realTime
+  local kept = extra.below and not hold and now > p.time
   if not (look.tint or look.alpha or look.visibleTime or hide or curves and curves.alpha or kept) then return end
   local missed = hold and control.missed and not hidden
   if missed and not look.tint then return end
   local alpha = hidden and 0 or (look.alpha or 1) * fade
-  if look.visibleTime and note.realTime - now > look.visibleTime then alpha = 0 end
-  local c, fading = look.tint or WHITE, not (hold or extra.below) and now > note.realTime
+  if look.visibleTime and p.time - now > look.visibleTime then alpha = 0 end
+  local c, fading = look.tint or WHITE, not (hold or extra.below) and now > p.time
+  -- the game only writes a note's colour from its time on (and in the Start of a note made this frame): before, the
+  -- same one isn't written again
+  if now <= p.time and p.tint == c and p.alpha == alpha then return end
+  if not fresh then p.tint, p.alpha = c, alpha end
   for i = 2, #names do
-    local renderer = control[names[i]]
+    local renderer = p.renderers[i]
     local a = missed and renderer.color.a or fading and renderer.color.a * alpha or alpha
-    renderer.color = { c[1], c[2], c[3], a }
+    renderer.color = rgba(c[1], c[2], c[3], a)
   end
 end
 
 -- a fake is never judged: past its time it leaves the field the way NoteUpdateManager, which calls Judge, takes a
 -- judged note away (its `i` counts it). on a line drawn behind, one that isn't a hold goes on until the game's cull
 local function pass(control, names)
-  local note = control.noteInfor
-  if note.noteCode >= 0 then return false end
-  if note.realTime + note.holdTime > progress.nowTime then return true end
-  local index = control.judgeLine.index
+  local p = partsOf(control)
+  if p.code >= 0 then return false end
+  local now = progress.nowTime
+  if p.time + p.hold > now then return true end
+  local index = p.index
   if names[3] or not loaded.lines[index + 1].below
-      or math.abs((note.floorPosition - information.floorPositions[index]) * note.speed) * speed > FAR then
+      or math.abs((p.fp - floorOf(index, now)) * p.speed) * speed > FAR then
     UE.Object.Destroy(control.gameObject)
     manager[names[1]]:RemoveAt(manager.i)
     manager.i = manager.i - 1
@@ -754,7 +794,7 @@ end
 -- drags and holds being held test every finger against the note: those fingers are moved toward a note with a
 -- reach. a note with its own hit sound has it put where its kind's is
 local function judging(control, index, fingers)
-  local look = looks[control.noteInfor]
+  local look = looks[partsOf(control).note]
   if not look then return end
   if look.sound then
     local pointers = CS.SEPlayer.pointers
@@ -894,5 +934,6 @@ on("leave", function()
     end
     if loaded.shading then loaded.shading:close() end
   end
-  loaded, looks, level, drawn, hooks, made, widths, copies, stage = nil, {}, nil, {}, {}, {}, {}, {}, nil
+  loaded, looks, level, drawn, hooks, made, copies, stage = nil, {}, nil, {}, {}, {}, {}, nil
+  parts, floors, floorsAt = setmetatable({}, { __mode = "k" }), {}, nil
 end)

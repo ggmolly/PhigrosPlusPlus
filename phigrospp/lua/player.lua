@@ -59,7 +59,7 @@ local function build()
     { 0, 0.5 }) -- MiddleLeft
   mark.text = title()
   local go = overlay("phigrospp-player")
-  local p = { group = go:AddComponent(UE.CanvasGroup), go = go, mark = mark.gameObject, buttons = {} }
+  local p = { group = go:AddComponent(UE.CanvasGroup), go = go, mark = mark.gameObject, buttons = {}, alpha = 0 }
   p.group.alpha = 0
   local parent = go.transform
 
@@ -70,7 +70,8 @@ local function build()
   local barWidth, barY = width * 0.5, 230 * u
   p.bar = { x = (width - barWidth) / 2, y = barY, width = barWidth, reach = 50 * u }
   rect(parent, "phigrospp-seek", { p.bar.x, barY }, { barWidth, 8 * u }, { 1, 1, 1, 0.3 })
-  p.fill = rect(parent, "phigrospp-seek-fill", { p.bar.x, barY }, { 0, 8 * u }, { 1, 1, 1, 0.9 })
+  p.fill = rect(parent, "phigrospp-seek-fill", { p.bar.x, barY }, { 0, 8 * u }, { 1, 1, 1, 0.9 }).transform
+  p.fillHeight = 8 * u
   p.addMark = function(m)
     local x = p.bar.x + p.bar.width * m.frame / #replay.state().frames
     rect(parent, "phigrospp-seek-mark", { x - u, barY }, { 2 * u, 24 * u }, MARK[m.judgement])
@@ -174,25 +175,31 @@ on("update", function()
     cover = nil
   end
   if not state or state.ended then
-    if ui and il2cpp.alive(ui.go) then
+    if ui and (ui.on ~= false or ui.marked ~= false) and il2cpp.alive(ui.go) then
       ui.go:SetActive(false)
       ui.mark:SetActive(false)
+      ui.on, ui.marked = false, false
     end
     return
   end
   if not ui or not il2cpp.alive(ui.go) then ui, dragging = build(), nil end
-  ui.mark:SetActive(true)
+  -- set only when they change, nothing else shows or hides them
+  if not ui.marked then ui.mark:SetActive(true) end
+  local halted = replay.halted()
   -- the game's pause menu takes the taps while it's open
-  ui.go:SetActive(not replay.halted() and not state.stream) -- a stream plays as it comes, there's nothing to control
-  if replay.halted() then
+  local on = not halted and not state.stream -- a stream plays as it comes, there's nothing to control
+  if on ~= ui.on then ui.go:SetActive(on) end
+  ui.marked, ui.on = true, on
+  if halted then
     shownUntil, dragging = 0, nil
     return
   end
   for i = 0, Input.touchCount - 1 do handle(Input.GetTouch(i)) end
   local shown = now() < shownUntil or dragging ~= nil
-  ui.group.alpha = ui.group.alpha + ((shown and 1 or 0) - ui.group.alpha) * 0.25
-  local fraction = dragging and ui.preview or (state.target or state.cursor) / #state.frames
-  ui.fill.transform.sizeDelta = { ui.bar.width * fraction, ui.fill.transform.sizeDelta.y }
+  local alpha = ui.alpha + ((shown and 1 or 0) - ui.alpha) * 0.25
+  if alpha ~= ui.alpha then ui.group.alpha, ui.alpha = alpha, alpha end
+  local width = ui.bar.width * (dragging and ui.preview or (state.target or state.cursor) / #state.frames)
+  if width ~= ui.width then ui.fill.sizeDelta, ui.width = { width, ui.fillHeight }, width end
   if ui.paused ~= state.paused then
     ui.paused = state.paused
     ui.buttons[3].image.sprite = icon(state.paused and "play" or "pause")

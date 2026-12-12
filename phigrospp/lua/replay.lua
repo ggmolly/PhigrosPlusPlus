@@ -25,12 +25,14 @@ end
 local record = setting("Record replays", true)
 
 local level, mode = UE.Object.FindObjectOfType(CS.LevelControl) -- the song a reload comes during, which isn't recorded
+local control = level and level.progressControl -- its ProgressControl, read by hooks the game calls very often
 local armed, watchNext -- the replay the next song start watches
 local whose -- the name#number of the player of the replay started by watch()
 local judged = {} -- the replays (by path) played through once since the game started, see on("song")
 -- the play's recorder (from its song or restart to leaving it), its hits' timing, and the play just kept until its
 -- result screen compares it with the record
 local rec, timed, kept
+local clock -- the AudioSource of the song recorded
 local playback, serving, touching, hooks, simulating, enabled, cross -- watching
 local followed -- the stream of another player's play being followed: { player =, header =, frames =, over = }
 
@@ -43,7 +45,9 @@ local RESULT = { "score", "maxcombo", "perfect", "good", "bad", "miss", "early",
 local function snap(v) return math.floor(v * 1024 + 0.5) / 1024 end
 
 local function readTouches()
-  local list, all = {}, Input.touches
+  local list = {}
+  if Input.touchCount == 0 then return list end -- Input.touches makes an array each time
+  local all = Input.touches
   for i = 0, #all - 1 do
     local t = all[i]
     list[i + 1] = { id = t.m_FingerId, phase = t.m_Phase, x = snap(t.m_Position.x), y = snap(t.m_Position.y) }
@@ -54,7 +58,7 @@ end
 -- the touches of this frame, replayed ones while watching (none while the game pauses the replay or judges it first)
 function touches()
   if not serving then return readTouches() end
-  return level.progressControl.isPlaying and not playback.judging and serving.touches or {}
+  return control.isPlaying and not playback.judging and serving.touches or {}
 end
 
 -- from on("song") on: its frames are only served once the replay plays
@@ -107,7 +111,7 @@ end
 
 -- the recorded touches and delta time while the song plays. paused by the game, it gets the real ones, for its pause
 -- menu (Resume, Retry, Back)
-local function live() return level.progressControl.isPlaying end
+local function live() return control.isPlaying end
 
 local function serve()
   local mute = { skip = function() return simulating end }
@@ -141,14 +145,27 @@ end
 -- LevelControl's start reads (the rest of that start needs the real Screen). lines and notes are laid out in the
 -- chart's own play area (phigrospp.box), touches on the whole screen
 local laying, layout = 0, nil
-for method, field in pairs({ get_width = "width", get_height = "height", get_dpi = "dpi" }) do
-  hook(Screen, method, { after = function() if layout then return layout[field] end end })
+-- the game reads Screen all the time: it's only hooked from the first chart laid out on another screen until the
+-- levels are left
+local screened
+local function screen()
+  if screened then return end
+  screened = {}
+  for method, field in pairs({ get_width = "width", get_height = "height", get_dpi = "dpi" }) do
+    screened[#screened + 1] = hook(Screen, method, { after = function() if layout then return layout[field] end end })
+  end
 end
+on("scene", function(name)
+  if name == "Level" or not screened then return end
+  for _, id in ipairs(screened) do unhook(id) end
+  screened = nil
+end)
 for _, m in ipairs({ { CS.JudgeLineControl, "Start", true }, { CS.JudgeLineControl, "CreateNote", true }, { CS.FingerManagement, "Start" } }) do
   hook(m[1], m[2], {
     before = function()
       laying, layout = laying + 1, watchedHeader()
       if m[3] then layout = phigrospp.box(layout or Screen) or layout end
+      if layout then screen() end
     end,
     after = function()
       laying = laying - 1
@@ -250,7 +267,7 @@ local function simulate(p, n)
     p.cursor = p.cursor + 1
     local frame = p.frames[p.cursor]
     offer(frame)
-    level.progressControl.nowTime = frame.t
+    control.nowTime = frame.t
     stand(p, frame)
     fingers:Update()
     judge:Update()
@@ -270,7 +287,7 @@ local function plan(p)
     p.speed * p.rate * Time.unscaledDeltaTime)
   local k = math.min(math.floor(p.credit), #p.frames - p.cursor, p.target and p.target - p.cursor or math.huge)
   p.credit = p.credit - math.floor(p.credit)
-  if level.progressControl.audioSource.CurrentStatus ~= 0 then k = math.min(k, 1) end
+  if control.audioSource.CurrentStatus ~= 0 then k = math.min(k, 1) end
   p.live, p.extra = k > 0, math.max(k - 1, 0)
   setJudging(p.live)
 end
@@ -429,7 +446,8 @@ function phigrospp.counts(value)
 end
 
 on("song", function(chart)
-  level, enabled, uncounted = UE.Object.FindObjectOfType(CS.LevelControl), true, nil
+  level, enabled, uncounted, clock = UE.Object.FindObjectOfType(CS.LevelControl), true, nil, nil
+  control = level.progressControl
   local path = watchNext
   watchNext = nil
   local header, frames
@@ -482,11 +500,13 @@ end)
 
 -- runs at the end of every frame, after the game's updates
 on("update", function()
-  if not mode or not level.progressControl.isPlaying then return end
-  local progress = level.progressControl
+  if not mode then return end
+  local progress = control
+  if not progress.isPlaying then return end
   if mode == "record" then
+    clock = clock or progress.audioSource.audioSource
     rec:push(progress.nowTime, Time.deltaTime, readTouches(), Time.unscaledDeltaTime, Time.timeScale,
-      Time.realtimeSinceStartup, progress.audioSource.audioSource.time, math.floor(now() * 1e6 + 0.5),
+      Time.realtimeSinceStartup, clock.time, math.floor(now() * 1e6 + 0.5),
       math.floor(UE.AudioSettings.dspTime * 1e6 + 0.5), UE.Application.isFocused)
     return
   end

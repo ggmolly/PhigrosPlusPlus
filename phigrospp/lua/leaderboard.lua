@@ -34,11 +34,14 @@ function kit.shortcut(icon, fn)
   shortcuts.last = made
 end
 
+local collection -- the game's GetCollectionControl, found once for every row
+
 -- a player's avatar (the game's key of it, as phigros.tools gives it) in a square placed like kit.rect does. one
 -- this version of the game doesn't have yet shows as the default one
 function kit.avatar(parent, name, pos, size, key)
   local image = kit.rect(parent, name, pos, { size, size }, WHITE)
-  local avatars = UE.Object.FindObjectOfType(CS.GetCollectionControl).Avatars
+  collection = il2cpp.alive(collection) and collection or UE.Object.FindObjectOfType(CS.GetCollectionControl)
+  local avatars = collection.Avatars
   key = avatars:ContainsKey(key) and key or "Introduction"
   image.gameObject:AddComponent(CS.AddressableImageLoader).Code = avatars:get_Item(key).addressableKey
   return image

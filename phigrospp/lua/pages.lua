@@ -24,22 +24,32 @@ local SLOPE = CS.SettingItemsManager.InverseSlope
 local selector, page
 local switches, wanted = {}, {} -- the ones kit.switch made on this song list, and asked for
 local laid -- the room the switches were laid out in
+local ends -- Mirror's and Play's transforms, which room() reads every frame
 
 on("scene", function(name)
   selector = name == "SongSelector" and UE.Object.FindObjectOfType(CS.SongSelector) or nil
-  page, switches, wanted, laid = nil, {}, {}, nil
+  page, switches, wanted, laid, ends = nil, {}, {}, nil, nil
 end)
 
 -- the chart picked on the song list: its id and level, nothing elsewhere or while the list is empty. the list is
 -- looked for itself, as hooks of its Start come before the scene is told
-local songs
+local songs, songItems, lookedAt -- the list and its items, found once a frame
+local pickedSong, pickedLevel, pickedId, pickedName -- the last answer and the indices it was for
 
 function phigrospp.selected()
-  songs = il2cpp.alive(songs) and songs or UE.Object.FindObjectOfType(CS.SongSelector)
-  local items = songs and songs.SongItems
-  if not items or items._size == 0 then return end
-  local info = items._items[songs.nowSong].songInfo
-  return info.songsId, info.levels[songs.nowLevel]
+  if lookedAt ~= phigrospp.frame then
+    lookedAt, pickedSong = phigrospp.frame, nil
+    songs = il2cpp.alive(songs) and songs or UE.Object.FindObjectOfType(CS.SongSelector)
+    songItems = songs and songs.SongItems
+    if songItems and songItems._size == 0 then songItems = nil end
+  end
+  if not songItems then return end
+  local song, level = songs.nowSong, songs.nowLevel
+  if song ~= pickedSong or level ~= pickedLevel then
+    local info = songItems._items[song].songInfo
+    pickedSong, pickedLevel, pickedId, pickedName = song, level, info.songsId, info.levels[level]
+  end
+  return pickedId, pickedName
 end
 
 -- the switch hanging on another (or on the game's Mirror one), if any: its copy placed after it
@@ -80,7 +90,8 @@ end
 -- where a text may end on Mirror's line, from Mirror's left: before the top corner of the button kit.sideButton puts
 -- left of Play, whose left edge leans like the song list
 local function room()
-  local mirror, play = selector.mirrorTextSize.transform, selector.startButton.transform
+  ends = ends or { selector.mirrorTextSize.transform, selector.startButton.transform }
+  local mirror, play = ends[1], ends[2]
   local r = play.rect
   local corner = play:TransformPoint({ r.m_XMin - r.m_Width - SIDE_GAP + r.m_Height * SLOPE, 0, 0 })
   return mirror:InverseTransformPoint(corner).x - SIDE_GAP - SWITCH_PAD
@@ -117,7 +128,11 @@ on("update", function()
       s.sizer.text, s.text.text, s.shown, moved = label, label, label, true -- the sizer sizes the switch to its text
     end
     -- coloured like Mirror is on and off
-    s.back.color, s.text.color = lit and { 1, 1, 1, 0.75 } or { 0, 0, 0, 0.5 }, lit and { 0, 0, 0, 1 } or { 1, 1, 1, 0.7 }
+    lit = lit and true or false
+    if lit ~= s.on then
+      s.back.color, s.text.color = lit and { 1, 1, 1, 0.75 } or { 0, 0, 0, 0.5 }, lit and { 0, 0, 0, 1 } or { 1, 1, 1, 0.7 }
+      s.on = lit
+    end
   end
   -- the song list slides in: what was laid out before it's in place is laid out again
   local limit = switches[1] and room()

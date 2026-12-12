@@ -25,9 +25,10 @@ local clips
 
 local function has(id) return mods & BY[id].bit ~= 0 end
 
+local Judge = CS.JudgeControl
+
 local function windows(w)
-  local judge = CS.JudgeControl
-  judge.PerfectTimeRange, judge.GoodTimeRange, judge.BadTimeRange = w[1], w[2], w[3]
+  Judge.PerfectTimeRange, Judge.GoodTimeRange, Judge.BadTimeRange = w[1], w[2], w[3]
 end
 
 -- Hidden and Flashlight ------------------------------------------------------------------------------------------
@@ -108,7 +109,7 @@ local function drum()
   while bpm >= 300 do bpm = bpm / 2 end
   local go = UE.GameObject("phigrospp-drums")
   go.transform:SetParent(level.transform, false)
-  drums = { sources = {}, half = 30 / bpm }
+  drums = { sources = {}, half = 30 / bpm, music = level.progressControl.audioSource.audioSource }
   for name, made in pairs(clips) do
     local source = go:AddComponent(UE.AudioSource)
     source.clip, source.playOnAwake = made, false
@@ -119,13 +120,12 @@ end
 -- the ticks coming within AHEAD are scheduled on the audio clock, where the music's time is exact. after anything
 -- stopped or moved the music (a pause, a restart, a replay sought) it starts again from the tick coming
 local function beat()
-  local progress = level.progressControl
-  local music = progress.audioSource.audioSource
+  local music = drums.music
   if not music.isPlaying then
     drums.next = nil
     return
   end
-  local t, half = music.time - progress._offset, drums.half
+  local t, half = music.time - level.progressControl._offset, drums.half
   if not drums.next or (drums.next - 1) * half > t + AHEAD or drums.next * half < t then
     drums.next = math.max(0, math.ceil(t / half))
   end
@@ -234,6 +234,7 @@ hook(il2cpp.class("LevelOverControl.<>c__DisplayClass43_0"), "<Start>g__SetResul
 -- the song list ------------------------------------------------------------------------------------------------------
 
 local selector, strip, shown
+local chosen, difficultyChosen, fits -- the song selected and whether it plays with modifiers, read again when it changes
 
 -- the tiles, the two that can't go together in a column: easier and harder, slower and faster, ...
 local GRID = { "EZ", "HT", "SD", "HD", "RD", "HR", "NC", "PF", "FL" }
@@ -294,7 +295,7 @@ local function open()
 end
 
 on("scene", function(name)
-  selector, strip, shown = nil, nil, nil
+  selector, strip, shown, chosen = nil, nil, nil, nil
   if name ~= "SongSelector" then return end
   selector = UE.Object.FindObjectOfType(CS.SongSelector)
   ui.switch("Modifiers", function() return M.pick() ~= 0 end, open)
@@ -302,8 +303,13 @@ end)
 
 -- the picks show over Play, on a song that plays with them
 on("update", function()
-  if not selector or selector.SongItems._size == 0 then return end -- the list fills in after the scene starts
-  local picked = M.fits(phigrospp.selected()) and M.pick() or 0
+  if not selector then return end
+  local id, difficulty = phigrospp.selected()
+  if not id then return end -- the list fills in after the scene starts
+  if id ~= chosen or difficulty ~= difficultyChosen then
+    chosen, difficultyChosen, fits = id, difficulty, M.fits(id, difficulty)
+  end
+  local picked = fits and M.pick() or 0
   if shown == picked then return end
   shown = picked
   if strip then UE.Object.Destroy(strip.gameObject) end

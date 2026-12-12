@@ -135,7 +135,7 @@ local function wear(kind, game)
   return sprite
 end
 
-local colours, lines = nil, {}
+local colours, lines, renderers = nil, {}, {} -- the skin's line colours, the level's lines and each one's renderer
 
 -- skin.line({ ap = "#ffd27f", fc = "#7fd4ff", normal = "#ffffff" }), any of them
 function skin.line(given)
@@ -145,18 +145,26 @@ function skin.line(given)
 end
 
 local effect, frames, copies = nil, {}, {}
-local life, playing = nil, {} -- seconds a hit effect lasts, and the renderer of each one on screen by its timer
+-- seconds a hit effect lasts, and by timer the renderer of each one on screen, false for one that's over or isn't
+-- a hit effect (they stay until they end)
+local life, playing = nil, setmetatable({}, { __mode = "k" })
 
 -- a hit effect shows the frame of its age, counted by the script that ends it
 local function animate(timer)
-  local age, renderer = timer.i, playing[timer]
+  local renderer = playing[timer]
+  if renderer == false then return end
+  local age = timer.i
   if age < 0 then return end -- one of the two the game copies
   if not renderer then
     renderer = timer:GetComponent(UE.SpriteRenderer)
-    if not (renderer and frames[renderer.sprite]) then return end -- something else of the game's that ends
+    -- something else of the game's that ends
+    if not (renderer and frames[renderer.sprite]) then
+      playing[timer] = false
+      return
+    end
     playing[timer] = renderer
   end
-  if age < life then renderer.sprite = frames[age / life * #frames // 1 + 1] else playing[timer] = nil end
+  if age < life then renderer.sprite = frames[age / life * #frames // 1 + 1] else playing[timer] = false end
 end
 
 -- skin.effect("hit.png", { columns = 8, rows = 4, seconds = 0.5, scale = 1, perfect = "#ffec9f", good = "#b4e1ff",
@@ -229,7 +237,7 @@ hook(CS.JudgeLineControl, "Start", {
   end,
 })
 
-on("leave", function() lines, playing = {}, {} end)
+on("leave", function() lines, renderers, playing = {}, {}, setmetatable({}, { __mode = "k" }) end)
 
 on("unload", function()
   for _, list in ipairs({ prefabs, level }) do
@@ -240,9 +248,10 @@ end)
 -- the game paints the lines white, blue for a full combo or gold for an all perfect each frame, this runs after it
 on("update", function()
   if not colours then return end
-  for _, line in ipairs(lines) do
+  for i, line in ipairs(lines) do
     if not line.isShowingPic then
-      local renderer = line._judgeLineSpriteRenderer
+      renderers[i] = renderers[i] or line._judgeLineSpriteRenderer
+      local renderer = renderers[i]
       local c = renderer.color
       local colour = colours[c.b < 0.8 and "ap" or c.r < 0.8 and "fc" or "normal"]
       if colour then renderer.color = { colour[1], colour[2], colour[3], c.a } end
