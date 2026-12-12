@@ -2,6 +2,11 @@
 
 local raw = __il2cpp
 __il2cpp = nil
+
+-- a sweep counts 100 objects as little work, so default steps freed ~30k objects at once (25 ms) at the end of a
+-- cycle. a slow step multiplier spreads a cycle over a few seconds of frames
+collectgarbage("incremental", 200, 10, 10)
+
 local OBJECT = raw.object_mt
 local ClassMT, NamespaceMT = {}, {}
 
