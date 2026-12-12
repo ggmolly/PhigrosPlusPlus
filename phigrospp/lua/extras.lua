@@ -68,6 +68,15 @@ function phigrospp.extras(chart, json, folder)
     if line.below then loaded.behind[i - 1] = { notes = {} } end
     if line.ui then loaded.ui[line.ui] = i end
   end
+  -- as Phira, lines are drawn by z then by their place in the file, each in an order of its own over the background
+  local ranks = {}
+  for i = 1, #loaded.lines do ranks[i] = i end
+  table.sort(ranks, function(a, b)
+    local za, zb = loaded.lines[a].z or 0, loaded.lines[b].z or 0
+    if za ~= zb then return za < zb end
+    return a < b
+  end)
+  for rank, i in ipairs(ranks) do loaded.lines[i].rank = rank - 1 end
   -- the notes are spread over the play area from the size GameInformation keeps, read after this (see SetCodeForNote)
   if loaded.aspect then
     local info = CS.GameInformation.main
@@ -277,7 +286,7 @@ end
 -- what draws a line the extras say more about: the game's own is hidden by the chart (its alpha is 0 there)
 local function draw(line)
   local extra, own = loaded.lines[line.index + 1], line._judgeLineSpriteRenderer
-  if extra.z then own.sortingOrder = own.sortingOrder + extra.z end
+  own.sortingOrder = own.sortingOrder + extra.rank
   if not extra.alpha then return end
   -- as in Phira, a part of the screen moves with the last line naming it, the others aren't drawn
   if extra.ui and loaded.ui[extra.ui] ~= line.index + 1 then return end
