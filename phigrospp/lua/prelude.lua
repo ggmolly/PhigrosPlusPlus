@@ -21,6 +21,9 @@ local function memo(build)
   end
 end
 
+-- a table giving a new table for each key not seen yet
+local function tables() return setmetatable({}, { __index = function(t, key) t[key] = {} return t[key] end }) end
+
 local classes = raw.classes()
 local UnityObject = classes["UnityEngine.Object"]
 local MAX_ERRORS = raw.max_errors
@@ -134,7 +137,8 @@ local function pick(list, name, args)
   for _, m in ipairs(list) do
     local score = #m.params == args.n and 0 or nil
     for i, p in ipairs(m.params) do
-      local s = score and fit(p, args[i])
+      if not score then break end
+      local s = fit(p, args[i])
       score = s and score + s
     end
     if score and (not best or score > bestScore) then best, bestScore = m, score end
@@ -151,16 +155,26 @@ local function caller(list, name, static)
   for _, m in ipairs(list) do
     if m.static == static then own[#own + 1] = m end
   end
-  local function call(self, ...)
-    local args = table.pack(...)
-    local m = #own == 1 and #own[1].params == args.n and own[1] or pick(own, name, args)
-    if m.takesType then
-      for i, p in ipairs(m.params) do
-        if p.type == "System.Type" and getmetatable(args[i]) == ClassMT then args[i] = raw.typeof(args[i].__ptr) end
-      end
+  local only, call = #own == 1 and own[1]
+  if only and not only.takesType and not only.creates then
+    -- the arguments of a lone overload go to invoke as they are, pick only tells what's wrong with their count
+    local ptr, n = only.ptr, #only.params
+    call = function(self, ...)
+      if select("#", ...) ~= n then pick(own, name, table.pack(...)) end
+      return raw.invoke(ptr, self, ...)
     end
-    if m.creates then return track(raw.invoke(m.ptr, self, table.unpack(args, 1, args.n))) end
-    return raw.invoke(m.ptr, self, table.unpack(args, 1, args.n))
+  else
+    call = function(self, ...)
+      local args = table.pack(...)
+      local m = only and #only.params == args.n and only or pick(own, name, args)
+      if m.takesType then
+        for i, p in ipairs(m.params) do
+          if p.type == "System.Type" and getmetatable(args[i]) == ClassMT then args[i] = raw.typeof(args[i].__ptr) end
+        end
+      end
+      if m.creates then return track(raw.invoke(m.ptr, self, table.unpack(args, 1, args.n))) end
+      return raw.invoke(m.ptr, self, table.unpack(args, 1, args.n))
+    end
   end
   if static then return function(...) return call(nil, ...) end end
   return call
@@ -184,55 +198,57 @@ local function setter(r, key, static)
   return hasStatic(list, static) and caller(list, "set_" .. key, static) or nil
 end
 
--- per class and key, a function doing obj[key] (or obj[key] = value), false when there's no such member
-local function accessors(build)
-  local byClass = memo(function(k) return memo(function(key) return build(members(k), key) or false end) end)
-  return function(obj, key, verb)
-    local k = raw.classof(obj)
-    local access = byClass(k)(key)
-    if not access then error(("%s has no %s %s"):format(info(k).fullname, verb, tostring(key)), 3) end
-    return access
+-- obj[key] and obj[key] = value are phigrospp.zig's: they keep how to do it in cache[class][key], which
+-- find(class, key) fills the first time (false when there's no such member, then find errors)
+local function accessors(verb, build)
+  local cache = tables()
+  return cache, function(k, key)
+    local access = cache[k][key]
+    if access == nil then
+      access = build(members(k), key) or false
+      cache[k][key] = access
+    end
+    return access or error(("%s has no %s %s"):format(info(k).fullname, verb, tostring(key)), 3)
   end
 end
 
-local reader = accessors(function(r, key)
+-- a field's pointer, a getter's method or a method's caller
+OBJECT.__index = raw.index(accessors("member", function(r, key)
   local f, list = r.fields[key], r.methods[key]
-  if f then return function(obj) return raw.getfield(f.ptr, obj) end end
-  if list then
-    local fn = caller(list, key, not hasStatic(list, false))
-    return function() return fn end
-  end
-  local get = getter(r, key, false) or getter(r, key, true)
-  return get and function(obj) return raw.invoke(get.ptr, obj) end
-end)
+  if f then return f.ptr end
+  if list then return caller(list, key, not hasStatic(list, false)) end
+  return getter(r, key, false) or getter(r, key, true)
+end))
 
-local writer = accessors(function(r, key)
+-- a field's pointer or a function setting the value
+OBJECT.__newindex = raw.newindex(accessors("writable member", function(r, key)
   local f = r.fields[key]
-  if f then return function(obj, v) raw.setfield(f.ptr, obj, v) end end
+  if f then return f.ptr end
   local static = setter(r, key, true)
   return setter(r, key, false) or static and function(_, v) static(v) end
-end)
-
-OBJECT.__index = function(obj, key)
-  if math.type(key) == "integer" then return raw.aget(obj, key) end
-  return reader(obj, key, "member")(obj)
-end
-
-OBJECT.__newindex = function(obj, key, value)
-  if math.type(key) == "integer" then return raw.aset(obj, key, value) end
-  writer(obj, key, "writable member")(obj, value)
-end
+end))
 
 OBJECT.__len = raw.alen
 
 local proxy = memo(function(k) return setmetatable({ __ptr = k, __name = info(k).fullname }, ClassMT) end)
 
+-- per class and key, how to read or write a static field or property, as their values change
+local staticReaders, staticWriters = tables(), tables()
+
 ClassMT.__index = function(cls, key)
+  local read = staticReaders[cls][key]
+  if read then return read() end
   local r = members(cls.__ptr)
-  local f, list = r.fields[key], r.methods[key]
-  if f and f.static then return raw.getfield(f.ptr) end
-  local get = getter(r, key, true)
-  if get then return raw.invoke(get.ptr) end
+  local f, list, get = r.fields[key], r.methods[key], getter(r, key, true)
+  if f and f.static then
+    read = function() return raw.getfield(f.ptr) end
+  elseif get then
+    read = function() return raw.invoke(get.ptr) end
+  end
+  if read then
+    staticReaders[cls][key] = read
+    return read()
+  end
   local value
   -- Class.Method(...) calls the static overloads, or the instance ones with self first if there are none
   if list then value = caller(list, key, hasStatic(list, true))
@@ -243,11 +259,15 @@ ClassMT.__index = function(cls, key)
 end
 
 ClassMT.__newindex = function(cls, key, value)
-  local r = members(cls.__ptr)
-  local f, set = r.fields[key], setter(r, key, true)
-  if f and f.static then return raw.setfield(f.ptr, nil, value) end
-  if set then return set(value) end
-  error(("%s has no writable static member %s"):format(cls.__name, tostring(key)), 2)
+  local write = staticWriters[cls][key]
+  if not write then
+    local r = members(cls.__ptr)
+    local f = r.fields[key]
+    write = f and f.static and function(v) raw.setfield(f.ptr, nil, v) end or setter(r, key, true)
+    if not write then error(("%s has no writable static member %s"):format(cls.__name, tostring(key)), 2) end
+    staticWriters[cls][key] = write
+  end
+  return write(value)
 end
 
 local constructor = memo(function(k)
@@ -302,12 +322,8 @@ local function classOf(target)
   error("expected a class, got " .. tostring(target), 3)
 end
 
-local opImplicit
-
 il2cpp = {
   string = raw.string,
-  -- gc(false) stops the game's garbage collector, gc(true) starts it again with a collection
-  gc = raw.gc,
   -- a byte[] of a lua string, and back
   bytes = function(s) return raw.bytes(classes["System.Byte"], s) end,
   unbytes = raw.unbytes,
@@ -315,12 +331,7 @@ il2cpp = {
   classof = function(obj) return obj ~= nil and proxy(raw.classof(obj)) or nil end,
   is = function(obj, cls) return obj ~= nil and raw.assignable(classOf(cls), raw.classof(obj)) end,
   typeof = function(cls) return raw.typeof(classOf(cls)) end,
-  alive = function(obj)
-    if obj == nil then return false end
-    if not isUnityObject(raw.classof(obj)) then return true end
-    opImplicit = opImplicit or CS.UnityEngine.Object.op_Implicit
-    return opImplicit(obj)
-  end,
+  alive = raw.alive,
   find = function(pattern)
     local found = {}
     for name in pairs(classes) do

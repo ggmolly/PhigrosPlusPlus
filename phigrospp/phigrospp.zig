@@ -300,29 +300,38 @@ fn add_char(b: *c.luaL_Buffer, char: u8) void {
     b.n += 1;
 }
 
+// a code point as utf-8, lone surrogates too as lua's "%U" does, returns its length
+fn utf8(cp: u32, out: [*]u8) usize {
+    if (cp < 0x80) {
+        out[0] = @intCast(cp);
+        return 1;
+    }
+    const n: usize = if (cp < 0x800) 2 else if (cp < 0x10000) 3 else 4;
+    // the first byte starts with n one bits, the others with 10, each byte then takes the next bits of cp
+    out[0] = @truncate((@as(u32, 0xFF00) >> @intCast(n)) | (cp >> @intCast(6 * (n - 1))));
+    for (1..n) |j| out[j] = @truncate(0x80 | ((cp >> @intCast(6 * (n - 1 - j))) & 0x3F));
+    return n;
+}
+
 fn push_string(L: ?*State, s: [*]const u8) void {
-    const n = get(i32, s + STRING_LENGTH);
+    const n: usize = @intCast(get(i32, s + STRING_LENGTH));
     const chars = s + STRING_CHARS;
     var b: c.luaL_Buffer = undefined;
-    c.luaL_buffinit(L, &b);
-    var i: i32 = 0;
+    const out = c.luaL_buffinitsize(L, &b, 3 * n); // a utf-16 unit takes 3 utf-8 bytes at most
+    var length: usize = 0;
+    var i: usize = 0;
     while (i < n) : (i += 1) {
-        var cp: u32 = get(u16, chars + 2 * @as(usize, @intCast(i)));
+        var cp: u32 = get(u16, chars + 2 * i);
         if (cp >= 0xD800 and cp < 0xDC00 and i + 1 < n) {
-            const low = get(u16, chars + 2 * @as(usize, @intCast(i + 1)));
+            const low = get(u16, chars + 2 * (i + 1));
             if (low >= 0xDC00 and low < 0xE000) { // utf-16 surrogate pair
                 i += 1;
                 cp = 0x10000 + ((cp - 0xD800) << 10) + (low - 0xDC00);
             }
         }
-        if (cp < 0x80) {
-            add_char(&b, @intCast(cp));
-        } else {
-            _ = c.lua_pushfstring(L, "%U", @as(c_long, cp));
-            c.luaL_addvalue(&b);
-        }
+        length += utf8(cp, out + length);
     }
-    c.luaL_pushresult(&b);
+    c.luaL_pushresultsize(&b, length);
 }
 
 fn new_userdata(L: ?*State, obj: P) void {
@@ -393,7 +402,7 @@ fn push_value(L: ?*State, ty: P, p: [*]const u8) void {
     } else if (il2cpp.class_is_enum(klass)) {
         push_value(L, il2cpp.class_enum_basetype(klass), p);
     } else {
-        c.lua_createtable(L, 0, 0);
+        c.lua_createtable(L, 0, 4); // vectors, colors and quaternions, the most common structs, fit without growing
         var fields: Fields = .{ .klass = klass };
         while (fields.next()) |field| {
             push_value(L, il2cpp.field_get_type(field), p + il2cpp.field_get_offset(field) - HEADER);
@@ -604,12 +613,12 @@ fn l_fields(L: ?*State) callconv(.c) c_int {
     return 1;
 }
 
-// invoke(method, self, ...) -> result, then the final values of ref/out parameters
-fn l_invoke(L: ?*State) callconv(.c) c_int {
-    var method = check_light(L, 1);
-    var self: P = null;
+// calls method on obj (ignored when static) with the lua values from index `first` on, then pushes its result and the
+// final values of ref/out parameters
+fn invoke(L: ?*State, called: P, obj: P, first: c_int) c_int {
+    var method = called;
     const flags = il2cpp.method_get_flags(method, null);
-    if (flags & ATTR_STATIC == 0) self = check_object(L, 2);
+    const self = if (flags & ATTR_STATIC != 0) null else obj;
     if (flags & METHOD_VIRTUAL != 0) {
         const actual = il2cpp.object_get_virtual_method(self, method);
         if (actual != null) method = actual;
@@ -618,10 +627,12 @@ fn l_invoke(L: ?*State) callconv(.c) c_int {
     var s: Scratch = .{};
     const params: [*]P = @ptrCast(@alignCast(s.take(L, (count + 1) * @sizeOf(P))));
     const values: [*][*]u8 = @ptrCast(@alignCast(s.take(L, (count + 1) * @sizeOf(P))));
+    const types: [*]P = @ptrCast(@alignCast(s.take(L, (count + 1) * @sizeOf(P))));
     for (0..count) |i| {
         const ty = il2cpp.method_get_param(method, @intCast(i));
+        types[i] = ty;
         values[i] = s.take(L, type_size(ty));
-        to_value(L, 3 + @as(c_int, @intCast(i)), ty, values[i], &s);
+        to_value(L, first + @as(c_int, @intCast(i)), ty, values[i], &s);
         // runtime_invoke takes references as is and everything else (or any ref/out) by address
         params[i] = if (il2cpp.type_is_byref(ty) or !is_ref(ty)) values[i] else get(P, values[i]);
     }
@@ -644,13 +655,19 @@ fn l_invoke(L: ?*State) callconv(.c) c_int {
     }
     var results: c_int = 1;
     for (0..count) |i| {
-        const ty = il2cpp.method_get_param(method, @intCast(i));
-        if (il2cpp.type_is_byref(ty)) {
-            push_value(L, ty, values[i]);
+        if (il2cpp.type_is_byref(types[i])) {
+            push_value(L, types[i], values[i]);
             results += 1;
         }
     }
     return results;
+}
+
+// invoke(method, self, ...) -> result, then the final values of ref/out parameters
+fn l_invoke(L: ?*State) callconv(.c) c_int {
+    const method = check_light(L, 1);
+    const static = il2cpp.method_get_flags(method, null) & ATTR_STATIC != 0;
+    return invoke(L, method, if (static) null else check_object(L, 2), 3);
 }
 
 fn static_field(field: P) bool {
@@ -659,35 +676,127 @@ fn static_field(field: P) bool {
     return true;
 }
 
+// pushes the value of a field of obj, obj is ignored for a static field
+fn get_field(L: ?*State, field: P, obj: P) void {
+    const ty = il2cpp.field_get_type(field);
+    if (!static_field(field)) return push_value(L, ty, at(obj) + il2cpp.field_get_offset(field));
+    var s: Scratch = .{};
+    const value = s.take(L, type_size(ty));
+    il2cpp.field_static_get_value(field, value);
+    push_value(L, ty, value);
+}
+
+// sets a field of obj (ignored for a static field) to the lua value at `from`
+fn set_field(L: ?*State, field: P, obj: P, from: c_int) void {
+    const ty = il2cpp.field_get_type(field);
+    var s: Scratch = .{};
+    const value = s.take(L, type_size(ty));
+    to_value(L, from, ty, value, &s);
+    if (static_field(field)) {
+        il2cpp.field_static_set_value(field, if (is_ref(ty)) get(P, value) else value);
+    } else {
+        store(obj, at(obj) + il2cpp.field_get_offset(field), ty, value);
+    }
+}
+
+fn field_owner(L: ?*State, field: P) P {
+    return if (il2cpp.field_get_flags(field) & ATTR_STATIC != 0) null else check_object(L, 2);
+}
+
 // getfield(field, self), self is ignored for static fields
 fn l_getfield(L: ?*State) callconv(.c) c_int {
     const field = check_light(L, 1);
-    const ty = il2cpp.field_get_type(field);
-    if (static_field(field)) {
-        var s: Scratch = .{};
-        const value = s.take(L, type_size(ty));
-        il2cpp.field_static_get_value(field, value);
-        push_value(L, ty, value);
-    } else {
-        push_value(L, ty, at(check_object(L, 2)) + il2cpp.field_get_offset(field));
-    }
+    get_field(L, field, field_owner(L, field));
     return 1;
 }
 
 // setfield(field, self, value)
 fn l_setfield(L: ?*State) callconv(.c) c_int {
     const field = check_light(L, 1);
-    const ty = il2cpp.field_get_type(field);
-    var s: Scratch = .{};
-    const value = s.take(L, type_size(ty));
-    to_value(L, 3, ty, value, &s);
-    if (static_field(field)) {
-        il2cpp.field_static_set_value(field, if (is_ref(ty)) get(P, value) else value);
+    set_field(L, field, field_owner(L, field), 3);
+    return 0;
+}
+
+// obj.key and obj.key = value: how a key of a class is read or written is found once by the prelude's
+// find(class, key), then kept in cache[class][key]. cache and find are these metamethods' upvalues
+fn find_access(L: ?*State, klass: P) c_int {
+    if (c.lua_rawgetp(L, c.lua_upvalueindex(1), klass) == c.LUA_TTABLE) {
+        c.lua_pushvalue(L, 2);
+        const kind = c.lua_rawget(L, -2);
+        if (kind > c.LUA_TBOOLEAN) return kind; // false is a key the class doesn't have, find tells it
+    }
+    c.lua_pushvalue(L, c.lua_upvalueindex(2));
+    c.lua_pushlightuserdata(L, klass);
+    c.lua_pushvalue(L, 2);
+    c.lua_callk(L, 2, 1, 0, null);
+    return c.lua_type(L, -1);
+}
+
+// only objects have this metatable, so the userdata is one
+fn object_at(L: ?*State) P {
+    return @as(*Object, @ptrCast(@alignCast(c.lua_touserdata(L, 1)))).obj;
+}
+
+// a field (light userdata) is read here, a getter (its method's table) called here, a method is the value
+fn object_index(L: ?*State) callconv(.c) c_int {
+    if (c.lua_isinteger(L, 2) != 0) return l_aget(L);
+    const obj = object_at(L);
+    switch (find_access(L, il2cpp.object_get_class(obj))) {
+        c.LUA_TLIGHTUSERDATA => get_field(L, c.lua_touserdata(L, -1), obj),
+        c.LUA_TTABLE => {
+            _ = c.lua_getfield(L, -1, "ptr");
+            return invoke(L, c.lua_touserdata(L, -1), obj, c.lua_gettop(L) + 1);
+        },
+        else => {},
+    }
+    return 1;
+}
+
+// a field (light userdata) is written here, else the setter is called with obj and the value
+fn object_newindex(L: ?*State) callconv(.c) c_int {
+    if (c.lua_isinteger(L, 2) != 0) return l_aset(L);
+    const obj = object_at(L);
+    if (find_access(L, il2cpp.object_get_class(obj)) == c.LUA_TLIGHTUSERDATA) {
+        set_field(L, c.lua_touserdata(L, -1), obj, 3);
     } else {
-        const self = check_object(L, 2);
-        store(self, at(self) + il2cpp.field_get_offset(field), ty, value);
+        c.lua_pushvalue(L, 1);
+        c.lua_pushvalue(L, 3);
+        c.lua_callk(L, 2, 0, 0, null);
     }
     return 0;
+}
+
+// index(cache, find) and newindex(cache, find) -> the __index and __newindex of objects
+fn l_index(L: ?*State) callconv(.c) c_int {
+    c.lua_settop(L, 2);
+    c.lua_pushcclosure(L, object_index, 2);
+    return 1;
+}
+fn l_newindex(L: ?*State) callconv(.c) c_int {
+    c.lua_settop(L, 2);
+    c.lua_pushcclosure(L, object_newindex, 2);
+    return 1;
+}
+
+// UnityEngine.Object, where it keeps the address of its native object (0 once destroyed) and its op_Implicit
+var unity_object: P = null;
+var cached_ptr: usize = 0;
+var op_implicit: P = null;
+
+// alive(obj): false for nil, true for anything but a Unity object, else what op_Implicit says. it's true when the
+// native object is there, read here, else Unity looks the object up by its id
+fn l_alive(L: ?*State) callconv(.c) c_int {
+    const obj = to_ptr(L, 1);
+    if (obj == null or !il2cpp.class_is_assignable_from(unity_object, il2cpp.object_get_class(obj)) or
+        get(usize, at(obj) + cached_ptr) != 0)
+    {
+        c.lua_pushboolean(L, @intFromBool(obj != null));
+        return 1;
+    }
+    var args = [_]P{obj};
+    var exception: P = null;
+    c.lua_pushboolean(L, at(il2cpp.object_unbox(il2cpp.runtime_invoke(op_implicit, null, &args, &exception)))[0]);
+    return 1;
 }
 
 fn l_new(L: ?*State) callconv(.c) c_int {
@@ -1239,7 +1348,9 @@ const raw_functions = [_]c.luaL_Reg{
     .{ .name = "alen", .func = &l_alen },             .{ .name = "aget", .func = &l_aget },
     .{ .name = "aset", .func = &l_aset },             .{ .name = "bytes", .func = &l_bytes },
     .{ .name = "unbytes", .func = &l_unbytes },       .{ .name = "hook", .func = &l_hook },
-    .{ .name = "unhook", .func = &l_unhook },         .{ .name = null, .func = null },
+    .{ .name = "unhook", .func = &l_unhook },         .{ .name = "alive", .func = &l_alive },
+    .{ .name = "index", .func = &l_index },           .{ .name = "newindex", .func = &l_newindex },
+    .{ .name = null, .func = null },
 };
 
 // runs the function under the top `nargs` values, logging any error
@@ -1470,15 +1581,20 @@ fn watch_files(_: ?*anyopaque) callconv(.c) ?*anyopaque {
     }
 }
 
-fn find_method(namespace: [*:0]const u8, class_name: [*:0]const u8, method_name: [*:0]const u8) P {
+fn find_class(namespace: [*:0]const u8, class_name: [*:0]const u8) P {
     var count: usize = 0;
     const assemblies = il2cpp.domain_get_assemblies(domain, &count);
     for (assemblies[0..count]) |assembly| {
         const klass = il2cpp.class_from_name(il2cpp.assembly_get_image(assembly), namespace, class_name);
-        const method = if (klass != null) il2cpp.class_get_method_from_name(klass, method_name, 0) else null;
-        if (method != null) return @as(*const P, @ptrCast(@alignCast(method))).*;
+        if (klass != null) return klass;
     }
     return null;
+}
+
+fn find_method(namespace: [*:0]const u8, class_name: [*:0]const u8, method_name: [*:0]const u8) P {
+    const klass = find_class(namespace, class_name);
+    const method = if (klass != null) il2cpp.class_get_method_from_name(klass, method_name, 0) else null;
+    return if (method != null) @as(*const P, @ptrCast(@alignCast(method))).* else null;
 }
 
 fn start() void {
@@ -1497,6 +1613,13 @@ fn start() void {
     ensure_attached();
     string_class = il2cpp.object_get_class(il2cpp.string_new_len("", 0));
     single_class = il2cpp.class_from_name(il2cpp.get_corlib(), "System", "Single");
+    unity_object = find_class("UnityEngine", "Object");
+    op_implicit = il2cpp.class_get_method_from_name(unity_object, "op_Implicit", 1);
+    var fields: Fields = .{ .klass = unity_object };
+    while (fields.next()) |field| {
+        if (std.mem.eql(u8, std.mem.span(il2cpp.field_get_name(field)), "m_CachedPtr")) cached_ptr = il2cpp.field_get_offset(field);
+    }
+    if (cached_ptr == 0) return std.log.err("UnityEngine.Object has no m_CachedPtr, mods won't load", .{});
 
     // per-frame methods on the main thread, in every scene: the first one found drives tick()
     const ticks = [_][3][*:0]const u8{
