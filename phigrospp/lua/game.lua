@@ -487,7 +487,8 @@ local function slots(info)
 end
 
 -- the level sums each line's scroll (its speed events' floorPosition) in floats, which drift past its 0.001 margin on
--- long charts and hide notes resting on the line: the sums are made again in doubles, laid on once SetInformation ran
+-- long charts and hide notes resting on the line. the game's own charts were placed on those floats, Phigros++'s on
+-- doubles: their sums are made again in doubles, laid on once SetInformation ran
 local floors
 
 hook(CS.LevelControl, "SetCodeForNote", {
@@ -495,6 +496,7 @@ hook(CS.LevelControl, "SetCodeForNote", {
     local all = control.levelInformation.judgeLineList
     slots(control.levelInformation)
     floors = {}
+    if not phigrospp.charts.custom(CS.GameInformation.main.levelStartInfo.songsId) then return end
     for i = 0, all._size - 1 do
       local line = all._items[i]
       local events, unit = line.speedEvents, 1.875 / line.bpm
