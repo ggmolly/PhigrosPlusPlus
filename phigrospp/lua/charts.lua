@@ -157,7 +157,25 @@ end
 
 -- downloads ------------------------------------------------------------------------------------------------------
 
-local function ready(file) return IO.File.Exists(file.path) end
+-- the hash each downloaded file was found to have: a file whose chapter hashes it otherwise since is downloaded again
+local HASHES = DIR .. "/hashes.json"
+local hashes = IO.File.Exists(HASHES) and json.decode(phigrospp.read(HASHES)) or {}
+
+local function hashed(file)
+  hashes[file.path] = file.hash
+  phigrospp.write(HASHES, json.encode(hashes))
+end
+
+local function ready(file)
+  if not IO.File.Exists(file.path) then return false end
+  if not file.hash or hashes[file.path] == file.hash then return true end
+  if phigrospp.hex(crypto.sha512(phigrospp.read(file.path))) ~= file.hash then
+    IO.File.Delete(file.path)
+    return false
+  end
+  hashed(file)
+  return true
+end
 
 -- gets a file once, then runs done(ok) (at once when it's there already). a file that isn't what its chapter hashed
 -- is refused
@@ -178,6 +196,7 @@ local function get(file, done)
     else
       IO.Directory.CreateDirectory(file.path:match("^(.*)/"))
       phigrospp.write(file.path, body)
+      hashed(file)
       ok = true
     end
     for _, fn in ipairs(waiting) do fn(ok) end
