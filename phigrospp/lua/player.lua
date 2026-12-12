@@ -71,7 +71,7 @@ local function build()
   p.bar = { x = (width - barWidth) / 2, y = barY, width = barWidth, reach = 50 * u }
   rect(parent, "phigrospp-seek", { p.bar.x, barY }, { barWidth, 8 * u }, { 1, 1, 1, 0.3 })
   p.fill = rect(parent, "phigrospp-seek-fill", { p.bar.x, barY }, { 0, 8 * u }, { 1, 1, 1, 0.9 }).transform
-  p.fillHeight = 8 * u
+  p.fillSize = { 0, 8 * u } -- reused, the bridge copies it
   p.addMark = function(m)
     local x = p.bar.x + p.bar.width * m.frame / #replay.state().frames
     rect(parent, "phigrospp-seek-mark", { x - u, barY }, { 2 * u, 24 * u }, MARK[m.judgement])
@@ -195,11 +195,16 @@ on("update", function()
     return
   end
   for i = 0, Input.touchCount - 1 do handle(Input.GetTouch(i)) end
-  local shown = now() < shownUntil or dragging ~= nil
-  local alpha = ui.alpha + ((shown and 1 or 0) - ui.alpha) * 0.25
+  local shown = (now() < shownUntil or dragging ~= nil) and 1 or 0
+  -- the last step to it is too small to see, the easing would only get there after seconds of writes
+  local alpha = math.abs(shown - ui.alpha) < 0.002 and shown or ui.alpha + (shown - ui.alpha) * 0.25
   if alpha ~= ui.alpha then ui.group.alpha, ui.alpha = alpha, alpha end
-  local width = ui.bar.width * (dragging and ui.preview or (state.target or state.cursor) / #state.frames)
-  if width ~= ui.width then ui.fill.sizeDelta, ui.width = { width, ui.fillHeight }, width end
+  -- hidden, the seek bar waits until it shows again
+  local width = alpha > 0 and ui.bar.width * (dragging and ui.preview or (state.target or state.cursor) / #state.frames)
+  if width and width ~= ui.width then
+    ui.fillSize[1], ui.width = width, width
+    ui.fill.sizeDelta = ui.fillSize
+  end
   if ui.paused ~= state.paused then
     ui.paused = state.paused
     ui.buttons[3].image.sprite = icon(state.paused and "play" or "pause")

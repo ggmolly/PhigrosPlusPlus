@@ -26,6 +26,8 @@ local record = setting("Record replays", true)
 
 local level, mode = UE.Object.FindObjectOfType(CS.LevelControl) -- the song a reload comes during, which isn't recorded
 local control = level and level.progressControl -- its ProgressControl, read by hooks the game calls very often
+local audio = control and control.audioSource -- and its music player
+local parts -- the components judging the song, see judging()
 local armed, watchNext -- the replay the next song start watches
 local whose -- the name#number of the player of the replay started by watch()
 local judged = {} -- the replays (by path) played through once since the game started, see on("song")
@@ -44,10 +46,12 @@ local RESULT = { "score", "maxcombo", "perfect", "good", "bad", "miss", "early",
 -- android's unity reports positions on the 1/1024 pixel grid replays code, ios scales them to any float
 local function snap(v) return math.floor(v * 1024 + 0.5) / 1024 end
 
-local function readTouches()
-  local list = {}
-  if Input.touchCount == 0 then return list end -- Input.touches makes an array each time
-  local all = Input.touches
+local NONE = {} -- no touches, for the recorder which only reads them
+
+-- none: what's given back without touches, a new list unless said
+local function readTouches(none)
+  if Input.touchCount == 0 then return none or {} end -- Input.touches makes an array each time
+  local list, all = {}, Input.touches
   for i = 0, #all - 1 do
     local t = all[i]
     list[i + 1] = { id = t.m_FingerId, phase = t.m_Phase, x = snap(t.m_Position.x), y = snap(t.m_Position.y) }
@@ -123,7 +127,7 @@ local function serve()
     -- the game derives its time (and the progress bar) from the music player's clock, so that clock is set first.
     -- the exact time is written after, since (t + offset) - offset can round
     hook(CS.ProgressControl, "Update", {
-      before = function(self) self.audioSource.time = serving.t + self._offset end,
+      before = function(self) audio.time = serving.t + self._offset end,
       after = function(self) self.nowTime = serving.t end,
     }),
     hook(CS.SEPlayer, "PlayHit", mute),
@@ -228,8 +232,10 @@ end
 
 -- the components judging a song, in the order Unity updates them. while they're off the song stands still
 local function judging()
+  if parts then return parts end
   local judge = level.judgeControl
-  return { level.progressControl, judge.fingerManagement, judge, judge.noteUpdateManager }
+  parts = { level.progressControl, judge.fingerManagement, judge, judge.noteUpdateManager }
+  return parts
 end
 
 local function setJudging(on)
@@ -240,7 +246,7 @@ end
 
 -- the music plays along at normal and slow speeds, from where the replay is, and waits otherwise
 local function music(p)
-  local source = level.progressControl.audioSource.audioSource
+  local source = audio.audioSource
   if p.paused or p.starved or p.target or p.still or p.speed > 1 then return source:Pause() end
   source.time = p.frames[math.max(p.cursor, 1)].t + level.progressControl._offset
   source.pitch = p.speed * phigrospp.speed() -- a replay of Half Time or Nightcore sounds like it was played
@@ -260,6 +266,7 @@ end
 -- time set like the hook does, hit sounds muted
 local function simulate(p, n)
   local _, fingers, judge, notes = table.unpack(judging())
+  local score = level.scoreControl
   simulating = true
   local stop = now() + SEEK_TIME
   for _ = 1, n do
@@ -273,7 +280,7 @@ local function simulate(p, n)
     judge:Update()
     notes:Update()
     -- the game samples its max combo there once a frame: skipped, a simulated frame's peak would be lost
-    level.scoreControl:Update()
+    score:Update()
   end
   simulating = false
 end
@@ -287,7 +294,7 @@ local function plan(p)
     p.speed * p.rate * Time.unscaledDeltaTime)
   local k = math.min(math.floor(p.credit), #p.frames - p.cursor, p.target and p.target - p.cursor or math.huge)
   p.credit = p.credit - math.floor(p.credit)
-  if control.audioSource.CurrentStatus ~= 0 then k = math.min(k, 1) end
+  if audio.CurrentStatus ~= 0 then k = math.min(k, 1) end
   p.live, p.extra = k > 0, math.max(k - 1, 0)
   setJudging(p.live)
 end
@@ -446,8 +453,9 @@ function phigrospp.counts(value)
 end
 
 on("song", function(chart)
-  level, enabled, uncounted, clock = UE.Object.FindObjectOfType(CS.LevelControl), true, nil, nil
+  level, enabled, uncounted, clock, parts = UE.Object.FindObjectOfType(CS.LevelControl), true, nil, nil, nil
   control = level.progressControl
+  audio = control.audioSource
   local path = watchNext
   watchNext = nil
   local header, frames
@@ -504,8 +512,8 @@ on("update", function()
   local progress = control
   if not progress.isPlaying then return end
   if mode == "record" then
-    clock = clock or progress.audioSource.audioSource
-    rec:push(progress.nowTime, Time.deltaTime, readTouches(), Time.unscaledDeltaTime, Time.timeScale,
+    clock = clock or audio.audioSource
+    rec:push(progress.nowTime, Time.deltaTime, readTouches(NONE), Time.unscaledDeltaTime, Time.timeScale,
       Time.realtimeSinceStartup, clock.time, math.floor(now() * 1e6 + 0.5),
       math.floor(UE.AudioSettings.dspTime * 1e6 + 0.5), UE.Application.isFocused)
     return
@@ -518,7 +526,7 @@ on("update", function()
   end
   -- resumed from the game's pause menu, the song stands still until the music plays again after its 3, 2, 1
   if p.countdown then
-    if progress.audioSource.CurrentStatus ~= 0 then
+    if audio.CurrentStatus ~= 0 then
       offer(still(p.frames[math.max(p.cursor, 1)]))
       return
     end

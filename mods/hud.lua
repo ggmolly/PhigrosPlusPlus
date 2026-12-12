@@ -120,7 +120,7 @@ local function buildHud(owner, score)
     h.grade = cloneText(score, "phigrospp-grade", infoSize, { scorePos.x, infoY })
     h.grade.text = ""
   end
-  if showCounts() then h.counts, h.shown = countsLine(owner.comboText), {} end
+  if showCounts() then h.label, h.counts, h.shown = owner.comboText, countsLine(owner.comboText), {} end
   if not showBar() then return h end
 
   -- the bar sits as far from the bottom as the score is from the top, on the song title's line
@@ -138,12 +138,12 @@ local function buildHud(owner, score)
   for i = 1, LAYOUT.ticks do
     local image, rect = rectangle(canvas, layer, "phigrospp-bar-tick", { 1, 1, 1, 0 }, { 0, barY },
       { LAYOUT.tickThickness, 0 })
-    ticks[i] = { image = image, rect = rect, born = 0, live = false }
+    ticks[i] = { image = image, rect = rect, born = 0 }
   end
   local arrowY = barY - LAYOUT.tickLength * 0.75
   local _, arrow = rectangle(canvas, layer, "phigrospp-bar-average", WHITE, { 0, arrowY }, { 7, 7 })
   arrow.localEulerAngles = { 0, 0, 45 }
-  h.ticks, h.next, h.x, h.barY = ticks, 1, x, barY
+  h.ticks, h.next, h.live, h.x, h.barY = ticks, 1, 0, x, barY
   h.arrow, h.arrowY, h.arrowX, h.average, h.lastFrame = arrow, arrowY, 0, 0, now() * 1000
   return h
 end
@@ -151,7 +151,8 @@ end
 local function outQuint(t) return 1 - (1 - t) ^ 5 end
 
 -- osu! BarHitErrorMeter: ticks fade in over 100 ms, then fade and shrink over 5 s. a tick is only redrawn when the
--- change shows (a step of alpha, half a pixel), most frames of the slow fade change nothing
+-- change shows (a step of alpha, half a pixel), most frames of the slow fade change nothing. ticks are taken in turn
+-- and all live as long, so the live ones are the last `live` taken, oldest first
 local function updateBar(time)
   -- whole ms, so challenge mode's windows moving with the frame times don't redraw the bar every frame
   local bad = math.floor(Judge.BadTimeRange * 1000 + 0.5)
@@ -160,39 +161,45 @@ local function updateBar(time)
     readWindows()
     for kind, rect in pairs(hud.bands) do rect.sizeDelta = { hud.x(JUDGE[kind].window) * 2, LAYOUT.barThickness } end
   end
-  for i = 1, #pending, 2 do
+  local ticks, n = hud.ticks, #pending
+  local count = #ticks
+  for i = 1, n, 2 do
     local kind, ms = pending[i], pending[i + 1]
-    local tick = hud.ticks[hud.next]
-    hud.next = hud.next % #hud.ticks + 1
-    tick.born, tick.colour, tick.live, tick.alpha, tick.length = time, JUDGE[kind].colour, true, nil, nil
-    spot[1], spot[2] = hud.x(ms), hud.barY
-    tick.rect.anchoredPosition = spot
+    -- a hit whose tick a later one of this batch takes again is never seen
+    if i > n - 2 * count then
+      local tick = ticks[hud.next]
+      tick.born, tick.colour, tick.alpha, tick.length = time, JUDGE[kind].colour, nil, nil
+      spot[1], spot[2] = hud.x(ms), hud.barY
+      tick.rect.anchoredPosition = spot
+    end
+    hud.next = hud.next % count + 1
     hud.average = hud.average * 0.9 + ms * 0.1
     pending[i], pending[i + 1] = nil, nil
   end
-  for _, tick in ipairs(hud.ticks) do
-    if tick.live then
-      local age, alpha, length = time - tick.born, 0, 0
-      if age < 100 then
-        alpha, length = 0.6 * outQuint(age / 100), outQuint(age / 100)
-      elseif age < 5100 then
-        local t = (age - 100) / 5000
-        alpha, length = 0.6 * (1 - t), 1 - t ^ 5
-      else
-        tick.live = false
-      end
-      alpha, length = math.floor(alpha * 255 + 0.5), math.floor(LAYOUT.tickLength * length * 2 + 0.5) / 2
-      if alpha ~= tick.alpha then
-        tick.alpha = alpha
-        tickColour[1], tickColour[2], tickColour[3], tickColour[4] = tick.colour[1], tick.colour[2], tick.colour[3], alpha / 255
-        tick.image.color = tickColour
-      end
-      if length ~= tick.length then
-        tick.length, tickSize[2] = length, length
-        tick.rect.sizeDelta = tickSize
-      end
+  local live, died = math.min(hud.live + n // 2, count), 0
+  for k = hud.next - live, hud.next - 1 do
+    local tick = ticks[(k - 1) % count + 1]
+    local age, alpha, length = time - tick.born, 0, 0
+    if age < 100 then
+      alpha, length = 0.6 * outQuint(age / 100), outQuint(age / 100)
+    elseif age < 5100 then
+      local t = (age - 100) / 5000
+      alpha, length = 0.6 * (1 - t), 1 - t ^ 5
+    else
+      died = died + 1
+    end
+    alpha, length = math.floor(alpha * 255 + 0.5), math.floor(LAYOUT.tickLength * length * 2 + 0.5) / 2
+    if alpha ~= tick.alpha then
+      tick.alpha = alpha
+      tickColour[1], tickColour[2], tickColour[3], tickColour[4] = tick.colour[1], tick.colour[2], tick.colour[3], alpha / 255
+      tick.image.color = tickColour
+    end
+    if length ~= tick.length then
+      tick.length, tickSize[2] = length, length
+      tick.rect.sizeDelta = tickSize
     end
   end
+  hud.live = live - died
   -- frame rate independent easing towards the average
   hud.arrowX = hud.arrowX + (hud.x(hud.average) - hud.arrowX) * (1 - math.exp(-(time - hud.lastFrame) / 160))
   hud.lastFrame = time
@@ -212,19 +219,25 @@ end
 
 local function updateCounts(self)
   local shown, p, g, bad = hud.shown, self.perfect, self.good, self.bad + self.miss
-  local alpha = math.floor(self.comboText.color.a * 255 + 0.5)
+  local alpha = math.floor(hud.label.color.a * 255 + 0.5)
   if p == shown.p and g == shown.g and bad == shown.bad and alpha == shown.alpha then return end
   shown.p, shown.g, shown.bad, shown.alpha = p, g, bad, alpha
   hud.counts.text = ("%s  %s  %s"):format(tag(JUDGE.perfect.colour, alpha, p), tag(JUDGE.good.colour, alpha, g),
     tag(GREY, alpha, bad))
 end
 
+-- drawn once a frame: a replay being sought or judged runs the game's update many times in one frame, the hits after
+-- the first of them show at the next frame
+local drawn
 local function refresh(self)
   if not playing() then return end -- the song's windows are set once it's loaded
   if not hud or hud.owner ~= self then
     pending, judged = {}, true
     hud = buildHud(self, self.score)
+  elseif drawn == phigrospp.frame then
+    return
   end
+  drawn = phigrospp.frame
   if hud.ticks then updateBar(now() * 1000) end
   if hud.counts then updateCounts(self) end
   if not judged then return end
@@ -262,18 +275,14 @@ end
 
 hook(CS.ScoreControl, "Update", { after = refresh })
 
--- judgeTime is the signed hit offset in seconds, 0 for drags and flicks. a miss has no tick
-for method, kind in pairs({ Perfect = "perfect", Good = "good", Bad = "bad", Miss = false }) do
-  hook(CS.ScoreControl, method, {
-    before = function(_, _, judgeTime)
-      judged = true
-      if kind and hud and hud.ticks and judgeTime ~= 0 then
-        local n = #pending
-        pending[n + 1], pending[n + 2] = kind, judgeTime * 1000
-      end
-    end,
-  })
-end
+-- the offset is nil for a miss and for drags and flicks, which have no tick
+on("hit", function(hit)
+  judged = true
+  if hit.offset and hud and hud.ticks then
+    local n = #pending
+    pending[n + 1], pending[n + 2] = hit.judgement, hit.offset
+  end
+end)
 
 -- a jump of the song can come with another score (a replay going back)
 on("jump", function() judged = true end)

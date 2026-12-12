@@ -7,7 +7,7 @@ local SIZE, OUTLINE, COUNT, FADE, TRAIL = 0.05, 0.0065, 10, 0.35, 0.2
 -- by TouchPhase: began, moved, stationary, ended, canceled
 local COLOURS = { [0] = { 1, 0.85, 0.3 }, { 1, 1, 1 }, { 1, 1, 1 }, { 1, 1, 1 }, { 1, 1, 1 } }
 local SHADOW = { 0, 0, 0, 0.55 }
-local HIDDEN, NONE = { 0, 0, 0, 0 }, {}
+local HIDDEN, NONE, MIDDLE, UPRIGHT = { 0, 0, 0, 0 }, {}, { 0.5, 0.5 }, { 0, 0, 0 }
 
 local canvas, squares, size = nil, nil, nil
 local lit = 0 -- the squares shown last frame, hidden again once unused
@@ -18,6 +18,7 @@ local fading = {}
 local trails = {}
 -- reused for every square and segment, every frame: the bridge copies their values into the game
 local colour, at, extent, turn = { 0, 0, 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0, 0 }
+local drawn = {} -- the points of this frame's touches, in their order
 
 local function square(parent, side)
   local image = UE.GameObject("phigrospp-tap"):AddComponent(UE.UI.Image)
@@ -37,7 +38,13 @@ local function build()
   canvas.sortingOrder = 32767
   squares, size = {}, UE.Screen.height * SIZE
   local outline = UE.Screen.height * OUTLINE
-  for i = 1, COUNT do squares[i] = { shadow = square(go.transform, size + outline), fill = square(go.transform, size) } end
+  -- the fill is a child of its outline, so moving the outline moves both
+  for i = 1, COUNT do
+    local shadow = square(go.transform, size + outline)
+    local fill = square(shadow.rect, size)
+    fill.rect.anchorMin, fill.rect.anchorMax, fill.rect.localEulerAngles = MIDDLE, MIDDLE, UPRIGHT
+    squares[i] = { shadow = shadow, fill = fill }
+  end
 end
 
 -- the canvas went with its scene, and everything drawn on it
@@ -79,7 +86,6 @@ local function show(s, x, y, c, alpha)
   if s.x ~= x or s.y ~= y then
     s.x, s.y, at[1], at[2] = x, y, x, y
     s.shadow.rect.anchoredPosition = at
-    s.fill.rect.anchoredPosition = at
   end
 end
 
@@ -92,27 +98,26 @@ on("update", function()
   local touched = replaying() and touches() or NONE
   if not touched[1] and not fading[1] and not next(trails) and lit == 0 then return end
   if canvas and not il2cpp.alive(canvas) then forget() end
-  local list = {}
-  -- where they meet the stage, which a replay of a wider screen draws smaller
-  for _, touch in ipairs(touched) do
-    local x, y = phigrospp.drawn(touch.x, touch.y)
-    list[#list + 1] = { id = touch.id, phase = touch.phase, x = x, y = y }
-  end
   local t = now()
-  for _, touch in ipairs(list) do
-    if touch.phase == 3 or touch.phase == 4 then fading[#fading + 1] = { x = touch.x, y = touch.y, at = t } end
+  -- where they meet the stage, which a replay of a wider screen draws smaller. a lifted finger's point fades there
+  for i, touch in ipairs(touched) do
+    local x, y = phigrospp.drawn(touch.x, touch.y)
+    local point = { x = x, y = y, at = t }
+    drawn[i] = point
+    if touch.phase == 3 or touch.phase == 4 then fading[#fading + 1] = point end
   end
+  for i = #touched + 1, #drawn do drawn[i] = nil end
   for i = #fading, 1, -1 do
     if t - fading[i].at > FADE then table.remove(fading, i) end
   end
-  for _, touch in ipairs(list) do
+  for i, touch in ipairs(touched) do
     local points = trails[touch.id]
     if touch.phase == 0 or not points then
       for _, point in ipairs(points or NONE) do drop(point) end
       points = {}
       trails[touch.id] = points
     end
-    points[#points + 1] = { x = touch.x, y = touch.y, at = t }
+    points[#points + 1] = drawn[i]
   end
   for id, points in pairs(trails) do
     while points[1] and t - points[1].at > TRAIL do
@@ -122,25 +127,28 @@ on("update", function()
     if not points[1] then trails[id] = nil end
   end
   if not canvas then
-    if #list == 0 and #fading == 0 and not next(trails) then return end
+    if #drawn == 0 and #fading == 0 and not next(trails) then return end
     build()
   end
   for _, points in pairs(trails) do
     for i = 2, #points do
-      local b = points[i]
-      if not b.s then place(points[i - 1], b) end
-      local fade = 1 - (t - b.at) / TRAIL
-      colour[1], colour[2], colour[3], colour[4] = 1, 1, 1, 0.5 * fade
-      extent[1], extent[2] = b.length, size * 0.5 * fade
-      b.s.image.color = colour
-      b.s.rect.sizeDelta = extent
+      local a, b = points[i - 1], points[i]
+      -- a finger standing still draws no segment, it would have no length
+      if b.x ~= a.x or b.y ~= a.y then
+        if not b.s then place(a, b) end
+        local fade = 1 - (t - b.at) / TRAIL
+        colour[1], colour[2], colour[3], colour[4] = 1, 1, 1, 0.5 * fade
+        extent[1], extent[2] = b.length, size * 0.5 * fade
+        b.s.image.color = colour
+        b.s.rect.sizeDelta = extent
+      end
     end
   end
   local used = 0
-  for _, touch in ipairs(list) do
+  for i, touch in ipairs(touched) do
     if touch.phase ~= 3 and touch.phase ~= 4 and used < COUNT then
       used = used + 1
-      show(squares[used], touch.x, touch.y, COLOURS[touch.phase], 1)
+      show(squares[used], drawn[i].x, drawn[i].y, COLOURS[touch.phase], 1)
     end
   end
   for _, lifted in ipairs(fading) do
