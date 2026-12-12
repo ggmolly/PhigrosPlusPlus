@@ -305,6 +305,8 @@ local function draw(line)
     local object = level.levelUICont[part[1]]
     d.transform, d.line = object.transform, line.transform
     d.group, d.at = object:AddComponent(UE.CanvasGroup), d.transform.position
+    -- where the game put it until paint places it from its line, whose first paint may come with the time held
+    d.angles, d.px, d.py = d.transform.eulerAngles, d.at.x, d.at.y
     -- Phira turns a part about a point of it and scales it about its middle, or about that point with uiFix (the
     -- bar always)
     local rect, size = d.transform.rect, d.transform.lossyScale
