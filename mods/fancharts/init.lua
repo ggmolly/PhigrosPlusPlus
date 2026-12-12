@@ -216,12 +216,13 @@ end
 
 -- the browser ------------------------------------------------------------------------------------------------------
 
+-- the song list is made again with the charts downloaded or deleted over it, left as Back does once none is left
 local function close()
   V.hide()
-  if changed then
-    changed = false
-    UE.SceneManagement.SceneManager.LoadScene("ChapterSelector")
-  end
+  if not changed then return end
+  changed = false
+  if next(have) then return UE.SceneManagement.SceneManager.LoadScene("SongSelector") end
+  UE.Object.FindObjectOfType(CS.SongSelector):Back()
 end
 
 -- a tile of the filters asking for a text or a number
