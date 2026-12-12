@@ -20,6 +20,9 @@ local UI = { pause = { "pause", 0, 1 }, combonumber = { "combo", 0.5, 0.5 }, com
 local CANVAS = 1350 -- how wide Re:PhiEdit's screen is, in the pixels its images are measured in
 local FAR = 20 -- world units from its line past which NoteUpdateManager hides a note
 local JUMPED = 0.5 -- seconds a video may be away from the song before it's moved there
+-- frames the song's time stays the same before paint leaves alone what follows from it: the game may place its lines
+-- from it up to two frames late
+local STILL = 3
 local WHITE = { 1, 1, 1 }
 local BRUSH = 30 -- the layer of the discs a brush stamps, which only its own camera draws
 -- a chart's effects past these are left out: more effects and uniforms than the corpus' largest (678 and 22), and its
@@ -41,6 +44,9 @@ local level, drawn, hooks, made = nil, {}, {}, {}
 -- the extras' tracks worked out by coo: their values at `framed` (the song's time) in `out`, and in `seen`, at the
 -- same places, what was last written to Unity from them
 local stage, out, seen, framed
+-- frames in a row the song's time was `last`, and the colour the game gives its lines (white, or a full combo's or an
+-- all perfect's), read once a frame from one of them
+local held, last, game = 0, nil, nil
 
 -- charts.lua gives a chart it just loaded with its extras' json (nil without any) and the folder of its files. a
 -- look names its note by its place in the file, which the game is about to sort
@@ -140,7 +146,7 @@ end
 hook(CS.LevelControl, "SetCodeForNote", {
   after = function(control)
     if not loaded then return end
-    level = control
+    level, held = control, 0 -- laid out again (phigrospp.rechart), its lines move at the same time
     if loaded.screenW then CS.GameInformation.main.screenW, loaded.screenW = loaded.screenW, nil end
     local lines = control.levelInformation.judgeLineList
     local flip = CS.GameInformation.main.levelStartInfo.mirror and -1 or 1
@@ -291,6 +297,7 @@ local function draw(line)
   -- as in Phira, a part of the screen moves with the last line naming it, the others aren't drawn
   if extra.ui and loaded.ui[extra.ui] ~= line.index + 1 then return end
   local d = { extra = extra, own = own, x = 1, y = 1, o = line.index * F.stride }
+  held = 0
   for k = d.o + 1, d.o + F.stride do seen[k] = nil end
   local scale = line.transform.lossyScale
   if extra.ui then
@@ -335,7 +342,11 @@ local function draw(line)
       d.y = own.transform.localScale.y
     end
   end
-  d.plain = not (extra.ui or extra.text or extra.texture)
+  -- a line without a colour or look of its own keeps the game's. brushes stamp and parts of the screen are placed
+  -- each frame, the time held or not
+  d.game = not (extra.ui or extra.text or extra.texture or extra.brush or extra.color)
+  d.always = extra.ui or extra.brush
+  if d.game then loaded.own = loaded.own or own end
   drawn[#drawn + 1] = d
 end
 
@@ -371,7 +382,8 @@ local function stamp(d, now, alpha, sx, sy)
   d.paint.enabled, d.view.enabled = false, true
 end
 
-local function paint(d, now)
+-- `settled`: the song's time held, the line is where it was
+local function paint(d, now, settled)
   local extra, o = d.extra, d.o
   local alpha, sx, sy = out[o + F.alpha], one(out[o + F.scaleX]), one(out[o + F.scaleY])
   if extra.brush then return stamp(d, now, alpha, sx, sy) end
@@ -379,13 +391,17 @@ local function paint(d, now)
   if d.group then
     -- the part of the screen is scaled and turned about its points, then moved as its line is from the screen's
     -- middle, in the line's colour
-    local at, turn, grow, line = d.at, d.turn, d.grow, d.line.position
-    local angle = math.rad(d.line.eulerAngles.z)
-    local c, s = math.cos(angle), math.sin(angle)
-    local x, y = grow[1] + (at.x - grow[1]) * sx - turn[1], grow[2] + (at.y - grow[2]) * sy - turn[2]
+    if not settled then
+      local at, turn, grow, line = d.at, d.turn, d.grow, d.line.position
+      d.angles = d.line.eulerAngles
+      local angle = math.rad(d.angles.z)
+      local c, s = math.cos(angle), math.sin(angle)
+      local x, y = grow[1] + (at.x - grow[1]) * sx - turn[1], grow[2] + (at.y - grow[2]) * sy - turn[2]
+      d.px, d.py = line.x + turn[1] + c * x - s * y, line.y + turn[2] + s * x + c * y
+    end
     if changed(o + F.alpha, alpha) then d.group.alpha = alpha end
-    d.transform.rotation = d.line.rotation
-    d.transform.position = xyz(line.x + turn[1] + c * x - s * y, line.y + turn[2] + s * x + c * y, at.z)
+    d.transform.eulerAngles = d.angles
+    d.transform.position = xyz(d.px, d.py, d.at.z)
     local r, g, b = out[o + F.r], out[o + F.g], out[o + F.b]
     if d.graphics and recoloured(o, r, g, b) then
       for i = 0, #d.graphics - 1 do
@@ -395,13 +411,11 @@ local function paint(d, now)
     end
     return
   end
-  -- a plain line keeps the game's colour (white, or a full combo's or an all perfect's)
   local r, g, b = 1, 1, 1
   if extra.color then
     r, g, b = out[o + F.r], out[o + F.g], out[o + F.b]
-  elseif d.plain then
-    local c = d.own.color
-    r, g, b = c.r, c.g, c.b
+  elseif d.game then
+    r, g, b = game.r, game.g, game.b
   end
   local tinted, faded = recoloured(o, r, g, b), changed(o + F.alpha, alpha)
   if tinted or faded then d.paint.color = rgba(r, g, b, alpha) end
@@ -456,28 +470,37 @@ local function frame(v)
   v.view.texture, v.view.uvRect = texture, uv
 end
 
--- a video shows from its time to its end, following the song's clock, speed and pauses. its alpha and dim are at k
--- and k + 1 of `out`
-local function film(v, now, k)
+-- a video shows from its time to its end, following the song's clock, speed and pauses (`playing`, the song's). its
+-- alpha and dim are at k and k + 1 of `out`
+local function film(v, now, k, playing)
   local player = v.player
   local e = now - v.time * 1.875 / loaded.lines[1].bpm
   v.prepared = v.prepared or player.isPrepared
   v.length = v.length or v.prepared and player.length
   local on = v.prepared and e >= 0 and e < v.length
   if on ~= v.on then
-    v.on, v.view.enabled = on, on
+    v.on, v.view.enabled, v.e = on, on, nil
     if on then frame(v) end
   end
-  local playing = on and progress.isPlaying
-  if playing ~= player.isPlaying then
-    if playing then player:Play() else player:Pause() end
+  playing = on and playing
+  -- a player paused here stays so until played, a playing one may reach its end
+  if playing or not v.paused then
+    if playing ~= player.isPlaying then
+      if playing then player:Play() else player:Pause() end
+    end
+    v.paused = not playing
   end
   if not on then return end
-  if math.abs(player.time - e) > JUMPED then player.time = e end
-  player.externalReferenceTime = e
-  v.source = v.source or progress.audioSource.audioSource
-  local pitch = v.source.pitch
-  if pitch ~= v.speed then player.playbackSpeed, v.speed = pitch, pitch end
+  if e ~= v.e then
+    v.e = e
+    if math.abs(player.time - e) > JUMPED then player.time = e end
+    player.externalReferenceTime = e
+  end
+  if playing then
+    v.source = v.source or progress.audioSource.audioSource
+    local pitch = v.source.pitch
+    if pitch ~= v.speed then player.playbackSpeed, v.speed = pitch, pitch end
+  end
   local alpha, dark = one(out[k]), out[k + 1]
   dark = dark == dark and dark or 0
   local faded, dimmed = changed(k, alpha), changed(k + 1, dark)
@@ -600,11 +623,14 @@ local function shading()
   return phigrospp.effects(sources, kept)
 end
 
--- the effects on at now and their uniforms' values, drawn over the next frames. as Phira, they keep the song's time:
--- paused, they stay as they are, and a replay seeking or played faster moves them along
+-- the effects on at now and their uniforms' values, drawn over the next frames until they change. as Phira, they keep
+-- the song's time: paused, they stay as they are, and a replay seeking or played faster moves them along
 local function shade(now)
+  local band = phigrospp.band()
+  if now == loaded.shaded and band == loaded.band then return end
+  loaded.shaded, loaded.band = now, band
   local values, n = stage:uniforms(now)
-  loaded.shading:frame(now, values, n, loaded.area or 1, phigrospp.band())
+  loaded.shading:frame(now, values, n, loaded.area or 1, band)
 end
 
 on("update", function()
@@ -613,13 +639,22 @@ on("update", function()
   if loaded.decoding then listen() end
   if loaded.aspect and loaded.listed and not loaded.barred then bars() end
   if not (drawn[1] or loaded.listed and (loaded.videos or loaded.shading)) then return end
-  local now = level.progressControl.nowTime
+  local now = progress.nowTime
+  held, last = now == last and held + 1 or 0, now
+  local settled, recast = held >= STILL, false
+  if loaded.own then
+    local c = loaded.own.color
+    recast = not (game and c.r == game.r and c.g == game.g and c.b == game.b)
+    game = c
+  end
   sample(now)
-  for _, d in ipairs(drawn) do paint(d, now) end
+  for _, d in ipairs(drawn) do
+    if not settled or d.always or recast and d.game then paint(d, now, settled) end
+  end
   if not loaded.listed then return end
   if loaded.videos then
-    local videos = #loaded.lines * F.stride
-    for i, v in ipairs(loaded.videos) do film(v, now, videos + 2 * i - 1) end
+    local videos, playing = #loaded.lines * F.stride, progress.isPlaying
+    for i, v in ipairs(loaded.videos) do film(v, now, videos + 2 * i - 1, playing) end
   end
   if loaded.shading then shade(now) end
 end)
@@ -639,13 +674,16 @@ local function partsOf(control)
   return p
 end
 
--- the lines' floor positions at the song's time `floorsAt`, read once for all their notes
-local floors, floorsAt = {}, nil
-local function floorOf(index, now)
-  if now ~= floorsAt then floors, floorsAt = {}, now end
+-- NoteUpdateManager's Update moves and judges every note at one time, `clock`, read once for all of them as are the
+-- lines' floor positions (`floors`, from the array `positions`) and SEPlayer's sounds. outside of it they're read again
+local clock, positions, pointers
+local floors = {}
+local function floorOf(index)
+  if not clock then return information.floorPositions[index] end
   local f = floors[index]
   if not f then
-    f = information.floorPositions[index]
+    positions = positions or information.floorPositions
+    f = positions[index]
     floors[index] = f
   end
   return f
@@ -686,11 +724,11 @@ local function show(control, names)
     p.t, p.renderers = control.transform, {}
     for i = 2, #names do p.renderers[i] = control[names[i]] end
   end
-  local t, now, hold, curves = p.t, progress.nowTime, names[3], extra.control
+  local t, now, hold, curves = p.t, clock or progress.nowTime, names[3], extra.control
   -- Phira's control curves and incline go by the note's distance to its line in floor units
   local k, x, size, fade = 1, 1, 1, 1
   if curves or extra.incline then
-    local d = p.fp - floorOf(index, now)
+    local d = p.fp - floorOf(index)
     local at = d + (not hold and look.yOffset and look.yOffset / p.speed or 0)
     if curves then
       local across
@@ -748,11 +786,10 @@ end
 local function pass(control, names)
   local p = partsOf(control)
   if p.code >= 0 then return false end
-  local now = progress.nowTime
-  if p.time + p.hold > now then return true end
+  if p.time + p.hold > (clock or progress.nowTime) then return true end
   local index = p.index
   if names[3] or not loaded.lines[index + 1].below
-      or math.abs((p.fp - floorOf(index, now)) * p.speed) * speed > FAR then
+      or math.abs((p.fp - floorOf(index)) * p.speed) * speed > FAR then
     UE.Object.Destroy(control.gameObject)
     manager[names[1]]:RemoveAt(manager.i)
     manager.i = manager.i - 1
@@ -794,15 +831,17 @@ end
 -- drags and holds being held test every finger against the note: those fingers are moved toward a note with a
 -- reach. a note with its own hit sound has it put where its kind's is
 local function judging(control, index, fingers)
-  local look = looks[partsOf(control).note]
+  local p = partsOf(control)
+  local look = looks[p.note]
   if not look then return end
-  if look.sound then
-    local pointers = CS.SEPlayer.pointers
-    local pointer = SOUNDS[look.sound] and pointers[SOUNDS[look.sound]] or loaded.sounds[look.sound].pointer
+  local kind = SOUNDS[look.sound]
+  if look.sound and kind ~= index then
+    pointers = clock and pointers or CS.SEPlayer.pointers
+    local pointer = kind and pointers[kind] or loaded.sounds[look.sound].pointer
     if pointer then swap(pointers, index, pointer) end
   end
   if fingers and look.reach then
-    local line, x = control.judgeLine, control.noteInfor.positionX
+    local line, x = loaded.lineControls[p.index], p.note.positionX
     local xs = line.fingerPositionX
     for i = 0, line.numOfFingers - 1 do swap(xs, i, x + (xs[i] - x) / look.reach) end
   end
@@ -822,7 +861,7 @@ local function behind()
       table.sort(alive, function(p, q) return p.fp < q.fp end)
       b.notes, b.reach, b.dirty = alive, FAR / (slowest * speed), false
     end
-    local floor, notes = information.floorPositions[index], b.notes
+    local floor, notes = floorOf(index), b.notes
     local lo, hi = 1, #notes + 1
     while lo < hi do
       local mid = (lo + hi) // 2
@@ -852,6 +891,16 @@ local function created(line, i, above)
   b.notes[#b.notes + 1] = { control = list._items[list._size - 1], fp = note.floorPosition,
     speed = note.type == 3 and 1 or note.speed, x = note.positionX, side = above and 1 or -1, hold = note.type == 3 }
   b.dirty = true
+end
+
+local function moving()
+  clock, positions, pointers = progress.nowTime, nil, nil
+  for index in pairs(floors) do floors[index] = nil end
+end
+
+local function moved()
+  behind()
+  clock = nil
 end
 
 -- a video under the lines and over the background's dim, decoded by the system, without its sound
@@ -916,7 +965,9 @@ on("song", function()
   end
   if next(loaded.behind) then
     hooks[#hooks + 1] = hook(CS.JudgeLineControl, "CreateNote", { after = created })
-    hooks[#hooks + 1] = hook(CS.NoteUpdateManager, "Update", { after = behind })
+  end
+  if hooks[1] or next(loaded.behind) then
+    hooks[#hooks + 1] = hook(CS.NoteUpdateManager, "Update", { before = moving, after = moved })
   end
   if loaded.videos then videos() end
   if loaded.effects and shaded() then loaded.shading = shading() end
@@ -935,5 +986,5 @@ on("leave", function()
     if loaded.shading then loaded.shading:close() end
   end
   loaded, looks, level, drawn, hooks, made, copies, stage = nil, {}, nil, {}, {}, {}, {}, nil
-  parts, floors, floorsAt = setmetatable({}, { __mode = "k" }), {}, nil
+  parts, held, last, game = setmetatable({}, { __mode = "k" }), 0, nil, nil
 end)
