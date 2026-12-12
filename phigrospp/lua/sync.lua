@@ -145,17 +145,13 @@ local function askName(title, message)
   return true
 end
 
-local forceSync -- sends everything, defined with its button below
+local forceSync, signIn -- sends everything and signs in, defined with their buttons below
 
--- signing up: a guest chooses a name first, then a new key's words come, and only once the player saved them is it
+-- signing up: a player who already has a profile is sent to sign in instead (many made a second one), a guest
+-- chooses a name, then a new key's words come, and only once the player saved them is it
 -- registered under the game's name and written to the device. cancelling drops it. a refused sign up keeps it in
 -- memory, so a retry shows the same words, and a refused name asks for another
 local function join()
-  -- the game may not have read them since loading, the settings screen's profile tab shows them
-  local stats = UE.Object.FindObjectOfType(CS.StatsFrameController)
-  name = name or stats.playerName.text
-  intro = intro or (stats.selfIntro.text == PLACEHOLDER and "" or stats.selfIntro.text)
-  if name == "GUEST" and not askName(why(400, '{"code":"no-name"}')) then return sync(false) end
   local first = not profile
   if first then
     local _, owned = owner()
@@ -164,6 +160,19 @@ local function join()
       return ui.confirm({ title = "This save belongs to " .. owned, yes = "OK", no = false,
         message = "A save syncs with one profile only: sign in to " .. owned .. " with Sign in to my profile." })
     end
+    if ui.confirm({ title = "Do you have a phigros.tools profile?", yes = "Sign in", no = "Make a new one",
+          message = "If you made one on phigros.tools or on another device, sign in to it: your save and records go "
+            .. "to that profile. Make a new one only if you never had one." }) then
+      sync(false)
+      return signIn()
+    end
+  end
+  -- the game may not have read them since loading, the settings screen's profile tab shows them
+  local stats = UE.Object.FindObjectOfType(CS.StatsFrameController)
+  name = name or stats.playerName.text
+  intro = intro or (stats.selfIntro.text == PLACEHOLDER and "" or stats.selfIntro.text)
+  if name == "GUEST" and not askName(why(400, '{"code":"no-name"}')) then return sync(false) end
+  if first then
     if not identity.public() then identity.create() end
     if not showPhrase(true) then
       identity.forget()
@@ -533,7 +542,7 @@ end
 
 -- a profile made on another device, from the code a signed-in device shows (8 letters and digits: this device joins
 -- with a key of its own, named after its model) or from the profile's 16 words. a refused one changes nothing
-local function signIn()
+function signIn()
   local ok, typed = ui.confirm({ title = "Sign in to my profile", yes = "Sign in", input = "Code or 16 words",
     message = "Type the code that Sign in another device shows, in Phigros++ or in Devices on phigros.tools, or the 16 "
       .. "words of your recovery phrase." })
