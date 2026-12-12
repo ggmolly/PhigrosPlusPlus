@@ -597,15 +597,21 @@ local function joined() return sync() and profile ~= nil end
 -- a copy of the profile's Edit button, left of it, sharing the profile's link, and the number after the profile's
 -- name, small and lowered like an index
 local share, number
-local placed -- what the number was last given, written again only when it changes
+-- what the number was last given, written again only when it changes, with the name's Text and what draws it
+local placed
 
 -- the number follows where the name was drawn: the game fits the name to its box, so it's placed from the drawn
--- glyphs (the end of the last one, the line's height and baseline), in the name's own units
-local function placeNumber(label)
-  local drawn, ppu = label.cachedTextGenerator, label.pixelsPerUnit
+-- glyphs (the end of the last one, the line's height and baseline), in the name's own units. it's placed again once
+-- the name is drawn anew, which is when the string it was drawn from changes
+local function placeNumber()
+  local drawn = placed.drawn
+  local from = drawn.m_LastString
+  if from == placed.from and profile.number == placed.number then return end
   local chars = drawn.characters
   local count = chars._size
   if count == 0 then return end -- drawn on the next frame
+  placed.from, placed.number = from, profile.number
+  local ppu = placed.label.pixelsPerUnit
   local line = drawn.lines._items[0]
   local height = line.height / ppu
   local baseline = line.topY / ppu - height * 0.78
@@ -619,28 +625,32 @@ local function placeNumber(label)
 end
 
 -- the profile's frame, kept from its Start (or found once when mods load while it's open): looking for it every
--- frame would cost during songs too
+-- frame would cost during songs too. what was added to it lives as long as it does
 local frame
-hook(CS.StatsFrameController, "Start", { after = function(self) frame = self end })
-on("load", function() frame = UE.Object.FindObjectOfType(CS.StatsFrameController) end)
+local function keep(self) frame, number, share = self, nil, nil end
+hook(CS.StatsFrameController, "Start", { after = keep })
+on("load", function() keep(UE.Object.FindObjectOfType(CS.StatsFrameController)) end)
 
 on("update", function()
-  if frame and not il2cpp.alive(frame) then frame = nil end
-  local stats = joined() and frame and frame.isActiveAndEnabled and frame
-  if stats and not il2cpp.alive(number) then
+  if not frame then return end
+  if not il2cpp.alive(frame) then
+    frame = nil
+    return
+  end
+  local stats = joined() and frame.isActiveAndEnabled and frame
+  if stats and not number then
     local label = stats.playerName.textComponent
     number = ui.text(label.transform, "phigrospp:number", label.font, { 0, 0 }, { 400, 60 }, 1, 6, { 0, 0 }) -- LowerLeft
     number.transform.anchorMin, number.transform.anchorMax = { 0.5, 0.5 }, { 0.5, 0.5 }
-    number.color, placed = { 1, 1, 1, 0.6 }, {}
+    number.color, placed = { 1, 1, 1, 0.6 }, { label = label, drawn = label.cachedTextGenerator }
   end
-  -- what's gone is forgotten, so other screens don't look for it every frame
   if stats then
-    placeNumber(stats.playerName.textComponent)
+    placeNumber()
   elseif number then
-    if il2cpp.alive(number) then UE.Object.Destroy(number.gameObject) end
+    UE.Object.Destroy(number.gameObject)
     number = nil
   end
-  if stats and not il2cpp.alive(share) then
+  if stats and not share then
     local original = stats.editButton.transform
     share = UE.Object.Instantiate(original.gameObject, original.parent, false)
     share.name = "phigrospp:share"
@@ -652,7 +662,7 @@ on("update", function()
     button.onClick = UE.UI.Button.ButtonClickedEvent()
     phigrospp.click(button, function() phigrospp.share(link()) end)
   elseif share and not joined() then
-    if il2cpp.alive(share) then UE.Object.Destroy(share) end
+    UE.Object.Destroy(share)
     share = nil
   end
 end)

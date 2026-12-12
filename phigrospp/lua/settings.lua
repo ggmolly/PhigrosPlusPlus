@@ -177,7 +177,6 @@ local function title(entry)
   return text(("%s: %s"):format(label, math.type(value) == "integer" and value or ("%.2f"):format(value)))
 end
 
--- returns the item, and whether its Value follows the setting
 -- a button row turned into a bar: its shape is the track, and a copy of it is the fill. each text is written twice,
 -- white on the track and black on the fill, which clips its copy to what it covers
 local SIDES = { left = 3, center = 4, right = 5 } -- TextAnchor.MiddleLeft, MiddleCenter, MiddleRight
@@ -300,20 +299,20 @@ end
 -- item: Value is the choice shown
 local function selectRow(manager, entry, options)
   local item, value, arrow
+  local current = values[entry.key] -- what value shows, kept here so it's never read back from the game
   local row, _, found = linkRow(manager, entry, function()
-    dropdown(arrow, value.font, value.fontSize, options, item.Value, function(option) item.Value = option end)
+    dropdown(arrow, value.font, value.fontSize, options, current, function(option) item.Value = option end)
   end)
   arrow = found
   arrow:Find("Image").localEulerAngles = { 0, 0, -90 }
   local name = row.title
   value = phigrospp.ui.text(arrow, TAG .. "value", name.font, { -SELECT_GAP, arrow.rect.m_Height / 2 },
     { SELECT_WIDTH, arrow.rect.m_Height }, name.fontSize, 5, { 1, 0.5 }) -- MiddleRight
-  value.color, value.text, value.raycastTarget = name.color, values[entry.key], true -- a tap on it is the arrow's
+  value.color, value.text, value.raycastTarget = name.color, current, true -- a tap on it is the arrow's
   item = setmetatable({ gameObject = row.gameObject }, {
-    __index = function() return value.text end,
-    __newindex = function(_, _, v) value.text = v end,
+    __newindex = function(_, _, v) current, value.text = v, v end,
   })
-  return item, true
+  return item, function() return current end
 end
 
 -- a plain Text where the game has a MultiLanguageText, which writes its own translation back each time it's enabled
@@ -358,6 +357,7 @@ local function stepperRow(manager, entry, options)
   -- the copy keeps the game's whole milliseconds otherwise
   slider.wholeNumbers = math.type(values[key]) == "integer"
   slider.minValue, slider.maxValue, slider.value = min, max, values[key]
+  local function stepped() return math.floor(slider.value / step + 0.5) * step end
   local item = setmetatable({
     gameObject = row.gameObject,
     SetTitle = function()
@@ -365,7 +365,7 @@ local function stepperRow(manager, entry, options)
       value.text = (math.type(v) == "integer" and "%d%s" or "%.2f%s"):format(v, options.unit or "")
     end,
   }, {
-    __index = function() return math.floor(slider.value / step + 0.5) * step end, -- Value, on the step
+    __index = stepped, -- Value, on the step
     __newindex = function(_, _, v) slider.value = math.max(min, math.min(max, v)) end,
   })
   for name, sign in pairs({ AddButton = 1, SubButton = -1 }) do
@@ -374,9 +374,11 @@ local function stepperRow(manager, entry, options)
     phigrospp.click(button, function() item.Value = item.Value + sign * step end)
   end
   item.SetTitle()
-  return item, true
+  return item, stepped
 end
 
+-- returns the item and, when its Value follows the setting, a function reading the value it shows. the game's toggles
+-- and sliders are read from their field: their Value only returns it
 local function addItem(manager, kind)
   local value = values[kind.key]
   if kind.type == "progress" then return progressRow(manager) end
@@ -390,11 +392,17 @@ local function addItem(manager, kind)
     return item, false
   end
   if kind.type == "link" then return linkRow(manager, kind, kind.fn) end
-  if kind.type == "toggle" then return manager:AddToggle(title(kind), value, {}), true end
+  if kind.type == "toggle" then
+    local item = manager:AddToggle(title(kind), value, {})
+    local toggle = item.toggle
+    return item, function() return toggle.m_IsOn end
+  end
   if kind.type == "slider" and kind.options.step then return stepperRow(manager, kind, kind.options) end
   if kind.type == "slider" then
     local min, max = kind.options[1], kind.options[2]
-    return manager:AddSlider(title(kind), value, min, max, math.type(value) == "integer", {}), true
+    local item = manager:AddSlider(title(kind), value, min, max, math.type(value) == "integer", {})
+    local slider = item.slider
+    return item, function() return slider.m_Value end
   end
   if kind.type == "choice" then return selectRow(manager, kind, kind.options) end
   local item = manager:AddButton(title(kind), {})
@@ -427,15 +435,15 @@ local function list(screen, viewport, content, holder, name, index)
   local rows, items = {}, {}
   for _, entry in ipairs(tabs[name]) do
     local item, follows = addItem(manager, entry)
-    if follows == true then added.items[entry], items[entry] = item, item end
-    if type(follows) == "table" then added.bars[entry.label] = follows
-    elseif type(entry.label) == "function" and entry.type ~= "row" then
-      added.titles[entry.label] = { item = item, shown = entry.label() } -- a label that changes
+    local row = entry.shown and { item = item.gameObject, shown = entry.shown, on = entry.shown() and true or false }
+    if row then
+      rows[#rows + 1] = row
+      item.gameObject:SetActive(row.on)
     end
-    if entry.shown then
-      local on = entry.shown() and true or false
-      rows[#rows + 1] = { item = item.gameObject, shown = entry.shown, on = on }
-      item.gameObject:SetActive(on)
+    if type(follows) == "function" then added.items[entry], items[entry] = item, follows
+    elseif type(follows) == "table" then added.bars[entry.label] = follows
+    elseif type(entry.label) == "function" and entry.type ~= "row" then
+      added.titles[entry.label] = { item = item, shown = entry.label(), row = row } -- a label that changes
     end
   end
   added.lists[#added.lists + 1] = { manager = manager, rows = rows, items = items, index = index }
@@ -447,8 +455,8 @@ local PAGES = { Profile = { index = 1, above = "Account" } } -- above the cloud 
 local PAGE_GAP = 50 -- the space the Profile page leaves between its blocks
 
 -- the blocks of a page sit on its slant, each one moved sideways by its height times the slope
-local function shift(block, dy)
-  local at = block.anchoredPosition
+local function shift(block, dy, at)
+  at = at or block.anchoredPosition
   block.anchoredPosition = { at.x + dy * CS.SettingItemsManager.InverseSlope, at.y + dy }
 end
 
@@ -488,8 +496,8 @@ local function addPage(screen, name)
   end
   content.sizeDelta = { content.sizeDelta.x, content.sizeDelta.y + grown }
   added.pages[#added.pages + 1] = { box = box, content = content, blocks = blocks, grown = grown, moved = moved,
-    scroll = scroll, scrolled = scroll.enabled, manager = manager, at = at, holder = holder,
-    slope = CS.SettingItemsManager.InverseSlope }
+    scroll = scroll, scrolled = scroll.enabled, manager = manager, at = at, holder = holder, index = page.index,
+    group = screen.frameAnimators[page.index]:GetComponent(UE.CanvasGroup), slope = CS.SettingItemsManager.InverseSlope }
   rows.page = added.pages[#added.pages]
   scroll.enabled = true
 end
@@ -616,7 +624,7 @@ local function scrollable(bar)
   scroll.movementType = 2 -- Clamped
   -- the tabs are all there once the bar is refreshed, the last one is kept to fit the view to
   added.scroll = { view = view, content = content, slider = slider, left = arrow(view, "<", 0), right = arrow(view, ">", 1),
-    strip = strip, last = strip:GetChild(strip.childCount - 1), padding = bar.paddingLeft }
+    strip = strip, last = strip:GetChild(strip.childCount - 1), padding = bar.paddingLeft, scroll = scroll }
 end
 
 local function unscrollable(s, strip)
@@ -628,21 +636,27 @@ local function unscrollable(s, strip)
   for _, object in ipairs({ s.view, s.left, s.right }) do UE.Object.DestroyImmediate(object.gameObject) end
 end
 
--- fits the scroll view to the tabs, and brings a newly selected tab into view
-local function follow()
+-- fits the scroll view to the tabs, and brings a newly selected tab into view. the strip only moves while dragged,
+-- gliding after that or when this moves it: its arrows are only looked at then
+local function follow(open)
   local s = added.scroll
   local strip, last, viewWidth = s.strip, s.last, s.view.rect.m_Width
   local width = math.max(viewWidth, last.anchoredPosition.x + last.rect.m_Width / 2 + s.padding)
+  local changed = viewWidth ~= s.viewWidth
+  s.viewWidth = viewWidth
   if width ~= s.width then
-    s.width = width
+    s.width, changed = width, true
     s.content.sizeDelta = { width, 0 }
   end
-  if added.screen.currentTab ~= s.tab then
-    s.tab = added.screen.currentTab
-    local x = strip:GetChild(s.tab).anchoredPosition.x
+  if open ~= s.tab then
+    s.tab, changed = open, true
+    local x = strip:GetChild(open).anchoredPosition.x
     s.content.anchoredPosition = { math.max(viewWidth - width, math.min(0, viewWidth / 2 - x)), 0 }
   end
+  local dragging = s.scroll.m_Dragging
+  if not (changed or dragging or s.moving) then return end
   local x = s.content.anchoredPosition.x
+  s.moving, s.x = changed or dragging or x ~= s.x, x
   local left, right = x < -1, x > viewWidth - width + 1
   if left ~= s.leftShown then s.left.enabled, s.leftShown = left, left end
   if right ~= s.rightShown then s.right.enabled, s.rightShown = right, right end
@@ -714,8 +728,25 @@ local function remove()
   added = nil
 end
 
+-- a scrolled page slides sideways along the slant, like the game's lists (SettingItemsManager.RefreshPosition)
+local function slant(page)
+  page.blocks.anchoredPosition = { page.content.anchoredPosition.y * page.slope, 0 }
+  -- the page's animator puts its blocks back where the game has them as it opens, they go below the rows again
+  -- and the rows take the place of the block they go above. a position read back is the written one rounded
+  for i, block in ipairs(page.moved) do
+    local at = block.anchoredPosition
+    if math.abs(at.y - page.at[i]) > 1 then
+      if i == 1 then page.box.anchoredPosition = { 0, at.y } end
+      shift(block, -page.grown, at)
+      page.at[i] = at.y - page.grown
+    end
+  end
+end
+
 on("update", function()
   if added and not il2cpp.alive(added.screen) then added = nil end
+  -- the screen is only built in its own scene
+  if not added and scene() ~= "Setting" then return end
   -- a tab or row shown or hidden while the screen is open: it's built again
   if not (built and same()) then
     built = layout()
@@ -736,29 +767,20 @@ on("update", function()
       added.screen:ChangeTab(added.reopen)
       added.reopen = nil
     end
-    if added.scroll then follow() end
-    -- a scrolled page slides sideways along the slant, like the game's lists (SettingItemsManager.RefreshPosition)
+    local open = added.screen.currentTab
+    if added.scroll then follow(open) end
+    -- a closed page is left as it is while it can't be seen
     for _, page in ipairs(added.pages) do
-      page.blocks.anchoredPosition = { page.content.anchoredPosition.y * page.slope, 0 }
-      -- the page's animator puts its blocks back where the game has them as it opens, they go below the rows again
-      -- and the rows take the place of the block they go above
-      for i, block in ipairs(page.moved) do
-        if block.anchoredPosition.y ~= page.at[i] then
-          if i == 1 then page.box.anchoredPosition = { 0, block.anchoredPosition.y } end
-          shift(block, -page.grown)
-          page.at[i] = block.anchoredPosition.y
-        end
-      end
+      if page.index == open or page.group.alpha > 0 then slant(page) end
     end
     -- the player only changes the rows of the open tab
-    local open = added.screen.currentTab
     for _, rows in ipairs(added.lists) do
       if rows.index == open then
-        for entry, item in pairs(rows.items) do
-          local key, value = entry.key, item.Value
+        for entry, read in pairs(rows.items) do
+          local key, value = entry.key, read()
           if value ~= values[key] then
             values[key] = math.type(values[key]) == "integer" and math.floor(value + 0.5) or value
-            if entry.type == "slider" then item:SetTitle(title(entry)) end
+            if entry.type == "slider" then added.items[entry]:SetTitle(title(entry)) end
             saveSoon()
             phigrospp.emit("setting", entry.label, values[key])
           end
@@ -767,11 +789,14 @@ on("update", function()
     end
     for _, rows in ipairs(added.lists) do refresh(rows) end
     for fn, b in pairs(added.bars) do drawBar(fn, b) end
-    for label, row in pairs(added.titles) do
-      local shown = label()
-      if shown ~= row.shown then
-        row.shown = shown
-        row.item:SetTitle(text(shown))
+    -- a hidden row's label is only looked at once it shows
+    for label, t in pairs(added.titles) do
+      if not t.row or t.row.on then
+        local shown = label()
+        if shown ~= t.shown then
+          t.shown = shown
+          t.item:SetTitle(text(shown))
+        end
       end
     end
   end
