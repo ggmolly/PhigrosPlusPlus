@@ -9,7 +9,7 @@ local ui, M = phigrospp.ui, phigrospp.modifiers
 local friends = require("friends")
 local DOMAIN = "phigros.tools rooms v1\0" -- the profile's key signs requests and replays too
 local MENUS = { ChapterSelector = true, SongSelector = true } -- where the room shows
-local LEVELS = { EZ = true, HD = true, IN = true, AT = true }
+local LEVELS = { EZ = 1, HD = 2, IN = 3, AT = 4 } -- the game's levels a room plays, the hardest ranked first
 local charts = phigrospp.charts
 local RETRY, TRIES = 3, 10 -- seconds before a dropped connection is made again, and how many times
 local LOST = 20 -- seconds a match may take to reach its song
@@ -237,10 +237,11 @@ local function ranked()
     local own = p.player.id == mp.me.id
     local live = own and match and not match.done
     if p.playing or p.score > 0 or live then
-      list[#list + 1] = { name = p.player.name, score = M.total(live and mine.score or p.score, p.mods), own = own }
+      list[#list + 1] = { name = p.player.name, score = M.total(live and mine.score or p.score, p.mods), own = own,
+        level = LEVELS[p.level] or 0 }
     end
   end
-  table.sort(list, function(a, b) return a.score > b.score end)
+  table.sort(list, function(a, b) return a.level > b.level or a.level == b.level and a.score > b.score end)
   return list
 end
 
