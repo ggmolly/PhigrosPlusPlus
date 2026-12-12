@@ -386,14 +386,20 @@ end
 
 -- seconds each mod spent in its handlers and hooks since load, by its name ("hud", or "settings" for the core's)
 phigrospp.spent = {}
+local spent = phigrospp.spent
+
+-- the name of the mod a function is from, by its file
+local function owner(fn)
+  return (debug.getinfo(fn, "S").source:gsub("/init%.lua$", ""):match("[^/=@]+$"):gsub("%.lua$", ""))
+end
 
 local function timed(fn)
   if not fn then return nil end
-  local name = debug.getinfo(fn, "S").source:gsub("/init%.lua$", ""):match("[^/=@]+$"):gsub("%.lua$", "")
+  local name = owner(fn)
   return function(...)
     local start = now()
     local result = fn(...)
-    phigrospp.spent[name] = (phigrospp.spent[name] or 0) + now() - start
+    spent[name] = (spent[name] or 0) + now() - start
     return result
   end
 end
@@ -427,24 +433,45 @@ end
 unhook = raw.unhook
 
 local handlers = {}
+local at -- the index of the handler the innermost emit runs, the one that failed when its xpcall did
 
 function on(event, fn)
   handlers[event] = handlers[event] or {}
-  table.insert(handlers[event], { fn = timed(fn), errors = 0 })
+  table.insert(handlers[event], { fn = fn, mod = owner(fn), errors = 0 })
   return fn
 end
 
--- runs the handlers of an event with its arguments, one failing too often is disabled
-local function emit(event, ...)
-  for _, handler in ipairs(handlers[event] or {}) do
+-- runs a list of handlers from i on, the time between two of them going to the mod of the one that ran
+local function run(list, i, ...)
+  local start, handler = now(), list[i]
+  while handler do
     if handler.errors < MAX_ERRORS then
-      local ok, err = xpcall(handler.fn, phigrospp.fault, ...)
-      if not ok then
-        handler.errors = handler.errors + 1
-        print(("%s handler failed%s: %s"):format(event, handler.errors == MAX_ERRORS and " (disabled)" or "", err))
-      end
+      at = i
+      handler.fn(...)
+      local stop = now()
+      spent[handler.mod] = (spent[handler.mod] or 0) + stop - start
+      start = stop
     end
+    i = i + 1
+    handler = list[i]
   end
+end
+
+-- runs the handlers of an event with its arguments, all in one xpcall that starts again after the one failing. one
+-- failing too often is disabled
+local function emit(event, ...)
+  local list, outer, from = handlers[event], at, 1
+  if not list then return end
+  repeat
+    local ok, err = xpcall(run, phigrospp.fault, list, from, ...)
+    if not ok then
+      local handler = list[at]
+      handler.errors = handler.errors + 1
+      print(("%s handler failed%s: %s"):format(event, handler.errors == MAX_ERRORS and " (disabled)" or "", err))
+      from = at + 1
+    end
+  until ok
+  at = outer -- a handler may emit, the one that ran it is still the one running
 end
 
 phigrospp.emit = emit
