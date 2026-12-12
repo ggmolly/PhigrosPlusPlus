@@ -311,7 +311,7 @@ local function draw(line)
     local x, y, w, h = d.at.x + size.x * rect.m_XMin, d.at.y + size.y * rect.m_YMin, size.x * rect.m_Width, size.y * rect.m_Height
     d.turn = { x + part[2] * w, y + part[3] * h }
     d.grow = (loaded.uiFix or extra.ui == "bar") and d.turn or { x + w / 2, y + h / 2 }
-    if extra.color and extra.ui ~= "bar" then d.graphics = object:GetComponentsInChildren(UE.UI.Graphic) end
+    d.tinted = extra.color and extra.ui ~= "bar"
   elseif extra.brush then
     trail(d, line, own)
     wipe(d)
@@ -403,7 +403,10 @@ local function paint(d, now, settled)
     d.transform.eulerAngles = d.angles
     d.transform.position = xyz(d.px, d.py, d.at.z)
     local r, g, b = out[o + F.r], out[o + F.g], out[o + F.b]
-    if d.graphics and recoloured(o, r, g, b) then
+    if d.tinted and recoloured(o, r, g, b) then
+      -- read again once texts were added under it (mods/hud.lua), which may come after the line's Start
+      local count = d.transform.childCount
+      if count ~= d.children then d.children, d.graphics = count, d.transform:GetComponentsInChildren(UE.UI.Graphic) end
       for i = 0, #d.graphics - 1 do
         local graphic = d.graphics[i]
         graphic.color = rgba(r, g, b, graphic.color.a)

@@ -50,15 +50,11 @@ local function rectangle(parent, layer, name, colour, pos, size)
   return image, place(image, { 0.5, 0.5 }, pos, size)
 end
 
--- a copy of the score text next to it, so it keeps the score's font and rect
-local function cloneText(score, name, fontSize, pos, parent)
-  local text = UE.Object.Instantiate(score, parent or score.transform.parent, false)
-  text.gameObject.name = name
-  text.fontSize = fontSize
-  text.horizontalOverflow = 1 -- Overflow
-  text.verticalOverflow = 1
-  text.raycastTarget = false
-  text.transform.anchoredPosition = pos
+-- a text in the font of another, as its child so it follows it when a chart moves it (attachUI). pos is from the
+-- bottom left of its rect
+local function textOn(source, name, fontSize, pos, size, alignment, pivot)
+  local text = phigrospp.ui.text(source.transform, name, source.font, pos, size, fontSize, alignment, pivot)
+  text.gameObject.layer, text.color = source.gameObject.layer, source.color
   return text
 end
 
@@ -77,14 +73,15 @@ end
 -- a line under the COMBO label, as its child so it follows the label's slide in and size
 local function countsLine(label)
   local size, column = label.fontSize, label.alignment % 3
-  local line = cloneText(label, "phigrospp-counts", size, { 0, 0 }, label.transform)
-  line.alignment = column -- TextAnchor: same column, upper row
+  -- TextAnchor: same column, upper row
+  local line = textOn(label, "phigrospp-counts", size, { 0, 0 }, { 0, 0 }, column, { column / 2, 0 })
   line.text = "0"
   local height = line.preferredHeight
   local rect = label.transform.rect
   -- the label's glyph line is anchored at the top, middle or bottom of its rect, ours starts right below it
   local top = ({ rect.m_Height, (rect.m_Height + height) / 2, height })[label.alignment // 3 + 1]
-  place(line, { column / 2, 0 }, { 0, top - height * 2 }, { math.max(rect.m_Width, 400), height })
+  line.transform.anchoredPosition = { column / 2 * rect.m_Width, top - height * 2 }
+  line.transform.sizeDelta = { math.max(rect.m_Width, 400), height }
   return line
 end
 
@@ -108,18 +105,18 @@ end
 local function buildHud(owner, score)
   readWindows()
   local layer, size, alignment = score.gameObject.layer, score.fontSize, score.alignment
-  local scorePos = score.transform.anchoredPosition
+  -- our texts have the score's rect and pivot, over it
+  local area, pivot = score.transform.rect, score.transform.pivot
+  local box, right = { area.m_Width, area.m_Height }, pivot.x * area.m_Width
   -- TextAnchor is row * 3 + column, the line goes under the score whatever its vertical anchor
   local scoreMid = ({ -size / 2, 0, size / 2 })[alignment // 3 + 1]
   local infoSize = math.floor(size * LAYOUT.infoSize + 0.5)
-  local infoY = scorePos.y + scoreMid - size / 2 - size * LAYOUT.infoGap - infoSize / 2
-  local h = { owner = owner, scoreRight = scorePos.x, infoY = infoY, infoSize = infoSize }
+  local infoY = pivot.y * area.m_Height + scoreMid - size / 2 - size * LAYOUT.infoGap - infoSize / 2
+  local h = { owner = owner, scoreRight = right, infoY = infoY, infoSize = infoSize }
+  local function info(name) return textOn(score, name, infoSize, { right, infoY }, box, alignment, pivot) end
 
-  if showAccuracy() then h.acc = cloneText(score, "phigrospp-acc", infoSize, { scorePos.x, infoY }) end
-  if showGrade() then
-    h.grade = cloneText(score, "phigrospp-grade", infoSize, { scorePos.x, infoY })
-    h.grade.text = ""
-  end
+  if showAccuracy() then h.acc = info("phigrospp-acc") end
+  if showGrade() then h.grade = info("phigrospp-grade") end
   if showCounts() then h.label, h.counts, h.shown = owner.comboText, countsLine(owner.comboText), {} end
   if not showBar() then return h end
 
@@ -212,9 +209,9 @@ local function updateBar(time)
 end
 
 -- tags replace the text colour, so the label's fade goes into them
-local function tag(colour, alpha, count)
-  return ("<color=#%02X%02X%02X%02X>%d</color>"):format((colour[1] * 255 + 0.5) // 1, (colour[2] * 255 + 0.5) // 1,
-    (colour[3] * 255 + 0.5) // 1, alpha, count)
+local function tag(colour, alpha, value)
+  return ("<color=#%02X%02X%02X%02X>%s</color>"):format((colour[1] * 255 + 0.5) // 1, (colour[2] * 255 + 0.5) // 1,
+    (colour[3] * 255 + 0.5) // 1, alpha, value)
 end
 
 local function updateCounts(self)
@@ -260,12 +257,12 @@ local function refresh(self)
   if moved then
     hud.right = hud.acc and hud.scoreRight - hud.acc.preferredWidth - hud.infoSize * 0.35 or hud.scoreRight
   end
-  local colour = rank == "φ" and PHI or fc and FC or WHITE
+  -- a tag, so a white grade keeps the score's colour, which a chart may change
+  local colour = rank == "φ" and PHI or fc and FC
   local y = hud.infoY + (rank == "φ" and hud.infoSize * LAYOUT.phiLift or 0)
-  if renamed then hud.grade.text = rank end
-  if colour ~= hud.colour then
+  if renamed or colour ~= hud.colour then
     hud.colour = colour
-    hud.grade.color = colour
+    hud.grade.text = colour and tag(colour, 255, rank) or rank
   end
   if hud.right ~= hud.gradeX or y ~= hud.gradeY then
     hud.gradeX, hud.gradeY, spot[1], spot[2] = hud.right, y, hud.right, y
