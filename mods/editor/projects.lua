@@ -33,11 +33,7 @@ function P.songHash(bytes) return phigrospp.hex(phigrospp.crypto.sha512(bytes):s
 local function credit(value, fallback) return value ~= "" and value or fallback end
 
 -- a project's document, its id the name of its folder whatever the file says (a zip of the site's editor unpacked)
-local function read(id)
-  local tree = json.decode(phigrospp.read(P.dir(id) .. "project.json"))
-  tree.id = id
-  return editor.doc(json.encode(tree))
-end
+local function read(id) return editor.doc(phigrospp.read(P.dir(id) .. "project.json"), id) end
 
 -- every project's document, newest first
 function P.list()
