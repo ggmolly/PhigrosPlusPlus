@@ -9,7 +9,7 @@ local ui, M = phigrospp.ui, phigrospp.modifiers
 local friends = require("friends")
 local DOMAIN = "phigros.tools rooms v1\0" -- the profile's key signs requests and replays too
 local MENUS = { ChapterSelector = true, SongSelector = true } -- where the room shows
-local LEVELS = { EZ = 1, HD = 2, IN = 3, AT = 4 } -- the game's levels a room plays, the hardest ranked first
+local LEVELS = { EZ = true, HD = true, IN = true, AT = true }
 local charts = phigrospp.charts
 local RETRY, TRIES = 3, 10 -- seconds before a dropped connection is made again, and how many times
 local LOST = 20 -- seconds a match may take to reach its song
@@ -231,17 +231,27 @@ end
 
 local board -- the room's scores over the song: its texts, best first
 
+-- a play's place in the room, as the site ranks matches: the RKS curve over its score (as a percentage) on its chart's
+-- constant, times its modifiers' multiplier. a fan chart has no constant, its plays compare scores
+local function weight(level, score, total)
+  local chart = LEVELS[level] and song(mp.room.chart.id).charts[level]
+  local percent = score / 1e4
+  if not chart or percent < 70 then return 0 end
+  return chart.constant * math.min(1, (percent - 55) / 45) ^ 2 * total / score
+end
+
 local function ranked()
   local list, mine = {}, stats()
   for _, p in ipairs(mp.room.players) do
     local own = p.player.id == mp.me.id
     local live = own and match and not match.done
     if p.playing or p.score > 0 or live then
-      list[#list + 1] = { name = p.player.name, score = M.total(live and mine.score or p.score, p.mods), own = own,
-        level = LEVELS[p.level] or 0 }
+      local score = live and mine.score or p.score
+      local total = M.total(score, p.mods)
+      list[#list + 1] = { name = p.player.name, score = total, own = own, weight = weight(p.level, score, total) }
     end
   end
-  table.sort(list, function(a, b) return a.level > b.level or a.level == b.level and a.score > b.score end)
+  table.sort(list, function(a, b) return a.weight > b.weight or a.weight == b.weight and a.score > b.score end)
   return list
 end
 
