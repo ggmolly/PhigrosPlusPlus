@@ -334,10 +334,12 @@ on("link", function(url)
   if id then join(id:upper()) end
 end)
 
--- shown: whether the room's screen has its place, in a menu while no match is played
+-- shown: whether the room's screen has its place, in a menu while no match is played. a menu's scene is still the
+-- active one in the frame its objects die leaving it (its class is named as the scene)
 screen = require("screen")(mp, { send = send, enter = enter, join = join, follow = follow, seat = seat, friends = friends,
   shown = function()
-    return MENUS[scene()] and not match and (not spectating or mp.waiting) and not friends.showing()
+    return MENUS[scene()] and UE.Object.FindObjectOfType(CS[scene()]) and not match
+      and (not spectating or mp.waiting) and not friends.showing()
   end })
 
 friends.rooms = screen.open -- the friends' screen goes to the rooms', which leave their place while it shows
