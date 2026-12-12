@@ -342,6 +342,18 @@ function phigrospp.jump(t, to, from)
   emit("jump", t)
 end
 
+-- the music plays a second after the game schedules it, and the song's clock starts once frames add up to a second:
+-- frames longer than Time.maximumDeltaTime (a heavy chart's first) add up less, so the music goes back to the clock
+local LATE = 0.1 -- seconds the music may have played as the clock starts, past a frame and an audio buffer
+hook(il2cpp.find("^AddressableAudioSource%.<SetPlayFlag>")[1], "MoveNext", {
+  after = function(self)
+    local source = self["<>4__this"]
+    if source.playFlag and CS.UnityEngine.AudioSettings.dspTime - source.startDspTime > LATE then
+      source.audioSource.time = source.startTime
+    end
+  end,
+})
+
 -- the game's time is the music's, read from a clock that doesn't follow its pitch: at another speed ours is given
 -- instead, before the game reads it. AudioSource.time follows the pitch but moves a buffer at a time, so ours runs by
 -- itself, pulled to it while the music plays (once it ended the game still counts up to the level's end). a watched
