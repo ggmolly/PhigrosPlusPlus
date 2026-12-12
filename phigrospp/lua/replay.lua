@@ -262,6 +262,9 @@ local function stand(p, frame)
   music(p)
 end
 
+-- Unity goes on with the next component when one throws, as JudgeControl does past the 20 fingers its lines hold
+local function update(component) pcall(component.Update, component) end
+
 -- recorded frames played inside the current screen frame: the game's per-frame judging and scoring steps with the song
 -- time set like the hook does, hit sounds muted
 local function simulate(p, n)
@@ -276,11 +279,11 @@ local function simulate(p, n)
     offer(frame)
     control.nowTime = frame.t
     stand(p, frame)
-    fingers:Update()
-    judge:Update()
-    notes:Update()
+    update(fingers)
+    update(judge)
+    update(notes)
     -- the game samples its max combo there once a frame: skipped, a simulated frame's peak would be lost
-    score:Update()
+    update(score)
   end
   simulating = false
 end
