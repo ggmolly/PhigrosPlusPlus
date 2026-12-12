@@ -69,7 +69,6 @@ function L.download(e, done)
   local dir = L.dir(e.site) .. e.id
   local part = dir .. ".part/"
   local job, at, request, converting = {}, 0, nil, false
-  local function clean() IO.Directory.Delete(part, true) end
   function job.progress()
     if converting then return 1, "Converting the chart" end
     local length = request and tonumber(request:GetResponseHeader("Content-Length"))
@@ -79,18 +78,13 @@ function L.download(e, done)
     job.cancelled = true
     if request then request:Abort() end
   end
-  if IO.Directory.Exists(part) then clean() end
-  IO.Directory.CreateDirectory(part)
   coroutine.wrap(function()
     local bodies = {}
     for i, url in ipairs(pieces) do
       at = i
       local status, body = phigrospp.wait(function(back) request = phigrospp.fetch("GET", url, nil, back, 0) end)
-      if job.cancelled then return clean() end
-      if status ~= 200 then
-        clean()
-        return done(("%s answered %d"):format(source.name, status))
-      end
+      if job.cancelled then return end
+      if status ~= 200 then return done(("%s answered %d"):format(source.name, status)) end
       bodies[i] = body
     end
     -- the conversion holds the game until it's done (seconds for the largest charts): the dialog says so first.
@@ -98,11 +92,10 @@ function L.download(e, done)
     request, converting = nil, true
     phigrospp.wait(function(back) after(0, function() after(0, back) end) end)
     local ok, files = pcall(build, source, e, bodies)
-    if job.cancelled then return clean() end
-    if not ok then
-      clean()
-      return done("This chart can't be converted: " .. files)
-    end
+    if job.cancelled then return end
+    if not ok then return done("This chart can't be converted: " .. files) end
+    -- the folder is only made here, in one go: a job cancelled earlier may still end while another downloads it
+    if IO.Directory.Exists(part) then IO.Directory.Delete(part, true) end
     for name, data in pairs(files) do
       IO.Directory.CreateDirectory((part .. name):match("^(.*)/"))
       phigrospp.write(part .. name, data)
