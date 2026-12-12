@@ -14,6 +14,7 @@ local views, covered = {}
 on("update", function()
   local showing = il2cpp.alive(kit.dialog)
   for _, view in ipairs(views) do showing = showing or view.shown() ~= nil end
+  if not (showing or covered) then return end
   -- the song list dies with its scene, maybe while covered
   if not il2cpp.alive(covered) then
     covered = showing and scene() == "SongSelector" and UE.Object.FindObjectOfType(CS.SongSelector) or nil

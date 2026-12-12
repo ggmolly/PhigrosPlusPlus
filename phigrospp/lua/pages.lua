@@ -92,6 +92,10 @@ end
 local function room()
   ends = ends or { selector.mirrorTextSize.transform, selector.startButton.transform }
   local mirror, play = ends[1], ends[2]
+  -- unity sets hasChanged when a transform or a parent moves, scales or turns, and only this clears it: the room laid
+  -- out in stays until then
+  if laid and not (mirror.hasChanged or play.hasChanged) then return laid end
+  mirror.hasChanged, play.hasChanged = false, false
   local r = play.rect
   local corner = play:TransformPoint({ r.m_XMin - r.m_Width - SIDE_GAP + r.m_Height * SLOPE, 0, 0 })
   return mirror:InverseTransformPoint(corner).x - SIDE_GAP - SWITCH_PAD

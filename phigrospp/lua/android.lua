@@ -7,10 +7,22 @@ local UE = CS.UnityEngine
 local JNI = UE.AndroidJNI
 local function jstring(s) return { l = JNI.NewStringUTF(s) } end
 
-local function activity()
-  local Player = JNI.FindClass("com/unity3d/player/UnityPlayer")
-  return JNI.GetStaticObjectField(Player, JNI.GetStaticFieldID(Player, "currentActivity", "Landroid/app/Activity;"))
+-- UnityPlayer, whose field is the activity, and the methods the link is looked for with, found once: ids stay good
+-- while their class is loaded
+JNI.PushLocalFrame(4)
+local Player = JNI.NewGlobalRef(JNI.FindClass("com/unity3d/player/UnityPlayer"))
+local CURRENT = JNI.GetStaticFieldID(Player, "currentActivity", "Landroid/app/Activity;")
+local GET_INTENT = JNI.GetMethodID(JNI.FindClass("android/app/Activity"), "getIntent", "()Landroid/content/Intent;")
+local GET_DATA, SET_DATA
+do
+  local Intent = JNI.FindClass("android/content/Intent")
+  GET_DATA = JNI.GetMethodID(Intent, "getDataString", "()Ljava/lang/String;")
+  SET_DATA = JNI.GetMethodID(Intent, "setData", "(Landroid/net/Uri;)Landroid/content/Intent;")
 end
+JNI.PopLocalFrame(0)
+local NONE, NO_DATA = {}, { { l = 0 } }
+
+local function activity() return JNI.GetStaticObjectField(Player, CURRENT) end
 
 local function call(object, name, signature, args, kind)
   return JNI["Call" .. (kind or "Object") .. "Method"](object, JNI.GetMethodID(JNI.GetObjectClass(object), name, signature),
@@ -118,10 +130,10 @@ end
 
 -- the link the app was opened with or brought back by (phigrospp://...), given once
 local function opened()
-  local intent = call(activity(), "getIntent", "()Landroid/content/Intent;")
-  local link = call(intent, "getDataString", "()Ljava/lang/String;")
+  local intent = JNI.CallObjectMethod(activity(), GET_INTENT, NONE)
+  local link = JNI.CallObjectMethod(intent, GET_DATA, NONE)
   if link == 0 then return nil end -- a null object
-  call(intent, "setData", "(Landroid/net/Uri;)Landroid/content/Intent;", { { l = 0 } })
+  JNI.CallObjectMethod(intent, SET_DATA, NO_DATA)
   return JNI.GetStringUTFChars(link)
 end
 

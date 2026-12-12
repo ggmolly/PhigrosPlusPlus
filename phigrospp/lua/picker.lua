@@ -16,6 +16,7 @@ local BUTTON_WIDTH = 125 -- room for 4 digits (a difficulty button holds 2) that
 local PHI_LIFT = 0.2 -- φ hangs below the line in the game's font, onto the difficulty under it
 
 local selector, clock, loading
+local locked, playable -- the song list's lock, and whether the clock shows
 local sort, descending, onlyMine = "date", true, false
 local modded -- whether the page lists the plays with modifiers, or the ones without
 
@@ -361,18 +362,26 @@ local function open(id, difficulty)
 end
 
 on("scene", function(name)
-  selector, clock, loading = nil, nil, false
+  selector, clock, loading, playable = nil, nil, false, nil
   if name == "SongSelector" then selector = UE.Object.FindObjectOfType(CS.SongSelector) end
 end)
 
 on("update", function()
-  if not selector or selector.SongItems._size == 0 then return end -- the list fills in after the scene starts
-  -- once Play is tapped the song list stays on screen while its song starts, a replay watched then would start a song
-  -- a second time
-  clock = clock or kit.sideButton(selector.startButton, 1, kit.icon("clock"), function()
-    -- a second tap while the page slides in
-    if not kit.paging() and not loading and not selector.onStart then open(chart()) end
-  end)
-  local playable = not selector.locked.activeSelf
-  if clock.activeSelf ~= playable then clock:SetActive(playable) end
+  if not selector then return end
+  if not clock then
+    if selector.SongItems._size == 0 then return end -- the list fills in after the scene starts
+    -- once Play is tapped the song list stays on screen while its song starts, a replay watched then would start a
+    -- song a second time
+    clock = kit.sideButton(selector.startButton, 1, kit.icon("clock"), function()
+      -- a second tap while the page slides in
+      if not kit.paging() and not loading and not selector.onStart then open(chart()) end
+    end)
+    locked = selector.locked
+  end
+  -- only this shows or hides the clock
+  local unlocked = not locked.activeSelf
+  if unlocked ~= playable then
+    playable = unlocked
+    clock:SetActive(playable)
+  end
 end)

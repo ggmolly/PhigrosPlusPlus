@@ -96,6 +96,13 @@ local function resume(co, ...)
   if not ok then print("button failed: " .. phigrospp.fault(err, co)) end
 end
 
+-- Input.touchCount, read once a frame for the holds and the touch areas
+local counted, touching
+local function touchCount()
+  if counted ~= phigrospp.frame then counted, touching = phigrospp.frame, UE.Input.touchCount end
+  return touching
+end
+
 -- the game checks interactable after this hook runs
 hook(UE.UI.Button, "OnPointerClick", {
   before = function(clicked)
@@ -108,7 +115,7 @@ hook(UE.UI.Button, "OnPointerClick", {
 })
 
 on("update", function()
-  if #holds == 0 or UE.Input.touchCount == 0 then return end
+  if #holds == 0 or touchCount() == 0 then return end
   local fingers = touches()
   for _, held in ipairs(holds) do
     local still
@@ -283,6 +290,8 @@ local function events()
     :AddComponent(UE.EventSystems.StandaloneInputModule)
 end
 
+local function keep() return false end
+
 -- a finger's point in an area's units from its bottom left, the area being on an overlay canvas (world is pixels)
 local function inside(t, x, y)
   local at, scale, r = t.position, t.lossyScale, t.rect
@@ -298,8 +307,8 @@ on("update", function()
     resume(done.co, done.keyboard.status == 1 and done.keyboard.text or nil) -- Done
   end
   -- dead areas are only forgotten while a finger is down, which is all they're looked at for
-  if #areas == 0 or UE.Input.touchCount == 0 then return end
-  live(areas, function() return false end)
+  if #areas == 0 or touchCount() == 0 then return end
+  live(areas, keep)
   if #areas == 0 then return end
   local all, busy = UE.Input.touches, il2cpp.alive(phigrospp.ui.dialog)
   for i = 0, #all - 1 do
@@ -331,12 +340,64 @@ local SPIN = 360 -- degrees a spinner turns in a second
 local SCROLLBAR = 4 -- an upright list's scroll bar, wide
 local COVER = 2048 / 1080 -- how wide the game's illustrations are for their height
 local SLOPE = CS.SettingItemsManager.InverseSlope
+local turned = { 0, 0, 0 } -- the spinners' angles this frame
 
+local function drawDialog(d)
+  if d.draw then d.draw() end
+end
+
+local function slidePanel(p)
+  if p.shown == 1 and not p.closing then return false end -- in place
+  local f = phigrospp.ui.slide(p.start)
+  local shown = p.closing and 1 - f or f
+  if shown ~= p.shown or p.closing then
+    p.shown = shown
+    p.group.alpha, p.group.blocksRaycasts = shown, not p.closing
+    p.transform.anchoredPosition = { 160 * (1 - shown), 0 }
+  end
+  if not p.closing or f < 1 then return false end
+  UE.Object.Destroy(p.transform.gameObject)
+  if p.closed then p.closed() end
+  return true
+end
+
+-- the rows slide sideways as they scroll, along the slant, like the game's lists. they're centred on the middle of the
+-- list: rows above it lean right and below it left
+local function scrollList(l)
+  -- what's written only changes with the view's size and the content's height and scroll
+  local view, y = l.transform.rect, l.content.anchoredPosition.y
+  if not l.width then
+    -- an upright one stays where it is, with a bar on its right while what it holds is taller than it
+    local high, tall = view.m_Height, l.content.sizeDelta.y
+    if high == l.high and tall == l.tall and y == l.y and view.m_Width == l.wide then return end
+    l.high, l.tall, l.y, l.wide = high, tall, y, view.m_Width
+    l.bar.enabled = tall > high + 1
+    if tall <= high + 1 then return end
+    local length = high * high / tall
+    local scrolled = math.max(0, math.min(1, y / (tall - high)))
+    l.bar.transform.sizeDelta = { SCROLLBAR, length }
+    l.bar.transform.anchoredPosition = { view.m_Width - SCROLLBAR, (high - length) * (1 - scrolled) }
+    return
+  end
+  local x = (view.m_Width - l.width) / 2 + (view.m_Height / 2 + y) * SLOPE
+  if x ~= l.x then
+    l.x = x
+    l.rows.anchoredPosition = { x, -16 }
+  end
+end
+
+local function turnSpinner(s) s.transform.localEulerAngles = turned end
+
+local function playVideo(v)
+  if not v.player.isPrepared then return false end
+  v.view.color = { 1, 1, 1, 1 }
+  phigrospp.ui.fit(v.view, v.player.texture)
+  v.player:Play()
+  return true
+end
 
 on("update", function()
-  live(dialogs, function(d)
-    if d.draw then d.draw() end
-  end)
+  live(dialogs, drawDialog)
   if asked[1] and MENUS[scene()] and not CS.Loading.IsActive and not il2cpp.alive(phigrospp.ui.dialog) then
     local options = table.remove(asked, 1)
     resume(coroutine.create(function()
@@ -344,51 +405,13 @@ on("update", function()
       if options.done then options.done(yes, input) end
     end))
   end
-  live(panels, function(p)
-    local f = phigrospp.ui.slide(p.start)
-    local shown = p.closing and 1 - f or f
-    if shown ~= p.shown or p.closing then
-      p.shown = shown
-      p.group.alpha, p.group.blocksRaycasts = shown, not p.closing
-      p.transform.anchoredPosition = { 160 * (1 - shown), 0 }
-    end
-    if not p.closing or f < 1 then return false end
-    UE.Object.Destroy(p.transform.gameObject)
-    if p.closed then p.closed() end
-    return true
-  end)
-  -- the rows slide sideways as they scroll, along the slant, like the game's lists. they're centred on the middle of
-  -- the list: rows above it lean right and below it left
-  live(lists, function(l)
-    -- what's written only changes with the view's size and the content's height and scroll
-    local view, y = l.transform.rect, l.content.anchoredPosition.y
-    if not l.width then
-      -- an upright one stays where it is, with a bar on its right while what it holds is taller than it
-      local high, tall = view.m_Height, l.content.sizeDelta.y
-      if high == l.high and tall == l.tall and y == l.y and view.m_Width == l.wide then return end
-      l.high, l.tall, l.y, l.wide = high, tall, y, view.m_Width
-      l.bar.enabled = tall > high + 1
-      if tall <= high + 1 then return end
-      local length = high * high / tall
-      local scrolled = math.max(0, math.min(1, y / (tall - high)))
-      l.bar.transform.sizeDelta = { SCROLLBAR, length }
-      l.bar.transform.anchoredPosition = { view.m_Width - SCROLLBAR, (high - length) * (1 - scrolled) }
-      return
-    end
-    local x = (view.m_Width - l.width) / 2 + (view.m_Height / 2 + y) * SLOPE
-    if x ~= l.x then
-      l.x = x
-      l.rows.anchoredPosition = { x, -16 }
-    end
-  end)
-  live(spinners, function(s) s.transform.localEulerAngles = { 0, 0, -now() * SPIN % 360 } end)
-  live(videos, function(v)
-    if not v.player.isPrepared then return false end
-    v.view.color = { 1, 1, 1, 1 }
-    phigrospp.ui.fit(v.view, v.player.texture)
-    v.player:Play()
-    return true
-  end)
+  live(panels, slidePanel)
+  live(lists, scrollList)
+  if spinners[1] then
+    turned[3] = -now() * SPIN % 360
+    live(spinners, turnSpinner)
+  end
+  live(videos, playVideo)
 end)
 
 -- the Phigros++ screens (replay player and picker): canvases over everything, pieces placed in screen pixels from the

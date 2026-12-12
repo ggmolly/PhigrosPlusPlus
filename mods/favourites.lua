@@ -285,9 +285,12 @@ end)
 sync()
 
 on("update", function()
-  if not selector or selector.SongItems._size == 0 then return end -- the list fills in after the scene starts
-  chip = chip or makeChip(selector)
-  local id = selected()
+  if not selector then return end
+  if not chip then
+    if selector.SongItems._size == 0 then return end -- the list fills in after the scene starts
+    chip = makeChip(selector)
+  end
+  local id = selected() -- none while the list is empty
   if chip.shown ~= (id ~= nil) then
     chip.shown = id ~= nil
     chip.corner:SetActive(chip.shown)

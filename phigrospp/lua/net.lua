@@ -97,9 +97,13 @@ function phigrospp.socket(url, handlers)
   }
 end
 
--- nil while a task runs, then whether it went well
+-- nil while a task runs, then whether it went well. its state is one field, which costs less than its properties
+local RAN, FAILED = 0x1000000, 0x200000 | 0x400000 -- Task's TASK_STATE_RAN_TO_COMPLETION, FAULTED and CANCELED
+
 local function done(task)
-  if task.IsCompleted then return not task.IsFaulted and not task.IsCanceled end
+  local state = task.m_stateFlags
+  if state & RAN ~= 0 then return true end
+  if state & FAILED ~= 0 then return false end
 end
 
 local function tell(s, event, ...)
