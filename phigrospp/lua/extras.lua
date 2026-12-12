@@ -406,7 +406,7 @@ local function paint(d, now, settled)
     if d.tinted and recoloured(o, r, g, b) then
       -- read again once texts were added under it (mods/hud.lua), which may come after the line's Start
       local count = d.transform.childCount
-      if count ~= d.children then d.children, d.graphics = count, d.transform:GetComponentsInChildren(UE.UI.Graphic) end
+      if count ~= d.children then d.children, d.graphics = count, d.transform.gameObject:GetComponentsInChildren(UE.UI.Graphic) end
       for i = 0, #d.graphics - 1 do
         local graphic = d.graphics[i]
         graphic.color = rgba(r, g, b, graphic.color.a)
