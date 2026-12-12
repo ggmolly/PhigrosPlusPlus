@@ -13,6 +13,9 @@ local SEEK_TIME = 0.008 -- seconds of a screen frame they may take
 local STARTED = 1e-4 -- seconds of song time, the game holds it at 1e-5 until its music plays
 local JUMPED = 0.5 -- seconds between two frames that only a jump of the song makes
 local DELAY = 2 -- seconds of a followed stream kept ahead of what plays, so frames coming late don't stall it
+local SMOOTH = 1.5 -- screen frames a recorded frame stays on screen from which the song is drawn through it
+local DIM = 0.75 -- how dark the screen is at its edges above and below the band a wider screen's replay plays in
+local FADED = 0.3 -- how much of that is left where the band starts
 
 if IO.Directory.Exists(ONLINE) then IO.Directory.Delete(ONLINE, true) end
 
@@ -35,7 +38,7 @@ local judged = {} -- the replays (by path) played through once since the game st
 -- result screen compares it with the record
 local rec, timed, kept
 local clock -- the AudioSource of the song recorded
-local playback, serving, touching, hooks, simulating, enabled, cross -- watching
+local playback, serving, touching, hooks, simulating, enabled, cross, unjudged -- watching
 local followed -- the stream of another player's play being followed: { player =, header =, frames =, over = }
 
 local function folder(id, difficulty) return ("%s/%s.%s"):format(DIR, id, difficulty) end
@@ -117,17 +120,59 @@ end
 -- menu (Resume, Retry, Back)
 local function live() return control.isPlaying end
 
+-- the lines as the last recorded frame left them: the next one measures the fingers against their position and
+-- theta (JudgeControl.GetFingerPosition) before it moves them
+local function keep(p)
+  local judge = level.judgeControl
+  p.kept = {}
+  for i = 0, judge.judgeLines._size - 1 do
+    p.kept[i] = { judge.judgeLines._items[i].transform.localPosition, judge.judgeLineControls._items[i].theta }
+  end
+end
+
+local function settle(p)
+  if not p.kept then return end
+  local judge = level.judgeControl
+  for i = 0, #p.kept do
+    judge.judgeLines._items[i].transform.localPosition, judge.judgeLineControls._items[i].theta =
+      p.kept[i][1], p.kept[i][2]
+  end
+  p.kept = nil
+end
+
+-- on a frame drawn between two recorded ones the notes move and none judges itself. every recorded frame pays a
+-- call per note near its time for these, so a seek drops them
+local NOTES = { "ClickControl", "DragControl", "HoldControl", "FlickControl" }
+local function unjudge(on)
+  if on == (unjudged ~= nil) then return end
+  if not on then
+    for _, id in ipairs(unjudged) do unhook(id) end
+    unjudged = nil
+    return
+  end
+  unjudged = {}
+  for i, class in ipairs(NOTES) do
+    unjudged[i] = hook(CS[class], "Judge", { skip = function() return playback.drawing end })
+  end
+end
+
 local function serve()
   local mute = { skip = function() return simulating end }
   hooks = {
     hook(Input, "get_touches", { after = function() if live() then return touching end end }),
-    hook(Time, "get_deltaTime", { after = function() if live() then return serving.dt end end }),
+    -- a drawn frame takes no time: a hold's sparks tick with the recorded frames
+    hook(Time, "get_deltaTime", { after = function()
+      if live() then return playback.drawing and 0 or serving.dt end
+    end }),
     -- the recorded taps on the pause button don't pause, its cross quits (see quitButton)
     hook(CS.JudgeControl, "CheckPause", { skip = function() return true end }),
     -- the game derives its time (and the progress bar) from the music player's clock, so that clock is set first.
     -- the exact time is written after, since (t + offset) - offset can round
     hook(CS.ProgressControl, "Update", {
-      before = function(self) audio.time = serving.t + self._offset end,
+      before = function(self)
+        settle(playback)
+        audio.time = serving.t + self._offset
+      end,
       after = function(self) self.nowTime = serving.t end,
     }),
     hook(CS.SEPlayer, "PlayHit", mute),
@@ -225,6 +270,7 @@ local function quitButton()
 end
 
 local function unserve()
+  unjudge(false)
   for _, id in ipairs(hooks or {}) do unhook(id) end
   hooks, playback = nil, nil
   offer(nil)
@@ -272,6 +318,7 @@ local function simulate(p, n)
   local score = level.scoreControl
   simulating = true
   local stop = now() + SEEK_TIME
+  settle(p)
   for _ = 1, n do
     if now() > stop then break end
     p.cursor = p.cursor + 1
@@ -288,15 +335,45 @@ local function simulate(p, n)
   simulating = false
 end
 
+-- a recorded frame staying on screen (the player's game lagged, or the replay plays slowly) is drawn through: the
+-- song goes on to where the replay is by the game's own update of its lines and notes, nothing is judged, and
+-- settle() puts the lines back before the next recorded frame
+local function draw(p)
+  local to = p.frames[p.cursor + 1]
+  if p.cursor < 1 or not to or to.still or p.target or p.paused or p.starved or p.credit <= 0 then return end
+  local from = p.frames[p.cursor].t
+  local gap = to.t - from
+  if gap > JUMPED or gap <= SMOOTH * p.speed * phigrospp.speed() / p.rate then return end
+  if not p.kept then keep(p) end
+  unjudge(true)
+  p.drawing, control.nowTime = true, math.min(from + p.credit, to.t)
+  update(judging()[4])
+  p.drawing = false
+end
+
+-- the song's seconds a recorded frame took: the song's own time when it ran on to it, the frame's otherwise (before
+-- the music, through a 3, 2, 1, over a jump)
+local function span(p, i)
+  local frame = p.frames[i]
+  local d = i > 1 and not frame.still and frame.t - p.frames[i - 1].t or 0
+  return d > 0 and d <= JUMPED and d or frame.dt * phigrospp.speed()
+end
+
 -- what the coming screen frame plays: k recorded frames, the first by the game's own update and the others simulated
 -- at its end. JudgeControl only judges once the music plays, which happens on its own clock, so until then k is 1
 local function plan(p)
-  -- as many recorded frames as the screen frame lasted, one each when the screen runs at the recorded rate (see
-  -- on("song")), more when it can't go that fast
-  p.credit = p.credit + (p.target and SEEK_SPEED or (p.paused or p.starved) and 0 or
-    p.speed * p.rate * Time.unscaledDeltaTime)
-  local k = math.min(math.floor(p.credit), #p.frames - p.cursor, p.target and p.target - p.cursor or math.huge)
-  p.credit = p.credit - math.floor(p.credit)
+  local left = math.min(#p.frames, p.target or math.huge) - p.cursor
+  local k = p.target and math.min(SEEK_SPEED, left) or 0
+  if not (p.target or p.paused or p.starved) then
+    -- as much of the song as the screen frame lasted: a frame each when the screen runs at the recorded rate (see
+    -- on("song")), more when it can't go that fast, none while a frame the player's game took long over lasts
+    p.credit = p.credit + p.speed * phigrospp.speed() * Time.unscaledDeltaTime
+    while k < left and p.credit >= span(p, p.cursor + k + 1) do
+      k = k + 1
+      p.credit = p.credit - span(p, p.cursor + k)
+    end
+    if k == left then p.credit = 0 end
+  end
   if audio.CurrentStatus ~= 0 then k = math.min(k, 1) end
   p.live, p.extra = k > 0, math.max(k - 1, 0)
   setJudging(p.live)
@@ -305,6 +382,8 @@ end
 -- the song back at its start, every note unjudged and nothing scored, then played fast up to target. the frames from
 -- before the music started are always passed, the music only follows a replay once it plays
 local function rewind(p, target)
+  unjudge(false)
+  p.kept = nil
   phigrospp.restart()
   p.cursor, p.credit, p.extra, p.live, p.target = 0, 0, 0, true, math.max(target, p.first)
   offer(p.frames[1])
@@ -395,6 +474,7 @@ phigrospp.replay = {
     frame = math.max(1, math.min(frame, #p.frames))
     if frame > p.cursor then
       p.target = frame
+      unjudge(false)
       return music(p)
     end
     rewind(p, frame)
@@ -453,6 +533,30 @@ function phigrospp.counts(value)
     protect(false)
   end
   return mode ~= "watch" and not uncounted
+end
+
+-- a wider screen's replay plays in a band of this one (phigrospp.zoom): the screen above and below it is dimmed,
+-- under the score, so the stage's edges show
+local fade -- a sprite going from opaque at its top to FADED at its bottom
+local function dim()
+  local canvas = level.levelUICont.score.transform:GetComponentInParent(UE.Canvas, true).rootCanvas.transform
+  -- the canvas is in the world and its own rect is a dot: the screen's top right corner, in its units
+  local corner = canvas:InverseTransformPoint(UE.Camera.main:ViewportToWorldPoint({ 1, 1, 0 }))
+  local high = (1 - phigrospp.band()) * corner.y
+  fade = fade or phigrospp.sprite(64, function(_, y)
+    local t = (y + 31.5) / 63
+    return 0.5 - (FADED + (1 - FADED) * t * t * (3 - 2 * t))
+  end)
+  for _, side in ipairs({ 1, -1 }) do
+    -- the bottom one is the top one upside down
+    local bar = phigrospp.ui.rect(canvas, "phigrospp-band", { 0, side * (corner.y - high / 2) },
+      { 2 * corner.x, high }, { 0, 0, 0, DIM }, { 0.5, 0.5 })
+    bar.sprite = fade
+    bar.transform.localScale = { 1, side, 1 }
+    bar.transform.anchorMin, bar.transform.anchorMax = { 0.5, 0.5 }, { 0.5, 0.5 }
+    bar.transform:SetAsFirstSibling()
+    bar.gameObject.layer = canvas.gameObject.layer
+  end
 end
 
 on("song", function(chart)
@@ -545,6 +649,11 @@ on("update", function()
     if p.cursor > p.first and p.frames[p.cursor].t - p.frames[p.cursor - 1].t > JUMPED then music(p) end
   end
   if not hooks then serve() end
+  -- the camera only has its final size once the song plays, and isn't Camera.main while a first pass hides it
+  if not (p.dimmed or p.judging) then
+    p.dimmed = true
+    if phigrospp.band() < 1 then dim() end
+  end
   if p.extra > 0 then simulate(p, p.extra) end
   if p.judging and p.cursor >= p.target then
     p.judging = nil
@@ -558,6 +667,7 @@ on("update", function()
     p.target = nil
     music(p)
   end
+  draw(p)
   plan(p)
   progress.nowTime = p.frames[p.cursor].t
   offer(p.frames[p.cursor + 1])

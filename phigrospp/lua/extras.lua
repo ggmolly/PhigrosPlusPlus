@@ -834,6 +834,9 @@ end
 -- drags and holds being held test every finger against the note: those fingers are moved toward a note with a
 -- reach. a note with its own hit sound has it put where its kind's is
 local function judging(control, index, fingers)
+  -- a replay's drawn frame skips Judge, and nothing would put a swap back
+  local watched = phigrospp.replay.state()
+  if watched and watched.drawing then return end
   local p = partsOf(control)
   local look = looks[p.note]
   if not look then return end
