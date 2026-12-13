@@ -36,7 +36,7 @@ end
 -- the keys each table of a chapter takes: any other is a typo, an error rather than ignored
 local KEYS = {
   chapter = { code = 1, title = 1, subtitle = 1, banner = 1, after = 1, cover = 1, blur = 1, songs = 1, files = 1,
-    private = 1, empty = 1 },
+    private = 1, empty = 1, boards = 1 },
   song = { id = 1, folder = 1, title = 1, artist = 1, illustrator = 1, preview = 1, price = 1, music = 1, cover = 1, blur = 1,
     levels = 1 },
   levels = { EZ = 1, HD = 1, IN = 1, AT = 1, SP = 1 },
@@ -55,7 +55,9 @@ local function define(def, base, url, key)
   known(def, "chapter", tostring(def.code))
   local c = { code = credit(def.code, "a code", "a chapter"), title = credit(def.title, "a title", "a chapter"),
     subtitle = def.subtitle or "", banner = def.banner or def.title, after = def.after, base = base, url = url, key = key,
-    files = def.files or {}, songs = {}, private = def.private == true, empty = def.empty }
+    files = def.files or {}, songs = {}, private = def.private == true, empty = def.empty,
+    boards = def.boards == true }
+  if c.private and c.boards then error(("%s: a private chapter has no boards"):format(c.code), 0) end
   c.cover = locate(c, credit(def.cover, "a cover", c.code), c.code, "cover")
   c.blur = def.blur and locate(c, def.blur, c.code, "blur") or c.cover
   for _, d in ipairs(def.songs or {}) do
@@ -315,10 +317,30 @@ end
 
 phigrospp.charts = {
   custom = function(id) return byId[id] ~= nil end,
-  -- where a level's chart is from when its chapter says: { site =, id =, hash = }, its plays rank on phigros.tools
+  -- where a level's chart is from: what its chapter says, or its own file for a chapter with `boards`.
+  -- { site =, id =, hash = }, its plays rank on phigros.tools
   source = function(id, level)
     for _, l in ipairs(byId[id] and byId[id].levels or {}) do
-      if l.name == level then return l.source end
+      if l.name == level then
+        -- a `boards` chapter's chart is its own source: phigros.tools knows it by its file
+        if not l.source and byId[id].chapter.boards and (l.chart.hash or IO.File.Exists(l.chart.path)) then
+          local hash = l.chart.hash or phigrospp.hex(crypto.sha512(phigrospp.read(l.chart.path)))
+          l.source = { site = "file", id = hash, hash = hash }
+        end
+        return l.source
+      end
+    end
+  end,
+  -- sends a `boards` chapter's chart to phigros.tools, which judges its replays on it: done(status, body)
+  publish = function(id, level, done)
+    local s = byId[id]
+    for _, l in ipairs(s.levels) do
+      if l.name == level then
+        local text = json.encode({ title = s.title, composer = s.artist, charter = l.charter, level = level,
+          difficulty = l.difficulty })
+        return phigrospp.signed("PUT", "/api/fancharts/" .. phigrospp.charts.source(id, level).hash,
+          text .. "\n" .. phigrospp.read(l.chart.path), done)
+      end
     end
   end,
   chapter = function(id) return byId[id] and byId[id].chapter.code end,

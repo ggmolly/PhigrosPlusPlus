@@ -342,6 +342,22 @@ local function flush()
       phigrospp.signed("POST", "/api/replays", phigrospp.replayfile.sign(phigrospp.read(path)), function(status, body)
         sending[path] = nil
         if status == 0 or status >= 500 then return print(("sync: %s waits, server answered %d"):format(path, status)) end
+        -- phigros.tools lacks the chart of a `boards` chapter: it goes first, the replay after it. one whose chapter
+        -- is gone or whose chart is refused is dropped
+        if status == 424 then
+          local h = phigrospp.replayfile.header(phigrospp.read(path))
+          if phigrospp.charts.source(h.id, h.difficulty) then
+            return phigrospp.charts.publish(h.id, h.difficulty, function(sent, answer)
+              if sent == 200 then return flush() end
+              if sent == 0 or sent >= 500 then
+                return print(("sync: %s waits, its chart got %d"):format(path, sent))
+              end
+              print(("sync: %s dropped, its chart was refused, %d %s"):format(path, sent, answer))
+              outbox[path] = nil
+              saveOutbox()
+            end)
+          end
+        end
         if status >= 300 then print(("sync: %s refused, %d %s"):format(path, status, body)) end
         outbox[path] = nil
         saveOutbox()

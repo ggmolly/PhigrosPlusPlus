@@ -1,5 +1,6 @@
--- the phigros.tools leaderboard: a trophy left of the chapter screen's settings slides the players by RKS in over it, 50
--- more each time the list nears its end. the player's own row is white, a row opens the player's page on phigros.tools
+-- the phigros.tools leaderboard: a trophy left of the chapter screen's settings slides the players by RKS or by points
+-- in over it, 50 more each time the list nears its end. the player's own row is white, a row opens the player's page
+-- on phigros.tools
 
 local UE = CS.UnityEngine
 local kit, find = phigrospp.ui, phigrospp.find
@@ -8,7 +9,7 @@ local ROW, STEP, MORE = 88, 104, 10 -- a row's height, from a row to the next, r
 local WHITE, BLACK, DIM = { 1, 1, 1, 1 }, { 0, 0, 0, 1 }, { 1, 1, 1, 0.5 }
 
 local canvas, font, screen
-local verified = false
+local verified, points = false, false
 local shortcuts -- the last tab kit.shortcut made on this chapter screen, and how many there are
 
 -- a copy of a tab of the chapter screen showing a Lucide icon
@@ -63,18 +64,20 @@ local function row(s, entry)
   kit.avatar(shape.transform, "phigrospp-leaderboard-avatar", { 124, ROW / 2 }, 64, player.avatar)
   local name = text(212, 40, 3, { 0, 0.5 }, player.name, ink) -- MiddleLeft
   text(220 + name.preferredWidth, 32, 3, { 0, 0.5 }, ("#%04d"):format(player.number), mine and { 0, 0, 0, 0.5 } or DIM)
-  text(s.list.width - 48, 40, 5, { 1, 0.5 }, ("%.2f"):format(entry.rks), ink)
+  text(s.list.width - 48, 40, 5, { 1, 0.5 }, points and ("%.0f"):format(entry.points) or ("%.2f"):format(entry.rks), ink)
   kit.tappable(shape, function()
     UE.Application.OpenURL(("%s/players/%s"):format(phigrospp.site, player.id))
   end)
   s.rows[#s.rows + 1] = shape.gameObject
 end
 
--- the next 50 players. an answer for the list before a switch of Verified only is dropped
+-- the next 50 players. an answer for the list before a switch of Verified only or Points is dropped
 local function load(s)
   local asked = s.asked
   s.loading = true
-  phigrospp.request("GET", ("/api/players?page=%d%s"):format(s.page + 1, verified and "&verified=1" or ""), nil,
+  local path = ("/api/players?page=%d%s%s"):format(s.page + 1, verified and "&verified=1" or "",
+    points and "&by=points" or "")
+  phigrospp.request("GET", path, nil,
     function(status, body)
       if screen ~= s or s.asked ~= asked then return end
       s.loading = false
@@ -108,11 +111,18 @@ local function open()
 
   local middle = height - 66 -- of the tabs at the top
   kit.text(root, "phigrospp-leaderboard-title", font, { 220, middle }, { 0, 0 }, 56, 3, { 0, 0.5 }).text = "Leaderboard"
-  local tick
-  tick = kit.checkbox(root, "phigrospp-leaderboard-verified", font, { width - 64, middle }, 40, "Verified only", verified,
-    function()
+  local tick, wide
+  tick, wide = kit.checkbox(root, "phigrospp-leaderboard-verified", font, { width - 64, middle }, 40, "Verified only",
+    verified, function()
       verified = not verified
       tick(verified)
+      restart(s)
+    end)
+  local by
+  by = kit.checkbox(root, "phigrospp-leaderboard-points", font, { width - 64 - wide - 48, middle }, 40, "Points", points,
+    function()
+      points = not points
+      by(points)
       restart(s)
     end)
 
