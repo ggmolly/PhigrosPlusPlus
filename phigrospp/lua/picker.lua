@@ -42,14 +42,14 @@ local function sorted(list)
 end
 
 -- the chart's top 50 with a verified replay on phigros.tools, played with modifiers or without, and not the player's
--- own (those are on the device). done(entries, reached). a fan chart has no plays with modifiers there, and its
--- leaderboard may hold plays of another file of it, which this one's notes can't replay
+-- own (those are on the device). done(entries, reached). a fan chart's leaderboard may hold plays of another file of
+-- it, which this one's notes can't replay
 local function online(id, difficulty, with, done)
   local source = phigrospp.charts.source(id, difficulty)
-  if source and with then return done({}, true) end
   local song = id:gsub("%.0$", ""):gsub("[^%w%.%-_]", function(c) return ("%%%02X"):format(c:byte()) end)
   local board = with and "mods" or "verified"
-  local url = source and "/api/fancharts/" .. source.hash or ("/api/charts/%s/%s?%s=1"):format(song, difficulty, board)
+  local url = source and ("/api/fancharts/%s%s"):format(source.hash, with and "?mods=1" or "")
+    or ("/api/charts/%s/%s?%s=1"):format(song, difficulty, board)
   phigrospp.request("GET", url, nil, function(status, body)
     if status ~= 200 then return done({}, false) end
     local list, me = {}, phigrospp.tag()

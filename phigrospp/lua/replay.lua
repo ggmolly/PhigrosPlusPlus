@@ -783,7 +783,8 @@ on("finish", function(result)
   if mods == 0 then
     kept = { path = path, score = h.score, chart = chart, sharp = sharp }
     if not beaten then phigrospp.emit("best", path) end
-  elseif not phigrospp.charts.custom(chart.id) and
+  -- a custom song ranks with modifiers only when phigros.tools has its chart from a site
+  elseif (h.site ~= "" or not phigrospp.charts.custom(chart.id)) and
     (not best or h.score > best.header.score or h.score == best.header.score and sharp) then
     phigrospp.emit("best", path)
   end
