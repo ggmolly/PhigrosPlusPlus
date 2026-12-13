@@ -45,6 +45,7 @@ local function folder(id, difficulty) return ("%s/%s.%s"):format(DIR, id, diffic
 
 -- the result fields a replay keeps and compares when it's watched (accuracy is kept too, as an f32 for showing)
 local RESULT = { "score", "maxcombo", "perfect", "good", "bad", "miss", "early", "late" }
+local HR, HARDER = 16, phigrospp.versionNumber("1.6.1") -- Hard Rock's bit, the version it got its new windows
 
 -- android's unity reports positions on the 1/1024 pixel grid replays code, ios scales them to any float
 local function snap(v) return math.floor(v * 1024 + 0.5) / 1024 end
@@ -446,12 +447,16 @@ phigrospp.replay = {
     assert(os.remove(path))
     phigrospp.emit("replays", path)
   end,
-  -- the best entry of a list() for each set of modifiers its replays were played with, by their bits
+  -- the best entry of a list() for each set of modifiers its replays were played with, by their bits. Hard Rock
+  -- took challenge mode's windows in 1.6.1, and phigros.tools judged its older plays again: they're no bests here
   bests = function(list)
     local bests = {}
     for _, entry in ipairs(list) do
       local h = entry.header
-      if h.mods ~= 0 and (not bests[h.mods] or h.score > bests[h.mods].header.score) then bests[h.mods] = entry end
+      local judgedAgain = h.mods & HR ~= 0 and phigrospp.versionNumber(h.phigrospp) < HARDER
+      if h.mods ~= 0 and not judgedAgain and (not bests[h.mods] or h.score > bests[h.mods].header.score) then
+        bests[h.mods] = entry
+      end
     end
     return bests
   end,

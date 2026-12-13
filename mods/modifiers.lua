@@ -6,7 +6,10 @@
 local UE = CS.UnityEngine
 local M, ui = phigrospp.modifiers, phigrospp.ui
 local NORMAL = { 0.08, 0.18, 0.22 } -- the game's perfect, good and bad windows in seconds
-local WINDOWS = { EZ = { 0.112, 0.252, 0.308 }, HR = { 0.057, 0.129, 0.157 } }
+local EASY = { 0.112, 0.252, 0.308 }
+-- challenge mode's, which ProgressControl.Update widens each frame by half the average of the last 10 frame times.
+-- Hard Rock does the same, in f32 like the game and coo's judge
+local HARD = { 0.04, 0.09, 0.14 }
 local SPEEDS = { HT = 0.75, NC = 1.25 }
 local LANE, EDGE = 3, 7.5 -- Random moves the notes from -7.5 to 7.5 by lanes this wide
 local AHEAD = 0.1 -- seconds of music Nightcore's drums are scheduled ahead
@@ -16,6 +19,7 @@ local BY = {}
 for _, m in ipairs(M.list) do BY[m.id] = m end
 
 local level, mods, hooks = nil, 0, {}
+local current, deltas, frames -- the windows played with, Hard Rock's last 10 frame times as a ring and their count
 local combo, broken = 0, false
 local seen = {} -- a note's control -> what Hidden and Flashlight need of it, read once
 local tint = { 1, 1, 1, 1 } -- reused for every note, every frame: the bridge copies it into the game
@@ -29,6 +33,21 @@ local Judge = CS.JudgeControl
 
 local function windows(w)
   Judge.PerfectTimeRange, Judge.GoodTimeRange, Judge.BadTimeRange = w[1], w[2], w[3]
+end
+
+local function f32(x) return (string.unpack("f", string.pack("f", x))) end
+
+-- ProgressControl.Update sets the game's windows again every frame
+local function keepWindows(progress)
+  if has("HR") and progress.isPlaying then
+    deltas[frames % 10 + 1] = UE.Time.deltaTime
+    frames = frames + 1
+    local n, sum = math.min(frames, 10), 0
+    for i = 1, n do sum = f32(sum + deltas[i]) end
+    local half = f32(f32(sum / n) * 0.5)
+    for i, w in ipairs(HARD) do current[i] = f32(w + half) end
+  end
+  windows(current)
 end
 
 -- Hidden and Flashlight ------------------------------------------------------------------------------------------
@@ -163,12 +182,11 @@ on("song", function()
   mods, combo, broken, seen, drums, dark = M.play(), 0, false, {}, nil, nil
   if mods == 0 then return end
   level = UE.Object.FindObjectOfType(CS.LevelControl)
-  for id, w in pairs(WINDOWS) do
-    if has(id) then
-      windows(w)
-      -- ProgressControl.Update sets the game's windows again every frame
-      hooks[#hooks + 1] = hook(CS.ProgressControl, "Update", { after = function() windows(w) end })
-    end
+  local w = has("EZ") and EASY or has("HR") and HARD
+  if w then
+    current, deltas, frames = { table.unpack(w) }, {}, 0
+    windows(current)
+    hooks[#hooks + 1] = hook(CS.ProgressControl, "Update", { after = keepWindows })
   end
   for id, speed in pairs(SPEEDS) do
     if has(id) then phigrospp.speed(speed) end
@@ -197,7 +215,7 @@ on("leave", function()
   mods = 0
 end)
 
-on("restart", function() combo, broken = 0, false end)
+on("restart", function() combo, broken, frames = 0, false, 0 end)
 
 -- Sudden Death ends the song when the combo breaks, Perfect starts it again at anything but a perfect. a hit comes
 -- from inside the game's loop over its notes, so both wait for the frame's end
@@ -242,7 +260,7 @@ local GRID = { "EZ", "HT", "SD", "HD", "RD", "HR", "NC", "PF", "FL" }
 -- what each does, under the tiles
 local ABOUT = {
   EZ = "Wider timing: a perfect within 112 ms instead of 80",
-  HR = "Tighter timing: a perfect within 57 ms instead of 80",
+  HR = "Challenge Mode's timing: a perfect within 40 ms instead of 80",
   HT = "The song plays at 0.75× speed",
   NC = "The song plays at 1.25× speed, with drums",
   HD = "Notes fade out as they reach their line",
