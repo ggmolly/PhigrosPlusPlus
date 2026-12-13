@@ -1,9 +1,11 @@
 -- the player's projects: phigros++/editor/<id>/ holds project.json, link.json (the marks of link.lua, written after the
--- document), music.<ext>, cover.jpg and <LEVEL>.phc. each with a song is a song of the private chapter "My charts",
--- which is how a project opens and how the player plays it
+-- document), music.<ext>, cover.jpg, <LEVEL>.phc and the project's files (textures, shaders, videos, hit sounds) by
+-- their name. each with a song is a song of the private chapter "My charts", which is how a project opens and how the
+-- player plays it
 
 local IO, json, editor = CS.System.IO, phigrospp.json, phigrospp.editor
 local DIR = phigrospp.root .. "/editor/"
+local EXPORTS = phigrospp.root .. "/exports/"
 local COVER = DIR .. "cover.jpg" -- the mod's, copied out of the bundle for the chapter and new projects
 local LEVELS = { "EZ", "HD", "IN", "AT", "SP" }
 -- the song's type in the document by its file's extension, and back
@@ -12,8 +14,12 @@ local TYPES = { mp3 = "audio/mpeg", ogg = "audio/ogg", wav = "audio/wav", flac =
 local EXTENSIONS = { ["audio/x-wav"] = "wav", ["audio/wave"] = "wav", ["audio/x-m4a"] = "m4a", ["video/webm"] = "webm",
   ["video/ogg"] = "ogg" }
 for ext, type in pairs(TYPES) do EXTENSIONS[type] = ext end
+-- a project file's type by its extension, what the browser gives it too
+local MIMES = { png = "image/png", jpg = "image/jpeg", jpeg = "image/jpeg", gif = "image/gif", webp = "image/webp",
+  glsl = "text/plain", frag = "text/plain", txt = "text/plain", mp4 = "video/mp4", webm = "video/webm" }
+for ext, type in pairs(TYPES) do MIMES[ext] = type end
 
-local P = { CODE = "Editor" }
+local P = { CODE = "Editor", MUSIC = 8 << 20 } -- the largest song, and file the link sends
 
 IO.Directory.CreateDirectory(DIR)
 if not IO.File.Exists(COVER) then phigrospp.write(COVER, phigrospp.read(phigrospp.dir() .. "cover.jpg")) end
@@ -27,8 +33,36 @@ function P.music(id)
   return found.Length > 0 and found[0] or nil
 end
 
--- the song's hash in the document, as the browser makes it: the first 16 bytes of its SHA-512, in hex
-function P.songHash(bytes) return phigrospp.hex(phigrospp.crypto.sha512(bytes):sub(1, 16)) end
+-- the hash of the song and the files in the document, as the browser makes it: the first 16 bytes of the SHA-512, in
+-- hex
+function P.hash(bytes) return phigrospp.hex(phigrospp.crypto.sha512(bytes):sub(1, 16)) end
+
+-- whether a file of the document can be written by its name in the project's folder: no path leaving it (an empty,
+-- "." or ".." part, a drive or a windows separator), and none of the project's own files
+function P.safe(name)
+  if name:find("[%c\\:]") or ("/" .. name .. "/"):find("/%.?%.?/") then return false end
+  return not (name == "project.json" or name == "link.json" or name == "cover.jpg" or name:find("^music%.")
+    or name:find("^%u%u%.phc$"))
+end
+
+-- the bytes of the song or a file of a project having that hash, nil when the device has none
+function P.read(doc, hash)
+  local path = doc.meta.audio and doc.meta.audio.hash == hash and P.music(doc.id)
+  for _, f in ipairs(doc.files) do
+    if not path and f.hash == hash and P.safe(f.id) then path = P.dir(doc.id) .. f.id end
+  end
+  local bytes = path and IO.File.Exists(path) and phigrospp.read(path)
+  if bytes and P.hash(bytes) == hash then return bytes end
+end
+
+-- a file of the document, put in the project's folder
+function P.write(id, name, bytes)
+  IO.Directory.CreateDirectory((P.dir(id) .. name):match("^(.*)/"))
+  phigrospp.write(P.dir(id) .. name, bytes)
+end
+
+-- the mime type of a file by its name
+function P.mime(name) return MIMES[(name:match("%.(%w+)$") or ""):lower()] or "application/octet-stream" end
 
 local function credit(value, fallback) return value ~= "" and value or fallback end
 
@@ -123,13 +157,15 @@ function P.setMusic(id, bytes, type)
   phigrospp.write(P.dir(id) .. "music." .. (EXTENSIONS[type] or "mp3"), bytes)
 end
 
+local function newId() return ("%x%04x"):format(os.time(), math.random(0, 0xffff)) end
+
 -- a new project of one line and one bpm point around a song file
 function P.create(title, music, ext, bpm)
-  local id = ("%x%04x"):format(os.time(), math.random(0, 0xffff))
+  local id = newId()
   local doc = editor.empty(id)
   editor.apply(doc, {
     { op = "set", id = "meta", k = "title", v = title },
-    { op = "set", id = "meta", k = "audio", v = { hash = P.songHash(music), size = #music, type = TYPES[ext] or "audio/mpeg" } },
+    { op = "set", id = "meta", k = "audio", v = { hash = P.hash(music), size = #music, type = TYPES[ext] or "audio/mpeg" } },
     { op = "put", list = "bpm", v = { id = editor.newId(), beat = 0, bpm = bpm } },
     { op = "put", list = "lines", v = { id = editor.newId(), z = 0 } },
   })
@@ -140,16 +176,76 @@ function P.create(title, music, ext, bpm)
   return doc
 end
 
+-- a new project of a .pez (Phira's zip of a Re:PhiEdit or PEC chart, its song, picture and files), an error saying why it
+-- can't be made
+function P.openPez(pez)
+  local info = phigrospp.charts.manifest(pez)
+  local files = phigrospp.unzip(pez)
+  local chart = files[info.chart] or error("its .pez has no chart", 0)
+  local music = files[info.music] or error("its .pez has no song", 0)
+  if #music > P.MUSIC then error("its song file is over 8 MB", 0) end
+  local opened = editor.openPez(chart, info, files["extra.json"])
+  local doc = editor.doc(editor.json(opened), newId())
+  local ext = (info.music:match("%.(%w+)$") or "ogg"):lower()
+  local ops = { { op = "set", id = "meta", k = "audio", v = { hash = P.hash(music), size = #music,
+    type = TYPES[ext] or "audio/ogg" } } }
+  IO.Directory.CreateDirectory(P.dir(doc.id))
+  phigrospp.write(P.dir(doc.id) .. "music." .. ext, music)
+  local picture = info.illustration and files[info.illustration]
+  if picture and picture:sub(1, 4) == "RIFF" then picture = phigrospp.webp(picture) end
+  phigrospp.write(P.dir(doc.id) .. "cover.jpg", picture and phigrospp.jpg(picture, 2048, 1080) or phigrospp.read(COVER))
+  for name, data in pairs(files) do
+    local own = name == info.chart or name == info.music or name == info.illustration or name == "extra.json"
+      or name == "info.yml" or name == "info.txt"
+    if not own and P.safe(name) then
+      P.write(doc.id, name, data)
+      local put = editor.putFile(doc, name, P.hash(data), #data, P.mime(name))
+      table.move(put, 1, #put, #ops + 1, ops)
+    end
+  end
+  editor.apply(doc, ops)
+  P.save(doc)
+  return doc
+end
+
+-- the project as a .pez in phigros++/exports/, named by its title: its file's name
+function P.exportPez(doc)
+  local music = P.music(doc.id)
+  local song = music:match("[^/]+$")
+  local chart, info, extra = editor.pez(doc, song, "cover.jpg")
+  local files = { ["chart.json"] = chart, ["info.yml"] = info, ["extra.json"] = extra, [song] = phigrospp.read(music),
+    ["cover.jpg"] = phigrospp.read(P.dir(doc.id) .. "cover.jpg") }
+  for _, f in ipairs(doc.files) do
+    local path = P.dir(doc.id) .. f.id
+    if P.safe(f.id) and IO.File.Exists(path) then files[f.id] = phigrospp.read(path) end
+  end
+  local stream = IO.MemoryStream()
+  local archive = IO.Compression.ZipArchive(stream, 1, true, nil) -- ZipArchiveMode.Create, the stream left open
+  for name, data in pairs(files) do
+    local out = archive:CreateEntry(name):Open()
+    out:Write(il2cpp.bytes(data), 0, #data)
+    out:Dispose()
+  end
+  archive:Dispose()
+  local title = doc.meta.title:gsub("[%c\\/:*?\"<>|]", ""):match("^%s*(.-)%s*$")
+  local path = EXPORTS .. (title ~= "" and title or doc.id) .. ".pez"
+  IO.Directory.CreateDirectory(EXPORTS)
+  phigrospp.write(path, il2cpp.unbytes(stream:ToArray()))
+  return path:match("[^/]+$")
+end
+
 -- a copy under a new id, its own files
 function P.duplicate(doc)
   local tree = json.decode(editor.json(doc))
-  tree.id = ("%x%04x"):format(os.time(), math.random(0, 0xffff))
+  tree.id = newId()
   tree.meta.title = doc.meta.title .. " (copy)"
   local copy = editor.doc(json.encode(tree))
   IO.Directory.CreateDirectory(P.dir(copy.id))
-  for _, path in ipairs({ P.dir(doc.id) .. "cover.jpg", P.music(doc.id) }) do
-    phigrospp.write(P.dir(copy.id) .. path:match("[^/]+$"), phigrospp.read(path))
+  local paths = { P.dir(doc.id) .. "cover.jpg", P.music(doc.id) }
+  for _, f in ipairs(doc.files) do
+    if P.safe(f.id) and IO.File.Exists(P.dir(doc.id) .. f.id) then paths[#paths + 1] = P.dir(doc.id) .. f.id end
   end
+  for _, path in ipairs(paths) do P.write(copy.id, path:sub(#P.dir(doc.id) + 1), phigrospp.read(path)) end
   P.save(copy)
   return copy
 end

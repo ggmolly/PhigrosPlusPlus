@@ -1,18 +1,19 @@
 -- the game's end of the editor's link with a browser window, web/src/editor-link.ts ported message for message
 -- (web/server/editor.ts says the protocol). it keeps one socket open while there's a profile, pairs, then keeps the
--- open project, the playback and the song the same on both ends.
+-- open project, the playback, its song and its files the same on both ends.
 --
 -- edits: each end keeps `n`, the last stamp it saw, and `pending`, its own transactions the server didn't ack yet. an
 -- edit is applied at once and sent; a remote one is applied, then the pending ones again over it, so both ends end up
 -- as the server ordered them. after each link both ends say `have` and decide from the two the same way (outcome).
 -- every message is handled whole before the next, the host's steps included: none of them waits
 
-local songHash = require("projects").songHash
+local P = require("projects")
 local json, editor = phigrospp.json, phigrospp.editor
 
 local DOMAIN = "phigros.tools editor v1\0"
--- the song travels in parts of at most PART bytes, BURST of them after each `want`, MAX_AUDIO in all
-local PART, BURST, MAX_AUDIO = 32768, 8, 8 << 20
+local VERSION = 2 -- the document's, as link.zig's: ends of another version don't pair
+-- a file travels in parts of at most PART bytes, BURST of them after each `want`, P.MUSIC in all
+local PART, BURST = 32768, 8
 local TEXT = 12000 -- the json of the ops one message carries, an op longer than that goes alone
 local TICK = 0.25
 -- seconds the sound's owner may be off what it said before it corrects
@@ -49,9 +50,10 @@ end
 --   load(doc) replaces the open project's document, outside the history
 --   open(id) opens that project from the store, or an empty one of that id stored with n 0, not dirty
 --   fork() saves a copy of the open project as a new project, the open one stays
---   readAudio(hash) -> the open project's song file when it has that hash
---   saveAudio(bytes, { hash, size, type }) the song of the open project came
---   fail(code) the server refused something, a code of web/src/editor-pair.ts
+--   readFile(hash) -> the open project's song or file of that hash, nil when the device lacks it
+--   saveFile(bytes, file) the song ({ hash, size, type }) or a file (a document's, with its id) of the open project
+--     came
+--   fail(code) the server refused something, a code of web/src/editor-pair.ts, or the side to update
 --   clock: { now(), playing(), rate(), seek(t), play(), pause(), setRate(rate), setVolume(volume) }, moved only through
 --     `transport` while linked
 return function(host, url)
@@ -64,7 +66,11 @@ return function(host, url)
   -- the whole playback: the song is at `at` seconds when the game's clock says `time` ms. `sound` is heard
   local transport = { v = 0, playing = false, at = 0, time = 0, rate = 1, sound = "game", test = false }
 
-  local known, song, held
+  -- the file coming: { hash, size, type, id (none for the song), chunks, got, parts, asked, retried }. by hash, `had`
+  -- says whether the device has it, `failed` why it couldn't come ("none" or "hash") and `big` is over P.MUSIC, which
+  -- doesn't sync. `missed` is the last that failed, { id, why }
+  local file, held, missed
+  local had, failed, big = {}, {}, {}
 
   local heard = {}
   local decide, say
@@ -74,7 +80,7 @@ return function(host, url)
   local function down()
     sync = "idle"
     theirs, asking, aside = nil, nil, nil
-    if song then song.asked = false end
+    if file then file.asked = false end
     host.clock.setVolume(1)
   end
 
@@ -111,27 +117,47 @@ return function(host, url)
   end
 
   local function ask()
-    song.asked, song.parts = true, 0
-    send({ t = "want", hash = song.hash, from = song.got })
+    file.asked, file.parts = true, 0
+    send({ t = "want", hash = file.hash, from = file.got })
   end
 
-  local function wantSong()
+  -- the song first, then each file of the document the device lacks, one at a time. one still coming goes on from
+  -- where it was
+  local function wantFiles()
     local p = host.project()
-    local audio = p and p.doc.meta.audio
-    if not audio or audio.size > MAX_AUDIO then return end
-    if audio.hash ~= known then
-      known, song = audio.hash, nil
-      if host.readAudio(audio.hash) then return end
-      song = { hash = audio.hash, size = audio.size, type = audio.type, chunks = {}, got = 0, parts = 0, asked = false,
-        retried = false }
+    if not p then return end
+    local wanted = { p.doc.meta.audio }
+    for _, f in ipairs(p.doc.files) do wanted[#wanted + 1] = f end
+    for _, f in ipairs(wanted) do
+      if file and file.hash == f.hash then
+        if not file.asked then ask() end
+        return
+      end
     end
-    if song and not song.asked and not song.failed then ask() end
+    file = nil
+    for _, f in ipairs(wanted) do
+      if f.size > P.MUSIC then
+        big[f.hash] = true
+      elseif not had[f.hash] and not failed[f.hash] then
+        had[f.hash] = host.readFile(f.hash) ~= nil
+        if not had[f.hash] then
+          file = { hash = f.hash, size = f.size, type = f.type or f.mime, id = f.id, chunks = {}, got = 0, parts = 0,
+            asked = false, retried = false }
+          return ask()
+        end
+      end
+    end
+  end
+
+  local function fail(why)
+    failed[file.hash], missed, file = why, { id = file.id, why = why }, nil
+    wantFiles()
   end
 
   local function live()
     sync = "live"
     for _, p in ipairs(pending) do send({ t = "ops", i = p.i, ops = p.ops }) end
-    return wantSong()
+    return wantFiles()
   end
 
   -- its own pending ops are in the document it cuts
@@ -154,9 +180,9 @@ return function(host, url)
       -- 256 bytes, cut between characters, are never more than the server's 256 utf-16 units
       if #title > 256 then title = title:sub(1, utf8.offset(title, 0, 257) - 1) end
       mine = { id = p.doc.id, name = title, edited = p.edited,
-        count = count, n = p.n, dirty = p.dirty, ahead = #pending }
+        count = count, n = p.n, dirty = p.dirty, ahead = #pending, v = VERSION }
     else
-      mine = { id = "", name = "", edited = 0, count = 0, n = 0, dirty = false, ahead = 0 }
+      mine = { id = "", name = "", edited = 0, count = 0, n = 0, dirty = false, ahead = 0, v = VERSION }
     end
     send(message("have", mine))
     return decide()
@@ -166,6 +192,12 @@ return function(host, url)
     if sync ~= "syncing" or not mine or not theirs then return end
     local o, side = editor.outcome(mine, theirs)
     asking = nil
+    -- the older end is told to update, and the pair ends
+    if o == "update" then
+      err = "update-" .. side
+      host.fail(err)
+      return send({ t = "unpair" })
+    end
     if o == "open" then
       if side ~= "game" then return end
       open(theirs.id)
@@ -216,7 +248,7 @@ return function(host, url)
     sync = "syncing"
     theirs, asking, aside = nil, nil, nil
     lastSnap = 0
-    if song then song.asked = false end
+    if file then file.asked = false end
     send(message("transport", transport))
     follow()
     return say()
@@ -265,7 +297,7 @@ return function(host, url)
     table.move(ours, 1, #ours, #ops + 1, ops)
     host.remote(ops)
     mark(m.n)
-    wantSong()
+    wantFiles()
   end
 
   -- built aside and swapped at the last part: a drop never leaves half a project
@@ -300,7 +332,7 @@ return function(host, url)
 
   function heard.want(m)
     if not held or held.hash ~= m.hash then
-      local bytes = host.readAudio(m.hash)
+      local bytes = host.readFile(m.hash)
       held = bytes and { hash = m.hash, bytes = bytes }
     end
     if not held then return send({ t = "none", hash = m.hash }) end
@@ -311,32 +343,32 @@ return function(host, url)
   end
 
   function heard.none(m)
-    if not song or song.hash ~= m.hash then return end
-    song.asked, song.failed = false, "none"
+    if not file or file.hash ~= m.hash then return end
+    fail("none")
   end
 
-  -- a part of the song, the next after what came, BURST of them after each `want`
+  -- a part of the file coming, the next after what came, BURST of them after each `want`
   function heard.part(bytes)
-    if not (song and song.asked) then return end
-    if song.got + #bytes > song.size then
-      song.asked, song.failed = false, "hash"
+    if not (file and file.asked) then return end
+    if file.got + #bytes > file.size then return fail("hash") end
+    file.chunks[#file.chunks + 1] = bytes
+    file.got, file.parts = file.got + #bytes, file.parts + 1
+    if file.got < file.size then
+      if file.parts == BURST then ask() end
       return
     end
-    song.chunks[#song.chunks + 1] = bytes
-    song.got, song.parts = song.got + #bytes, song.parts + 1
-    if song.got < song.size then
-      if song.parts == BURST then ask() end
-      return
-    end
-    song.asked = false
-    local whole = table.concat(song.chunks)
-    if songHash(whole) == song.hash then
-      host.saveAudio(whole, { hash = song.hash, size = song.size, type = song.type })
-      song = nil
-    elseif song.retried then
-      song.failed = "hash"
+    file.asked = false
+    local whole = table.concat(file.chunks)
+    if P.hash(whole) == file.hash then
+      local came = file
+      had[came.hash], file = true, nil
+      host.saveFile(whole, came.id and { id = came.id, hash = came.hash } or
+        { hash = came.hash, size = came.size, type = came.type })
+      wantFiles()
+    elseif file.retried then
+      fail("hash")
     else
-      song.retried, song.got, song.chunks = true, 0, {}
+      file.retried, file.got, file.chunks = true, 0, {}
       ask()
     end
   end
@@ -372,10 +404,17 @@ return function(host, url)
 
   -- what the pairing screen shows: the desk (none while the socket is down), whether this end is paired, the sync
   -- (idle, syncing, receiving or live), what the window is asked (project or version), the pin, the error, the
-  -- transport and the song coming
+  -- transport, the file coming (the song when it has no id), the last that failed { id, why } and how many files are
+  -- too large to sync
   function L.state()
-    return { signed = phigrospp.tag() ~= nil, desk = desk, paired = paired, sync = sync, asking = asking, pin = pin, error = err,
-      transport = transport, audio = song and { got = song.got, size = song.size, failed = song.failed } }
+    local p, large = host.project(), 0
+    for _, f in ipairs(p and p.doc.files or {}) do
+      if big[f.hash] then large = large + 1 end
+    end
+    if p and p.doc.meta.audio and big[p.doc.meta.audio.hash] then large = large + 1 end
+    return { signed = phigrospp.tag() ~= nil, desk = desk, paired = paired, sync = sync, asking = asking, pin = pin,
+      error = err, transport = transport, big = large, lost = missed,
+      file = file and { got = file.got, size = file.size, id = file.id } }
   end
 
   -- a step the editor committed and applied (`heard` of its session)

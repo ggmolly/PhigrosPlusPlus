@@ -154,6 +154,25 @@ local function remove(chart)
   marks()
 end
 
+-- a Phira chart's .pez downloaded again for the editor, which makes a project of it (its "edit" event)
+local function editCopy(chart)
+  local pieces, why = L.SITES.phira.pieces(chart)
+  if not pieces then return toast(why) end
+  local request, status, body, cancelled
+  coroutine.wrap(function()
+    status, body = phigrospp.wait(function(back) request = phigrospp.fetch("GET", pieces[1], nil, back, 0) end)
+    if not cancelled then kit.close(status == 200) end
+  end)()
+  local got = kit.confirm({ title = chart.title, yes = false, no = "Cancel", progress = function()
+    local length = request and tonumber(request:GetResponseHeader("Content-Length"))
+    return length and request.downloadedBytes / length or 0, "Downloading"
+  end })
+  if got then return phigrospp.emit("edit", body) end
+  if status then return toast(("Phira answered %d"):format(status)) end
+  cancelled = true
+  request:Abort()
+end
+
 local function play(chart)
   local id, level = chart.key, have[chart.key].level
   V.hide()
@@ -169,6 +188,9 @@ local function tapped(chart)
   end
   if mine then
     choices[#choices + 1] = { icon = "play", label = "Play", colour = C.green, value = play }
+    if chart.site == "phira" then
+      choices[#choices + 1] = { icon = "pencil", label = "Edit a copy", colour = C.white, value = editCopy }
+    end
     choices[#choices + 1] = { icon = "trash-2", label = "Delete", colour = C.red, value = remove }
   end
   local chosen = kit.choose(chart.title, choices)

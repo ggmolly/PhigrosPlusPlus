@@ -210,11 +210,11 @@ fn draw(f: *const fx.Frame, count: usize, width: c_int, height: c_int) void {
     const ch: *const fx.Chart = f.chart;
     const p = fx.place(f, width, height);
     var from: usize = 0;
-    if (width != gpu.width or p.rows != gpu.height) resize(width, p.rows);
+    if (p.columns != gpu.width or p.rows != gpu.height) resize(p.columns, p.rows);
     c.glBindFramebuffer(c.GL_READ_FRAMEBUFFER, 0);
     for (0..@as(usize, @intFromBool(p.boxed)) + 1) |i| {
         c.glBindFramebuffer(c.GL_DRAW_FRAMEBUFFER, gpu.framebuffers[i]);
-        c.glBlitFramebuffer(0, p.top, width, p.top + p.rows, 0, 0, width, p.rows, c.GL_COLOR_BUFFER_BIT, c.GL_NEAREST);
+        c.glBlitFramebuffer(p.x, p.y, p.x + p.columns, p.y + p.rows, 0, 0, p.columns, p.rows, c.GL_COLOR_BUFFER_BIT, c.GL_NEAREST);
         opaque_(i);
     }
     c.glColorMask(c.GL_TRUE, c.GL_TRUE, c.GL_TRUE, c.GL_FALSE);
@@ -231,7 +231,7 @@ fn draw(f: *const fx.Frame, count: usize, width: c_int, height: c_int) void {
         const x = if (e.global) 0 else p.left;
         c.glBindFramebuffer(c.GL_DRAW_FRAMEBUFFER, if (last) 0 else gpu.framebuffers[1 - from]);
         c.glBindTexture(c.GL_TEXTURE_2D, gpu.textures[from]);
-        c.glViewport(x, if (last) p.top else 0, width - 2 * x, p.rows);
+        if (last) c.glViewport(p.x + x, p.y, p.columns - 2 * x, p.rows) else c.glViewport(x, 0, p.columns - 2 * x, p.rows);
         c.glUseProgram(gpu.programs.?[source]);
         for (0..@intCast(e.count)) |j| {
             const u = &e.uniforms[j];
@@ -239,8 +239,8 @@ fn draw(f: *const fx.Frame, count: usize, width: c_int, height: c_int) void {
             values += @as(usize, @intCast(u.size));
         }
         c.glUniform1f(builtin[0], f.time);
-        c.glUniform2f(builtin[1], @floatFromInt(width), @floatFromInt(p.rows));
-        c.glUniform2f(builtin[2], @as(f32, @floatFromInt(width - 2 * x)) / @as(f32, @floatFromInt(width)), 1);
+        c.glUniform2f(builtin[1], @floatFromInt(p.columns), @floatFromInt(p.rows));
+        c.glUniform2f(builtin[2], @as(f32, @floatFromInt(p.columns - 2 * x)) / @as(f32, @floatFromInt(p.columns)), 1);
         c.glDrawArrays(c.GL_TRIANGLE_STRIP, 0, 4);
         from = 1 - from;
     }

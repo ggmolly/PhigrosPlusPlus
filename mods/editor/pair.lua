@@ -18,6 +18,9 @@ Pair.ERRORS = {
   tries = "That was the last try, so pick the browser's window again for a new PIN.",
   slow = "There were too many requests in a minute: wait a little before trying again.",
   budget = "This pair sent more than phigros.tools relays in an hour, so it ended: pair again in an hour.",
+  pin = "The PIN typed in the browser was wrong, it can be typed again.",
+  ["update-game"] = "This Phigros++ is older than phigros.tools' editor: update it to pair.",
+  ["update-window"] = "The browser's editor is older than this Phigros++: reload its page to pair.",
 }
 
 -- the button's label, which says on its own how the pairing stands
@@ -25,7 +28,7 @@ function Pair.label(s)
   if not s.desk then return "Pair" end
   if s.pin then return "PIN " .. s.pin end
   if not s.paired then return "Pair" end
-  if s.audio and not s.audio.failed then return ("Song %d%%"):format(100 * s.audio.got // s.audio.size) end
+  if s.file then return ("%s %d%%"):format(s.file.id and "File" or "Song", 100 * s.file.got // s.file.size) end
   return s.sync == "receiving" and "Receiving chart" or s.sync == "idle" and "Offline" or "Paired"
 end
 
@@ -57,13 +60,20 @@ local function contents(link)
     elseif s.sync == "receiving" then
       text("The project is arriving from the browser.", 40, C.dim)
     end
-    local audio = s.audio
-    if audio and audio.failed then
-      text(audio.failed == "none" and "The browser doesn't have the song's file to send."
-        or "The song's file arrived damaged.", 40, C.red)
-    elseif audio then
-      text(("Receiving the song, %.1f of %.1f MB"):format(audio.got / 2 ^ 20, audio.size / 2 ^ 20), 40, C.dim)
-      items[#items + 1] = { bar = audio.got / audio.size }
+    local lost, file = s.lost, s.file
+    if lost then
+      local what = lost.id or "the song's file"
+      text(lost.why == "none" and ("The browser doesn't have %s to send."):format(what)
+        or ("%s arrived damaged."):format(lost.id or "The song's file"), 40, C.red)
+    end
+    if file then
+      text(("Receiving %s, %.1f of %.1f MB"):format(file.id or "the song", file.got / 2 ^ 20, file.size / 2 ^ 20), 40,
+        C.dim)
+      items[#items + 1] = { bar = file.got / file.size }
+    end
+    if s.big > 0 then
+      text(("%d file%s over 8 MB stay%s in the browser."):format(s.big, s.big == 1 and "" or "s",
+        s.big == 1 and "s" or ""), 40, C.dim)
     end
     if s.sync ~= "idle" and s.transport.sound ~= "game" then
       text("The sound plays in the browser while the game follows in silence.", 40, C.dim)

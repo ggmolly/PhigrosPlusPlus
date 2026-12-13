@@ -1,6 +1,7 @@
 -- the chart editor: the player's projects listed from the chapter screen, each one a song of "My charts" that opens in
 -- the editing screen (screen.lua) over its level. what the browser's editor does with a project, the same documents,
--- and the open one kept the same as in a browser paired with the game (link.lua)
+-- and the open one kept the same as in a browser paired with the game (link.lua). a project also comes from a .pez,
+-- picked on the device or a Phira chart of Fan charts (its "edit" event)
 
 local kit = phigrospp.ui
 local P, screen, editor = require("projects"), require("screen"), phigrospp.editor
@@ -8,8 +9,7 @@ local Pair, newLink = require("pair"), require("link")
 local C = kit.colours
 local SLOPE = CS.SettingItemsManager.InverseSlope
 local ROW, STEP = 96, 112
-local MUSIC = 8 * 1024 * 1024 -- the largest song file
-local LEVELS = { "EZ", "HD", "IN", "AT" }
+local LEVELS = { "EZ", "HD", "IN", "AT", "SP" }
 local SAVE_AFTER = 3 -- seconds after the open project's last change
 
 local V = kit.view("phigrospp-editor")
@@ -123,13 +123,14 @@ local host = {
     P.duplicate(cur.doc)
     refresh()
   end,
-  readAudio = function(hash)
-    local file = P.music(cur.doc.id)
-    local bytes = file and phigrospp.read(file)
-    if bytes and P.songHash(bytes) == hash then return bytes end
-  end,
-  saveAudio = function(bytes, audio)
-    P.setMusic(cur.doc.id, bytes, audio.type)
+  readFile = function(hash) return P.read(cur.doc, hash) end,
+  saveFile = function(bytes, file)
+    if file.id then
+      if P.safe(file.id) then P.write(cur.doc.id, file.id, bytes) end
+      if screen.doc() == cur.doc then screen.filed() end
+      return
+    end
+    P.setMusic(cur.doc.id, bytes, file.type)
     refresh()
     phigrospp.charts.music(P.song(cur.doc.id))
     show()
@@ -228,12 +229,29 @@ local function create()
   if not title or not title:find("%S") then return end
   local data, name = phigrospp.pick("audio/*")
   if not data then return name and toast(name) end
-  if #data > MUSIC then return toast("The song file can be 8 MB at most") end
+  if #data > P.MUSIC then return toast("The song file can be 8 MB at most") end
   local bpm = kit.ask("BPM", 120)
   if not bpm or bpm <= 0 then return toast("A BPM is a number above 0") end
   local doc = P.create(title, data, (name:match("%.(%w+)$") or "mp3"):lower(), bpm)
   refresh()
   open(doc)
+end
+
+-- a project of a .pez's chart, song, picture and files, opened
+local function fromPez(pez)
+  local ok, doc = pcall(P.openPez, pez)
+  if not ok then return toast("This .pez can't be opened: " .. doc) end
+  refresh()
+  open(doc)
+end
+
+local function pickPez()
+  if phigrospp.platform == "ios" then
+    return toast("iOS has no file picker: a .pez opens in phigros.tools' editor, in a browser paired with the game")
+  end
+  local data, why = phigrospp.pick("application/zip", "application/octet-stream")
+  if not data then return why and toast(why) end
+  fromPez(data)
 end
 
 local paired -- what the pair button says
@@ -246,7 +264,8 @@ local function drawTop(root)
   V.back(root, V.hide)
   V.titles(root, { "My charts" }, "My charts", function() end)
   V.action(root, { V.width - 360, V.top + 38 }, 300, "New chart", create)
-  V.action(root, { V.width - 680, V.top + 38 }, 300, paired, pairing)
+  V.action(root, { V.width - 680, V.top + 38 }, 300, "Open a .pez", pickPez)
+  V.action(root, { V.width - 1000, V.top + 38 }, 300, paired, pairing)
 end
 
 local function top()
@@ -294,12 +313,20 @@ on("scene", function(name)
   end
 end)
 
--- the level gets the project as it is, not as its file was saved
+-- the level gets the project as it is, not as its file was saved, with its extras
 on("chart", function(chart)
   local info = CS.GameInformation.main.levelStartInfo
   if not opening or info.songsId ~= P.song(opening.doc.id) then return end
-  CS.UnityEngine.JsonUtility.FromJsonOverwrite(editor.bake(opening.doc), chart)
+  local json, extras = phigrospp.phc(editor.phc(opening.doc))
+  CS.UnityEngine.JsonUtility.FromJsonOverwrite(json, chart)
+  phigrospp.extras(chart, extras, P.dir(opening.doc.id):sub(1, -2))
   if info.mirror then chart:Mirror() end
+end)
+
+-- a Phira chart Fan charts downloaded again to be edited
+on("edit", function(pez)
+  draw()
+  fromPez(pez)
 end)
 
 on("song", function(chart)

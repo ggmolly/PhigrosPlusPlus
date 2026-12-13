@@ -90,13 +90,13 @@ const BUILT_IN =
     \\  out.uv = (p - 0.5) * scale + 0.5;
     \\  return out;
     \\}
-    \\fragment float4 grab(Pass in [[stage_in]], texture2d<float> screen [[texture(0)]], constant uint &top [[buffer(0)]]) {
+    \\fragment float4 grab(Pass in [[stage_in]], texture2d<float> screen [[texture(0)]], constant uint2 &from [[buffer(0)]]) {
     \\  uint2 at = uint2(in.position.xy);
-    \\  return float4(screen.read(uint2(at.x, screen.get_height() - top - 1 - at.y)).rgb, 1);
+    \\  return float4(screen.read(uint2(from.x + at.x, screen.get_height() - from.y - 1 - at.y)).rgb, 1);
     \\}
-    \\fragment float4 show(Pass in [[stage_in]], texture2d<float> stage [[texture(0)]], constant uint &top [[buffer(0)]]) {
+    \\fragment float4 show(Pass in [[stage_in]], texture2d<float> stage [[texture(0)]], constant uint2 &to [[buffer(0)]]) {
     \\  uint2 at = uint2(in.position.xy);
-    \\  return stage.read(uint2(at.x, stage.get_height() - 1 - (at.y - top)));
+    \\  return stage.read(uint2(at.x - to.x, stage.get_height() - 1 - (at.y - to.y)));
     \\}
     \\
 ;
@@ -411,19 +411,20 @@ fn viewport(x: c_int, y: c_int, width: c_int, height: c_int) Viewport {
 fn draw(buffer: Id, screen: Id, f: *const fx.Frame, count: c_int, width: c_int, height: c_int) void {
     const chart = f.chart;
     const p = fx.place(f, width, height);
-    const top: c_uint = @bitCast(p.top);
+    const grabbed = [2]c_uint{ @bitCast(p.x), @bitCast(p.y) };
+    const shown = [2]c_uint{ @bitCast(p.x), @bitCast(p.top) };
     var from: usize = 0;
-    if (width != gpu.width or p.rows != gpu.height) resize(get(screen, "device"), width, p.rows);
+    if (p.columns != gpu.width or p.rows != gpu.height) resize(get(screen, "device"), p.columns, p.rows);
     for (0..@as(usize, @intFromBool(p.boxed)) + 1) |i|
-        pass(buffer, gpu.targets[i], DONT_CARE, gpu.grab, viewport(0, 0, width, p.rows), 1, screen, &top, @sizeOf(c_uint));
+        pass(buffer, gpu.targets[i], DONT_CARE, gpu.grab, viewport(0, 0, p.columns, p.rows), 1, screen, &grabbed, @sizeOf(@TypeOf(grabbed)));
     for (chart.*.order[0..@intCast(count)]) |at| {
         var values = chart.*.frame + @as(usize, @intCast(at));
         const e = &chart.*.effects[@as(usize, @trunc(values[0])) - 1];
         values += 1;
         const builtin = &gpu.builtins[@intCast(e.source)];
         const x: c_int = if (e.global) 0 else p.left;
-        const size = [2]f32{ @floatFromInt(width), @floatFromInt(p.rows) };
-        const scale = [2]f32{ @as(f32, @floatFromInt(width - 2 * x)) / @as(f32, @floatFromInt(width)), 1 };
+        const size = [2]f32{ @floatFromInt(p.columns), @floatFromInt(p.rows) };
+        const scale = [2]f32{ @as(f32, @floatFromInt(p.columns - 2 * x)) / @as(f32, @floatFromInt(p.columns)), 1 };
         const block_size = gpu.sizes[@intCast(e.source)];
         var bytes: [UNIFORMS]u8 = undefined;
         @memset(bytes[0..block_size], 0);
@@ -434,10 +435,10 @@ fn draw(buffer: Id, screen: Id, f: *const fx.Frame, count: c_int, width: c_int, 
         put(&bytes, builtin[0], @ptrCast(&f.time), 1);
         put(&bytes, builtin[1], &size, 2);
         put(&bytes, builtin[2], &scale, 2);
-        pass(buffer, gpu.targets[1 - from], LOAD, gpu.pipelines[@intCast(e.source)], viewport(x, 0, width - 2 * x, p.rows), scale[0], gpu.targets[from], &bytes, block_size);
+        pass(buffer, gpu.targets[1 - from], LOAD, gpu.pipelines[@intCast(e.source)], viewport(x, 0, p.columns - 2 * x, p.rows), scale[0], gpu.targets[from], &bytes, block_size);
         from = 1 - from;
     }
-    pass(buffer, screen, LOAD, gpu.show, viewport(0, p.top, width, p.rows), 1, gpu.targets[from], &top, @sizeOf(c_uint));
+    pass(buffer, screen, LOAD, gpu.show, viewport(p.x, p.top, p.columns, p.rows), 1, gpu.targets[from], &shown, @sizeOf(@TypeOf(shown)));
 }
 
 // the drawable the effects were drawn over, until metal presents it

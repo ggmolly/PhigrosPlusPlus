@@ -41,6 +41,9 @@ local shaded = setting("Chart effects", true)
 local loaded
 local looks = {} -- by ChartNote: how it looks, with `fake` for one that's never judged
 local level, drawn, hooks, made = nil, {}, {}, {}
+-- the editor laid the level out again (phigrospp.rechart): the extras start over as at the song's start
+local again, clear, begin
+local orders = setmetatable({}, { __mode = "k" }) -- by a line's renderer, its sorting order before its rank
 -- the extras' tracks worked out by coo: their values at `framed` (the song's time) in `out`, and in `seen`, at the
 -- same places, what was last written to Unity from them
 local stage, out, seen, framed
@@ -51,6 +54,9 @@ local held, last, game = 0, nil, nil
 -- charts.lua gives a chart it just loaded with its extras' json (nil without any) and the folder of its files. a
 -- look names its note by its place in the file, which the game is about to sort
 function phigrospp.extras(chart, json, folder)
+  -- the editor gives its chart again over the file's, before the level is laid out or after
+  again = level ~= nil
+  if again or loaded then clear(again) end
   looks, loaded = {}, json and phigrospp.json.decode(json)
   if not loaded then return end
   loaded.folder, loaded.ui, loaded.lineControls, loaded.behind, loaded.sprites = folder, {}, {}, {}, {}
@@ -145,8 +151,9 @@ end
 -- fakes join their lines once the real notes have their codes, which replays and phigros.tools' judge go by
 hook(CS.LevelControl, "SetCodeForNote", {
   after = function(control)
+    level = control
     if not loaded then return end
-    level, held = control, 0 -- laid out again (phigrospp.rechart), its lines move at the same time
+    held = 0 -- laid out again (phigrospp.rechart), its lines move at the same time
     if loaded.screenW then CS.GameInformation.main.screenW, loaded.screenW = loaded.screenW, nil end
     local lines = control.levelInformation.judgeLineList
     local flip = CS.GameInformation.main.levelStartInfo.mirror and -1 or 1
@@ -160,6 +167,10 @@ hook(CS.LevelControl, "SetCodeForNote", {
           fake.fake, fake.above, looks[note], loaded.fakes = true, above, fake, true
         end
       end
+    end
+    if again then
+      again = false
+      begin()
     end
   end,
 })
@@ -292,7 +303,8 @@ end
 -- what draws a line the extras say more about: the game's own is hidden by the chart (its alpha is 0 there)
 local function draw(line)
   local extra, own = loaded.lines[line.index + 1], line._judgeLineSpriteRenderer
-  own.sortingOrder = own.sortingOrder + extra.rank
+  orders[own] = orders[own] or own.sortingOrder
+  own.sortingOrder = orders[own] + extra.rank
   if not extra.alpha then return end
   -- as in Phira, a part of the screen moves with the last line naming it, the others aren't drawn
   if extra.ui and loaded.ui[extra.ui] ~= line.index + 1 then return end
@@ -307,6 +319,7 @@ local function draw(line)
     d.group, d.at = object:AddComponent(UE.CanvasGroup), d.transform.position
     -- where the game put it until paint places it from its line, whose first paint may come with the time held
     d.angles, d.px, d.py = d.transform.eulerAngles, d.at.x, d.at.y
+    d.turned = d.angles
     -- Phira turns a part about a point of it and scales it about its middle, or about that point with uiFix (the
     -- bar always)
     local rect, size = d.transform.rect, d.transform.lossyScale
@@ -631,11 +644,12 @@ end
 -- the effects on at now and their uniforms' values, drawn over the next frames until they change. as Phira, they keep
 -- the song's time: paused, they stay as they are, and a replay seeking or played faster moves them along
 local function shade(now)
-  local band = phigrospp.band()
-  if now == loaded.shaded and band == loaded.band then return end
-  loaded.shaded, loaded.band = now, band
+  local x, y, w, h = phigrospp.stage()
+  local at = loaded.at
+  if now == loaded.shaded and at[1] == x and at[2] == y and at[3] == w and at[4] == h then return end
+  loaded.shaded, at[1], at[2], at[3], at[4] = now, x, y, w, h
   local values, n = stage:uniforms(now)
-  loaded.shading:frame(now, values, n, loaded.area or 1, band)
+  loaded.shading:frame(now, values, n, loaded.area or 1, x, y, w, h)
 end
 
 on("update", function()
@@ -926,7 +940,21 @@ local function videos()
   end
 end
 
-on("song", function()
+-- what draws a line goes with the extras laid out again, a part of the screen back where the game put it
+local function undraw(d)
+  if d.group then
+    UE.Object.Destroy(d.group)
+    d.transform.position, d.transform.eulerAngles = d.at, d.turned
+  else
+    UE.Object.Destroy(d.transform.gameObject)
+  end
+  if d.camera then
+    UE.Object.Destroy(d.camera.gameObject)
+    UE.Object.Destroy(d.view.transform.parent.gameObject)
+  end
+end
+
+function begin()
   if not loaded then return end
   progress, manager, speed = level.progressControl, level.judgeControl.noteUpdateManager, CS.LevelInformation.Speed
   information = level.levelInformation
@@ -978,10 +1006,19 @@ on("song", function()
     hooks[#hooks + 1] = hook(CS.NoteUpdateManager, "Update", { before = moving, after = moved })
   end
   if loaded.videos then videos() end
-  if loaded.effects and shaded() then loaded.shading = shading() end
-end)
+  if loaded.effects and shaded() then loaded.shading, loaded.at = shading(), {} end
+end
 
-on("leave", function()
+on("song", begin)
+
+-- what the extras made, gone with the level or, `redrawn`, before they're laid out again in it
+function clear(redrawn)
+  if redrawn then
+    for _, d in ipairs(drawn) do undraw(d) end
+    if loaded and loaded.dimmed then
+      information.backgroundBlack.color = { 0, 0, 0, CS.GameInformation.main.backgroundAlpha }
+    end
+  end
   for _, id in ipairs(hooks) do unhook(id) end
   -- the level's objects die with it, the textures and clips don't
   for _, object in ipairs(made) do
@@ -993,6 +1030,11 @@ on("leave", function()
     end
     if loaded.shading then loaded.shading:close() end
   end
-  loaded, looks, level, drawn, hooks, made, copies, stage = nil, {}, nil, {}, {}, {}, {}, nil
+  loaded, looks, drawn, hooks, made, copies, stage = nil, {}, {}, {}, {}, {}, nil
   parts, held, last, game = setmetatable({}, { __mode = "k" }), 0, nil, nil
+end
+
+on("leave", function()
+  clear()
+  level, again = nil, false
 end)

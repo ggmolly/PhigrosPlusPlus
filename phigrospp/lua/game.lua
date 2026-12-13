@@ -409,6 +409,13 @@ local function restartRun()
   return true
 end
 
+-- the score back to what it was as the song started
+local function unscore()
+  for _, field in ipairs(SCORE) do scorer[field] = fresh[field] end
+  scorer._noteCodes:Clear()
+  if scorer.comboBlocked then scorer:UnblockCombo() end -- Petrichor's blocks lock the combo when touched
+end
+
 -- the song played again from t in place, the notes from there unjudged and nothing scored. the game then waits before
 -- the music like a fresh start does, a replay plays its own recorded start instead
 local function anew(t)
@@ -423,9 +430,7 @@ local function anew(t)
   end
   if not replaying() and progress.isPlaying then progress:Play(false) end -- the music stops as the pause button does
   phigrospp.jump(t)
-  for _, field in ipairs(SCORE) do scorer[field] = fresh[field] end
-  scorer._noteCodes:Clear()
-  if scorer.comboBlocked then scorer:UnblockCombo() end -- Petrichor's blocks lock the combo when touched
+  unscore()
   local blocks = progress.judgeControl.previewElementUpdateControl
   if blocks.HasBlocks then blocks:DestroyAndCreateAllBlocks() end -- the ones gone by come back
   if not replaying() then
@@ -566,8 +571,9 @@ local function relines(count)
 end
 
 -- the level as the game lays out a chart: SetInformation rewrites it for the screen in place, so the json is read
--- again. a line alone is laid out behind empty ones, its notes coded for its index, and the sorted notes are rebuilt
-function phigrospp.rechart(json, index)
+-- again. a line alone is laid out behind empty ones, its notes coded for its index, and the sorted notes are rebuilt.
+-- given a folder, the whole chart's extras are drawn again from `extras` (none when nil)
+function phigrospp.rechart(json, index, extras, folder)
   phigrospp.counts(false)
   local UE, info = CS.UnityEngine, stage.levelInformation
   local mirror = CS.GameInformation.main.levelStartInfo.mirror
@@ -583,6 +589,7 @@ function phigrospp.rechart(json, index)
   else
     stage.chart = CS.Chart()
     UE.JsonUtility.FromJsonOverwrite(json, stage.chart)
+    if folder then phigrospp.extras(stage.chart, extras, folder) end
     if mirror then stage.chart:Mirror() end
     list = stage.chart.judgeLineList
   end
@@ -612,10 +619,10 @@ end
 
 -- the stage drawn in a part of the screen, { x, y, width, height } from 0 to 1 from its bottom left, or the whole
 -- screen. the level's one camera draws all of it, score and pause button too, and a camera under it clears the rest
-local clearing
+local clearing, view
 function phigrospp.viewport(rect)
   local UE = CS.UnityEngine
-  UE.Camera.main.rect = rect or { 0, 0, 1, 1 }
+  UE.Camera.main.rect, view = rect or { 0, 0, 1, 1 }, rect
   if rect and not il2cpp.alive(clearing) then
     clearing = UE.GameObject("phigrospp-viewport"):AddComponent(UE.Camera)
     clearing.depth, clearing.clearFlags, clearing.cullingMask = -100, 2, 0 -- SolidColor
@@ -673,6 +680,13 @@ function phigrospp.band()
   return il2cpp.alive(zoomed) and band or 1
 end
 
+-- where the stage is drawn: x, y, width and height from 0 to 1 from the screen's bottom left
+function phigrospp.stage()
+  if il2cpp.alive(zoomed) then return 0, (1 - band) / 2, 1, band end
+  if view then return view[1], view[2], view[3], view[4] end
+  return 0, 0, 1, 1
+end
+
 -- where a point of the screen touches are read from is drawn, once phigrospp.zoom drew the stage smaller
 function phigrospp.drawn(x, y)
   if not il2cpp.alive(zoomed) then return x, y end
@@ -725,6 +739,8 @@ function phigrospp.preview(t, rate, silent)
     progress.pauseBar:SetActive(false)
     progress.pauseCamera.enabled = false
     progress.judgeControl.stopJudge = true
+    unscore() -- what a play scored before, as the editor's test, isn't the preview's
+    emit("jump", t)
     preview = { hooks = { hook(CS.ProgressControl, "Update", { before = run }) } }
     for class, hit in pairs(AUTOPLAY) do
       preview.hooks[#preview.hooks + 1] = hook(CS[class], "NoteMove", {

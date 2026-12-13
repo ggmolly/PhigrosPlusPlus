@@ -1,101 +1,58 @@
 -- the editing screen, over the level phigrospp.preview holds: the stage in the top left, a top bar, the song's timeline
 -- and the tools under the stage, the lines and the lane of the one edited on the right. time goes up the lane past a
--- fixed playhead. every gesture is one step of the session, each step bakes the lines it changed for the stage
+-- fixed playhead, its notes or the events of a layer (events.lua). every gesture is one step of the session, each step
+-- bakes the lines it changed for the stage
 
 local UE = CS.UnityEngine
 local kit = phigrospp.ui
-local editor, Pair = phigrospp.editor, require("pair")
+local editor, Pair, P = phigrospp.editor, require("pair"), require("projects")
+local W, Sh, Fx, Ev = require("widgets"), require("sheets"), require("effects"), require("events")
 local TPB, tempo, secOf, tickOf, snap, gridOf = editor.TPB, editor.tempo, editor.secOf, editor.tickOf, editor.snap,
   editor.gridOf
 
 local afterTest = setting("After a test play", "start", { "start", "where it stopped", tab = "Editor" })
 
-local DIVISORS = { 1, 2, 3, 4, 6, 8, 12, 16 }
 local RATES = { 1, 0.75, 0.5, 0.25 }
 local TOOLS = { "Pointer", "Tap", "Drag", "Flick", "Hold", "Erase" }
 local TYPE = { Tap = 1, Drag = 2, Hold = 3, Flick = 4 }
+-- the steps across a line new and moved notes land on, by editor.X_GRIDS
+local X_NAMES = { "X 1", "X 0.5", "X 0.25", "W/10", "W/20", "W/40" }
 local TOP = 96 -- the top bar's height
 local SPAN = 10.5 -- the lane shows x from -SPAN to SPAN line units, the playfield's edges at EDGE
 local EDGE = 0.5 / 0.05625
 local NOTE_W = 989 / 8080 / 0.05625 -- a note's width in line units, as the game draws it
-local X_STEP = 0.5 -- new and moved notes land on multiples of it
 local HEAD = 0.2 -- where the playhead stays on the lane, from its bottom
 local REACH = 34 -- how far from a note a finger still reaches it, in canvas units
 local DRAG = 12 -- how far a finger goes before it drags
 
-local WHITE, DIM, FAINT, DARK = kit.colours.white, kit.colours.dim, kit.colours.faint, kit.colours.dark
+local WHITE, DIM, LIT = W.WHITE, W.DIM, W.LIT
 local BAR, PANEL = { 0.04, 0.05, 0.07, 0.96 }, { 0, 0, 0, 0.8 }
-local LIT = { 0.56, 0.86, 1, 1 } -- the browser's selection colour
 local NOTES = { { 0.04, 0.76, 1, 1 }, { 0.94, 0.93, 0.41, 1 }, { 0.04, 0.76, 1, 1 }, { 0.99, 0.33, 0.38, 1 } }
 local GRID = { [1] = { 1, 1, 1, 0.9 }, [2] = { 0.89, 0.27, 0.24, 0.8 }, [3] = { 0.7, 0.36, 0.88, 0.8 },
   [4] = { 0.31, 0.55, 0.96, 0.8 }, [6] = { 0.72, 0.6, 0.18, 0.8 }, [8] = { 0.96, 0.84, 0.24, 0.8 },
   [12] = { 0.54, 0.45, 0.13, 0.8 }, [16] = { 0.42, 0.23, 0.56, 0.8 }, [0] = { 0.47, 0.47, 0.47, 0.6 } }
 
--- lucide's undo-2, redo-2, chevrons, plus and minus
-local ICONS = {
-  undo = [[<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11"/>]],
-  redo = [[<path d="m15 14 5-5-5-5"/><path d="M20 9H9.5A5.5 5.5 0 0 0 4 14.5A5.5 5.5 0 0 0 9.5 20H13"/>]],
-  up = [[<path d="m18 15-6-6-6 6"/>]], down = [[<path d="m6 9 6 6 6-6"/>]],
-  left = [[<path d="m15 18-6-6 6-6"/>]], right = [[<path d="m9 18 6-6-6-6"/>]],
-  plus = [[<path d="M5 12h14"/><path d="M12 5v14"/>]], minus = [[<path d="M5 12h14"/>]],
-  copy = [[<rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>]],
-  cut = [[<circle cx="6" cy="6" r="3"/><path d="M8.12 8.12 12 12"/><path d="M20 4 8.12 15.88"/><circle cx="6" cy="18" r="3"/><path d="M14.8 14.8 20 20"/>]],
-}
-
 local ed -- the screen open, nil outside of it
-
--- the notes of a line from tick `from` to `to`, holds started up to `longest` before included
-local function visible(notes, from, to, longest, each)
-  local lo, hi = 1, #notes + 1
-  while lo < hi do
-    local mid = (lo + hi) // 2
-    if notes[mid].beat < from - longest then lo = mid + 1 else hi = mid end
-  end
-  for i = lo, #notes do
-    local n = notes[i]
-    if n.beat > to then break end
-    if n.beat + n.hold >= from then each(n) end
-  end
-end
-
-local group = kit.group
-
--- rects made once and placed again each frame, only those placed showing: { put(x, y, w, h, colour), done() }. a
--- pool draws over the ones made before it
-local function pool(parent, name)
-  local p, items, used = {}, {}, 0
-  parent = group(parent, name)
-  function p.put(x, y, w, h, colour)
-    used = used + 1
-    local it = items[used]
-    if not it then
-      it = { image = kit.rect(parent, name, { x, y }, { w, h }, colour, { 0.5, 0.5 }), on = true }
-      items[used] = it
-    end
-    if not it.on then it.image.enabled, it.on = true, true end
-    local t = it.image.transform
-    if it.x ~= x or it.y ~= y then t.anchoredPosition, it.x, it.y = { x, y }, x, y end
-    if it.w ~= w or it.h ~= h then t.sizeDelta, it.w, it.h = { w, h }, w, h end
-    if it.colour ~= colour then it.image.color, it.colour = colour, colour end
-  end
-  function p.done()
-    for i = used + 1, #items do
-      if items[i].on then items[i].image.enabled, items[i].on = false, false end
-    end
-    used = 0
-  end
-  return p
-end
 
 local S = {}
 
 -- the line being edited, an empty one for a project without lines
 local NONE = { notes = {} }
 local function active()
-  for _, line in ipairs(ed.doc.lines) do
-    if line.id == ed.s.line then return line end
+  for i, line in ipairs(ed.doc.lines) do
+    if line.id == ed.s.line then return line, i end
   end
   return NONE
+end
+
+-- the notes and events of the line edited by id, made again once the document or the line changed
+local function index()
+  local line = active()
+  local key = ed.version .. " " .. (line.id or "")
+  if ed.indexed == key then return end
+  ed.indexed, ed.notes = key, {}
+  for _, n in ipairs(line.notes) do ed.notes[n.id] = n end
+  ed.events = Ev.index(line)
 end
 
 local function seconds(t) return ("%d:%04.1f"):format(t // 60, t % 60) end
@@ -138,7 +95,8 @@ local function stage()
 end
 
 -- the stage gets lines baked again: the ones a step changed, one a frame, or all of them when what each line's bake
--- reads of the project changed (the lines, the bpm list, the offset)
+-- reads of the project changed (the lines, the bpm list, the offset). a chart with extras (Phira's features) is laid
+-- out whole with them, as they're about the whole chart
 local function shapeOf(doc)
   local parts = { doc.offset, editor.baseBpm(doc) }
   for _, b in ipairs(doc.bpm) do parts[#parts + 1] = b.beat .. ":" .. b.bpm end
@@ -148,11 +106,12 @@ end
 
 local function rechart()
   if ed.s.busy() or next(ed.stale) == nil then return end
-  -- a new shape, or a document replaced (no shape), bakes every line
   local doc, shape = ed.doc, shapeOf(ed.doc)
-  if shape ~= ed.shape then
-    ed.shape, ed.stale = shape, {}
-    return phigrospp.rechart(editor.bake(doc))
+  local json, extras = phigrospp.phc(editor.phc(doc))
+  -- a new shape, or a document replaced (no shape), bakes every line
+  if extras or ed.extras or shape ~= ed.shape then
+    ed.shape, ed.stale, ed.extras = shape, {}, extras
+    return phigrospp.rechart(json, nil, extras, ed.folder)
   end
   local id = next(ed.stale)
   ed.stale[id] = nil
@@ -161,85 +120,158 @@ local function rechart()
   end
 end
 
--- buttons --------------------------------------------------------------------------------------------------------
+-- steps -------------------------------------------------------------------------------------------------------------
 
--- a plate running fn when tapped, with a text or one of ICONS (or kit.icon's): { plate, text or icon, light(on) }
-local function button(parent, x, y, w, h, label, fn)
-  local b = { plate = kit.rect(parent, "editor-button", { x, y }, { w, h }, FAINT, { 0, 0.5 }) }
-  kit.tappable(b.plate, fn)
-  if label.icon then
-    local size = math.min(w, h) * 0.6
-    b.icon = kit.rect(b.plate.transform, "editor-icon", { w / 2, h / 2 }, { size, size }, WHITE, { 0.5, 0.5 })
-    b.icon.sprite = kit.icon(ICONS[label.icon] or label.icon)
-  else
-    -- a long label gets smaller to fit its plate. 4 is MiddleCenter
-    local size = math.min(30, h * 0.4, w * 1.6 / #label)
-    b.text = kit.text(b.plate.transform, "editor-label", ed.font, { w / 2, h / 2 }, { 0, 0 }, size, 4, { 0.5, 0.5 })
-    b.text.text = label
-  end
-  -- lit, or dim when it does nothing now
-  function b.light(on, off)
-    if b.on == on and b.off == off then return end
-    b.on, b.off = on, off
-    b.plate.color = on and LIT or FAINT
-    local ink = on and DARK or off and DIM or WHITE
-    if b.icon then b.icon.color = ink else b.text.color = ink end
-  end
-  return b
+-- a step of fn(doc) -> ops, more, named in the history: returns what fn gave after its ops
+local function commit(label, fn)
+  local more
+  ed.label = label
+  ed.s.commit(function(d)
+    local ops, made = fn(d)
+    more = made
+    return ops
+  end)
+  ed.label = nil
+  return more
 end
 
--- a row of buttons filling w from x, `labels` and `fns` in order
-local function row(parent, x, y, w, h, labels, fns)
-  local gap, list = 8, {}
-  local each = (w - gap * (#labels - 1)) / #labels
-  for i, label in ipairs(labels) do
-    list[i] = button(parent, x + (i - 1) * (each + gap), y, each, h, label, fns[i])
+-- undoes (n below 0) or redoes n steps
+local function step(n)
+  for _ = 1, math.abs(n) do
+    ed.stepping = n < 0 and -1 or 1
+    if n < 0 then ed.s.undo() else ed.s.redo() end
   end
-  return list
-end
-
--- what the bars do ---------------------------------------------------------------------------------------------------
-
-local function commit(ops, ids)
-  ed.s.commit(ops)
-  if ids then ed.s.select(ids) end
+  ed.stepping = nil
 end
 
 local function selected() return ed.s.selected() end
 
+-- the first selected note, or event with its track
 local function first()
-  local line = active()
-  for _, n in ipairs(line.notes) do
-    if ed.s.selection[n.id] then return n end
+  index()
+  for _, id in ipairs(selected()) do
+    if ed.mode == "notes" and ed.notes[id] then return ed.notes[id] end
+    if ed.mode == "events" and ed.events[id] then return ed.events[id].e, ed.events[id].track end
   end
 end
 
+-- the snapped tick of the playhead
+local function playhead() return math.max(0, snap(tickOf(tempo(ed.doc.bpm), clock.now()), ed.divisor)) end
+
+local function xGrid() return editor.X_GRIDS[ed.xgrid] end
+
+local function onSelection(label, fn)
+  return function()
+    if #selected() == 0 then return end
+    local ids = commit(label, function(d) return fn(d, selected()) end)
+    if ids then ed.s.select(ids) end
+  end
+end
+
+-- the selection a grid step earlier or later, from where its first note or event is
+local function shift(dir)
+  return function()
+    local o = first()
+    if not o then return end
+    local from = o.beat or o.start
+    local by = editor.step(from, ed.divisor, dir) - from
+    commit("Move", function(d) return editor.move(d, selected(), by, 0) end)
+  end
+end
+
+local function across(dir)
+  return onSelection("Move", function(d, ids) return editor.move(d, ids, 0, dir * xGrid()) end)
+end
+
+local function remove() commit("Delete", function(d) return editor.remove(d, selected()) end) end
+
+local function paste()
+  if not (ed.clip and ed.s.line) then return toast("Copy notes or events first") end
+  local tick, line = playhead(), ed.s.line
+  local ids = commit("Paste", function(d) return editor.paste(d, ed.clip, tick, line) end)
+  if ids then ed.s.select(ids) end
+end
+
+-- notes between two selected ones, of the first's type every grid step
+local function fill()
+  local ids = selected()
+  if #ids ~= 2 then return toast("Fill goes between two notes: select two") end
+  local n, divisor = first(), ed.divisor
+  local made = commit("Fill", function(d) return editor.fill(d, ids[1], ids[2], divisor, n.type, 1) end)
+  ed.s.select(made)
+end
+
+local function edit()
+  local o, track = first()
+  if not o then return end
+  if track then return Sh.event(ed, o, track, selected()) end
+  Sh.note(ed, o, selected())
+end
+
+local function selectAll()
+  if not ed.s.line then return end
+  index()
+  local ids = {}
+  for _, id in ipairs(editor.selectAll(ed.doc, ed.s.line)) do
+    local e = ed.events[id]
+    if ed.mode == "notes" and ed.notes[id] or ed.mode == "events" and e and Sh.value(e.e, "layer") == ed.layer then
+      ids[#ids + 1] = id
+    end
+  end
+  ed.s.select(ids)
+end
+
+local function copy() ed.clip = editor.copy(ed.doc, selected()) end
+
+-- what the row under the tools does, by mode and whether there's a selection
 local ACTIONS = {
-  { { icon = "trash-2" }, function() commit(function(d) return editor.remove(d, selected()) end, {}) end },
-  { { icon = "copy" }, function() ed.clip = editor.copy(ed.doc, selected()) end },
-  { { icon = "cut" }, function()
-    ed.clip = editor.copy(ed.doc, selected())
-    commit(function(d) return editor.remove(d, selected()) end, {})
-  end },
-  { "Flip", function() commit(function(d) return editor.flipSide(d, selected()) end) end },
-  { "Mirror", function() commit(function(d) return editor.mirror(d, selected()) end) end },
-  { "Type", function() commit(function(d) return editor.setType(d, selected(), first().type % 4 + 1) end) end },
-  { "Slower", function()
-    commit(function(d) return editor.setSpeed(d, selected(), math.max(0.25, first().speed - 0.25)) end)
-  end },
-  { "Faster", function() commit(function(d) return editor.setSpeed(d, selected(), first().speed + 0.25) end) end },
-  { { icon = "left" }, function() commit(function(d) return editor.move(d, selected(), 0, -X_STEP) end) end },
-  { { icon = "right" }, function() commit(function(d) return editor.move(d, selected(), 0, X_STEP) end) end },
-  { { icon = "down" }, function() commit(function(d) return editor.move(d, selected(), -TPB // ed.divisor, 0) end) end },
-  { { icon = "up" }, function() commit(function(d) return editor.move(d, selected(), TPB // ed.divisor, 0) end) end },
+  notes = {
+    { { icon = "trash-2" }, remove },
+    { { icon = "copy" }, copy },
+    { { icon = "cut" }, function() copy() remove() end },
+    { "Flip", onSelection("Flip", editor.flipSide) },
+    { "Mirror", onSelection("Mirror", editor.mirror) },
+    { "Twin", onSelection("Twin", editor.twin) },
+    { "Fill", fill },
+    { "Snap", onSelection("Snap", function(d, ids) return editor.quantize(d, ids, ed.divisor) end) },
+    { "Edit", edit },
+    { { icon = "left" }, across(-1) },
+    { { icon = "right" }, across(1) },
+    { { icon = "down" }, shift(-1) },
+    { { icon = "up" }, shift(1) },
+  },
+  events = {
+    { { icon = "trash-2" }, remove },
+    { { icon = "copy" }, copy },
+    { { icon = "cut" }, function() copy() remove() end },
+    { "Snap", onSelection("Snap", function(d, ids) return editor.quantize(d, ids, ed.divisor) end) },
+    { "Edit", edit },
+    { { icon = "down" }, shift(-1) },
+    { { icon = "up" }, shift(1) },
+  },
 }
 
-local function cycle(list, value)
-  for i, v in ipairs(list) do
-    if v == value then return list[i % #list + 1] end
+local function selectType(type)
+  return function()
+    if ed.s.line then ed.s.select(editor.selectType(ed.doc, ed.s.line, type)) end
   end
-  return list[1]
 end
+
+local IDLE = {
+  notes = {
+    { "Select all", selectAll },
+    { "Taps", selectType(1) },
+    { "Drags", selectType(2) },
+    { "Holds", selectType(3) },
+    { "Flicks", selectType(4) },
+    { "Paste", paste },
+    { X_NAMES[2], function() ed.xgrid = ed.xgrid % #editor.X_GRIDS + 1 end },
+  },
+  events = {
+    { "Select all", selectAll },
+    { "Paste", paste },
+  },
+}
 
 -- played from the start once it's at its end
 local function play()
@@ -269,6 +301,60 @@ local function untest()
   ed.link.transport({ playing = false, at = t, rate = rate, test = false })
 end
 
+-- lines --------------------------------------------------------------------------------------------------------------
+
+local function addLine(like)
+  local tick = playhead()
+  local id = commit("Add a line", function(d) return editor.addLine(d, like, tick) end)
+  ed.s.select({}, id)
+end
+
+local function lineMenu()
+  local line, i = active()
+  if not line.id then return addLine() end
+  local options = { { "Edit it", "edit" } }
+  if i > 1 then options[#options + 1] = { "Move it earlier", "earlier" } end
+  if i < #ed.doc.lines then options[#options + 1] = { "Move it later", "later" } end
+  options[#options + 1] = { "New line where it is", "like" }
+  options[#options + 1] = { "New line", "new" }
+  options[#options + 1] = { "Delete it", "delete" }
+  local chosen = Sh.pick((line.name or "") ~= "" and line.name or ("Line %d"):format(i), options)
+  if chosen == "edit" then
+    Sh.line(ed, line, i)
+  elseif chosen == "earlier" or chosen == "later" then
+    local to = chosen == "earlier" and i - 1 or i + 1
+    commit("Move a line", function(d) return editor.reorder(d, line.id, to) end)
+  elseif chosen == "like" then
+    addLine(line.id)
+  elseif chosen == "new" then
+    addLine()
+  elseif chosen == "delete" and kit.confirm({ title = ("Delete line %d"):format(i), yes = "Delete", danger = true,
+    message = "Its notes and events go with it." }) then
+    commit("Delete a line", function(d) return editor.removeLine(d, line.id) end)
+  end
+end
+
+local function nextLine(by)
+  return function()
+    local _, i = active()
+    local lines = ed.doc.lines
+    if not i then return end
+    local to = lines[(i - 1 + by) % #lines + 1]
+    ed.s.select({}, to.id)
+  end
+end
+
+-- the menu of the top bar
+local function menu()
+  local chosen = Sh.pick("Editor", { { "Tempo", Sh.tempo }, { "Stage", Sh.stage }, { "Effects and videos", Fx.open },
+    { "History", Sh.history }, { "Export a .pez", "export" } })
+  if chosen == "export" then
+    ed.flush()
+    return toast(("%s is in the exports folder of phigros++"):format(P.exportPez(ed.doc)))
+  end
+  if chosen then chosen(ed) end
+end
+
 -- the lane -----------------------------------------------------------------------------------------------------------
 
 -- the lane's axes this frame: y of a time and time of a y, x of a line unit and back
@@ -284,35 +370,27 @@ local function axes()
 end
 
 local function tickAt(sec) return math.max(0, snap(tickOf(ed.marks, sec), ed.divisor)) end
-local function xAt(x) return math.floor(x / X_STEP + 0.5) * X_STEP end
-
--- the longest hold of a line, until the document changes
-local function longest(line)
-  local cached = ed.longest[line]
-  if cached and cached.version == ed.version then return cached.most end
-  local most = 0
-  for _, n in ipairs(line.notes) do most = math.max(most, n.hold) end
-  ed.longest[line] = { version = ed.version, most = most }
-  return most
-end
+local function xAt(x) return editor.snapX(x, xGrid()) end
 
 -- the note of the edited line under a point, and whether it's the end of the one hold selected alone
 local function pick(x, y)
-  local a, line, best, near = axes(), active(), nil, math.huge
-  local half, lone = NOTE_W * ed.lane.ux / 2, #selected() == 1
-  visible(line.notes, tickOf(ed.marks, a.sec(y - REACH)), tickOf(ed.marks, a.sec(y + REACH)), longest(line), function(n)
-    local nx, ny = a.x(n.x), a.y(secOf(ed.marks, n.beat))
-    local top = n.type == 3 and a.y(secOf(ed.marks, n.beat + n.hold)) or ny
-    local dx = math.abs(x - nx) - half
-    local dy = y < ny and ny - y or y > top and y - top or 0
-    if dx > REACH or dy > REACH or dy + math.max(0, dx) >= near then return end
-    near = dy + math.max(0, dx)
-    best = { n = n, ["end"] = lone and n.type == 3 and ed.s.selection[n.id] and y > (top + ny) / 2 }
-  end)
-  return best
+  local a, line = axes(), active()
+  if not line.id then return end
+  index()
+  local tick = tickOf(ed.marks, a.sec(y))
+  local reach = math.max(1, tickOf(ed.marks, a.sec(y + REACH)) - tick)
+  local id = editor.pick(line, tick, a.unit(x), reach, REACH / ed.lane.ux + NOTE_W / 2)
+  local n = id and ed.notes[id]
+  if not n then return end
+  local ny = a.y(secOf(ed.marks, n.beat))
+  local top = n.type == 3 and a.y(secOf(ed.marks, n.beat + n.hold)) or ny
+  return { n = n, ["end"] = #selected() == 1 and n.type == 3 and ed.s.selection[n.id] and y > (top + ny) / 2 }
 end
 
 local function far(g, x, y) return math.abs(x - g.x) > DRAG or math.abs(y - g.y) > DRAG end
+
+-- what the events view is given of the screen
+local H = { axes = axes, tickAt = tickAt, active = active, selected = selected, far = far, REACH = REACH }
 
 -- a new note of the tool at a point, a hold drawn from where it started
 local function placing(g, x, y)
@@ -320,7 +398,7 @@ local function placing(g, x, y)
   local at = { id = g.id, type = g.type, beat = beat, x = xAt(a.unit(x)), above = ed.above }
   if g.type == 3 then
     at.beat, at.x = g.beat, g.at
-    at.hold = beat > g.beat and beat - g.beat or TPB // ed.divisor
+    at.hold = beat > g.beat and beat - g.beat or editor.HOLD
   end
   ed.s.preview(function(d) return editor.placeNote(d, ed.s.line, at) end)
 end
@@ -332,37 +410,36 @@ local function erasing(g, x, y)
   ed.s.preview(function(d) return editor.remove(d, g.ids) end)
 end
 
-local gestures = {}
+-- a finger on the notes
+local notes = {}
 
-function gestures.began(x, y, finger)
-  if ed.gesture or ed.testing or not ed.s.line then return end
-  if want.run then ed.link.transport({ playing = false }) end
+function notes.began(x, y)
   local a, tool = axes(), ed.tool
-  local g = { finger = finger, x = x, y = y, sec = a.sec(y), unit = a.unit(x), at0 = now() }
-  ed.gesture = g
+  local g = { x = x, y = y, sec = a.sec(y), unit = a.unit(x), at0 = now() }
   if tool == "Erase" then
     g.kind, g.ids, g.gone = "erase", {}, {}
-    return erasing(g, x, y)
+    erasing(g, x, y)
+    return g
   end
   if TYPE[tool] then
     g.kind, g.id, g.type = "place", editor.newId(), TYPE[tool]
     g.beat, g.at = tickAt(g.sec), xAt(g.unit)
-    return placing(g, x, y)
+    placing(g, x, y)
+    return g
   end
   local hit = pick(x, y)
   if not hit then
     g.kind = "box"
-    return
+    return g
   end
   local ids = ed.s.selection[hit.n.id] and selected() or { hit.n.id }
   ed.s.select(ids)
   -- the note as it was: previews change the document's own in place
   g.kind, g.note, g.ids = hit["end"] and "end" or "move", { id = hit.n.id, beat = hit.n.beat, x = hit.n.x }, ids
+  return g
 end
 
-function gestures.moved(x, y, finger)
-  local g = ed.gesture
-  if not g or g.finger ~= finger then return end
+function notes.moved(x, y, g)
   local a = axes()
   g.moved = g.moved or far(g, x, y)
   if g.kind == "erase" then return erasing(g, x, y) end
@@ -383,15 +460,16 @@ function gestures.moved(x, y, finger)
   g.box = { x = math.min(g.x, x), y = math.min(g.y, y), w = math.abs(x - g.x), h = math.abs(y - g.y) }
 end
 
-function gestures.ended(x, y, finger)
-  local g = ed.gesture
-  if not g or g.finger ~= finger then return end
-  gestures.moved(x, y, finger)
-  ed.gesture = nil
-  if g.kind == "move" and not g.moved then ed.s.select({ g.note.id })
-  elseif g.kind == "box" then
+function notes.ended(x, y, g)
+  notes.moved(x, y, g)
+  if g.kind == "move" and not g.moved then return ed.s.select({ g.note.id }) end
+  if g.kind == "box" then
     if not g.moved and not g.pasted then ed.s.select({}) end
-  else ed.s.commit() end
+    return
+  end
+  ed.label = ({ erase = "Erase notes", place = "Add a note", ["end"] = "Change a hold's length", move = "Move" })[g.kind]
+  ed.s.commit()
+  ed.label = nil
 end
 
 -- a long press on empty space pastes there
@@ -399,26 +477,91 @@ local function pressing()
   local g = ed.gesture
   if not g or g.kind ~= "box" or g.moved or g.pasted or not ed.clip or now() - g.at0 < 0.5 then return end
   g.pasted = true
-  local ops, ids = editor.paste(ed.doc, ed.clip, tickAt(g.sec), ed.s.line)
-  commit(ops, ids)
+  local tick, line = tickAt(g.sec), ed.s.line
+  ed.s.select(commit("Paste", function(d) return editor.paste(d, ed.clip, tick, line) end) or {})
 end
 
-local function drawLane()
-  local l, a, line = ed.lane, axes(), active()
-  local from, to = tickOf(ed.marks, a.sec(-20)), tickOf(ed.marks, a.sec(l.h + 20))
-  -- the grid's lines, beats only when they'd be closer than 8 units
-  local step = TPB // ed.divisor
-  if secOf(ed.marks, from + step) - secOf(ed.marks, from) < 8 / ed.zoom then step = TPB end
-  for tick = math.max(0, (from // step + 1) * step), to, step do
-    local grid = gridOf(tick)
-    l.grid.put(l.w / 2, a.y(secOf(ed.marks, tick)), l.w, grid == 1 and 3 or 1.5, GRID[grid] or GRID[0])
+-- the playhead dragged to `at` seconds: the lane follows at once, the stage (slower to lay out) five times a second
+local function scrub(at)
+  ed.scrub = math.max(0, math.min(at, ed.length))
+  if now() - (ed.scrubbed or 0) < 0.2 then return end
+  ed.scrubbed = now()
+  ed.link.transport({ at = ed.scrub })
+end
+
+local function scrubbed()
+  if ed.scrub then ed.link.transport({ at = ed.scrub }) end
+  ed.scrub = nil
+end
+
+-- the two fingers on the lane, when there are two
+local function two()
+  local p, q = nil, nil
+  for _, f in pairs(ed.fingers) do
+    if p then q = f break end
+    p = f
   end
-  l.grid.done()
+  return p, q
+end
+
+local function apart(p, q) return math.max(1, math.sqrt((p.x - q.x) ^ 2 + (p.y - q.y) ^ 2)) end
+
+-- fingers on the lane: one edits the notes or the events, a second pinches it, which zooms around the time between
+-- them and moves it with them
+local lane = {}
+
+function lane.began(x, y, finger)
+  ed.fingers[finger] = { x = x, y = y }
+  if ed.pinch or ed.testing or not ed.s.line then return end
+  local p, q = two()
+  if q then
+    if ed.gesture and ed.s.busy() then ed.s.cancel() end
+    ed.gesture = nil
+    ed.pinch = { d = apart(p, q), zoom = ed.zoom, t = ed.t, mid = (p.y + q.y) / 2 }
+    return
+  end
+  if want.run then ed.link.transport({ playing = false }) end
+  local view = ed.mode == "events" and Ev.began(ed, H, x, y) or notes.began(x, y)
+  view.finger, ed.gesture = finger, view
+end
+
+function lane.moved(x, y, finger)
+  local f = ed.fingers[finger]
+  f.x, f.y = x, y
+  local pinch = ed.pinch
+  if pinch then
+    local p, q = two()
+    if not q then return end
+    local head = ed.lane.h * HEAD
+    ed.zoom = math.max(60, math.min(2000, pinch.zoom * apart(p, q) / pinch.d))
+    return scrub(pinch.t + (pinch.mid - head) / pinch.zoom - ((p.y + q.y) / 2 - head) / ed.zoom)
+  end
+  local g = ed.gesture
+  if not g or g.finger ~= finger then return end
+  if ed.mode == "events" then Ev.moved(ed, H, x, y, g) else notes.moved(x, y, g) end
+end
+
+function lane.ended(x, y, finger)
+  ed.fingers[finger] = nil
+  if ed.pinch then
+    if next(ed.fingers) then return end
+    ed.pinch = nil
+    return scrubbed()
+  end
+  local g = ed.gesture
+  if not g or g.finger ~= finger then return end
+  ed.gesture = nil
+  if ed.mode == "events" then Ev.ended(ed, H, x, y, g) else notes.ended(x, y, g) end
+end
+
+local function drawNotes(a, line, from, to)
+  local l = ed.lane
   local w, lone = NOTE_W * l.ux, #selected() == 1
-  visible(line.notes, from, to, longest(line), function(n)
+  for _, id in ipairs(line.id and editor.notesIn(line, from, to, -math.huge, math.huge) or {}) do
+    local n = ed.notes[id]
     local x, y = a.x(n.x), a.y(secOf(ed.marks, n.beat))
     local colour, chosen = NOTES[n.type], ed.s.selection[n.id]
-    if not n.above then colour = { colour[1], colour[2], colour[3], 0.45 } end
+    if not n.above or n.fake then colour = { colour[1], colour[2], colour[3], 0.45 } end
     if n.type == 3 then
       local top = a.y(secOf(ed.marks, n.beat + n.hold))
       if chosen then l.marks.put(x, (y + top) / 2, w * 0.8 + 8, top - y + 8, LIT) end
@@ -427,10 +570,28 @@ local function drawLane()
     end
     if chosen then l.marks.put(x, y, w + 10, 22, LIT) end
     l.heads.put(x, y, w, 12, colour)
-  end)
+  end
   l.marks.done()
   l.bodies.done()
   l.heads.done()
+end
+
+local function drawLane()
+  local l, a, line = ed.lane, axes(), active()
+  index()
+  local from, to = tickOf(ed.marks, a.sec(-20)), tickOf(ed.marks, a.sec(l.h + 20))
+  -- the grid's lines, beats only when they'd be closer than 8 units
+  local size = TPB // ed.divisor
+  if secOf(ed.marks, from + size) - secOf(ed.marks, from) < 8 / ed.zoom then size = TPB end
+  for tick = math.max(0, (from // size + 1) * size), to, size do
+    local grid = gridOf(tick)
+    l.grid.put(l.w / 2, a.y(secOf(ed.marks, tick)), l.w, grid == 1 and 3 or 1.5, GRID[grid] or GRID[0])
+  end
+  l.grid.done()
+  local events = ed.mode == "events"
+  l.notes:SetActive(not events)
+  ed.ev.group:SetActive(events)
+  if events then Ev.draw(ed, a, line, from, to) else drawNotes(a, line, from, to) end
   local box = ed.gesture and ed.gesture.box
   if box then l.box.put(box.x + box.w / 2, box.y + box.h / 2, box.w, box.h, { LIT[1], LIT[2], LIT[3], 0.2 }) end
   l.box.done()
@@ -451,59 +612,57 @@ end
 
 -- building ---------------------------------------------------------------------------------------------------------
 
-local function chips()
-  local key = (ed.s.line or "") .. #ed.doc.lines
-  if ed.chipsKey == key then return end
-  ed.chipsKey = key
-  if ed.chips then UE.Object.Destroy(ed.chips.gameObject) end
-  local c = ed.column
-  ed.chips = group(ed.canvas, "editor-chips")
-  local size, x = 76, c.x + 8
-  for i, line in ipairs(ed.doc.lines) do
-    button(ed.chips, x, c.top - size / 2 - 8, size, size, tostring(i), function()
-      ed.s.select({}, line.id)
-    end).light(line.id == ed.s.line)
-    x = x + size + 8
+-- rows of buttons under the tools, one shown at a time: { group, buttons } by name
+local function rows(canvas, y, w, h)
+  local made = {}
+  for _, kind in ipairs({ { "notes", ACTIONS.notes }, { "events", ACTIONS.events }, { "notes-idle", IDLE.notes },
+    { "events-idle", IDLE.events } }) do
+    local group = kit.group(canvas, "editor-actions")
+    made[kind[1]] = { group = group.gameObject, buttons = W.row(group, 10, y, w, h, kind[2]) }
   end
-  button(ed.chips, x, c.top - size / 2 - 8, size, size, { icon = "plus" }, function()
-    local ops, id = editor.addLine(ed.doc)
-    commit(ops)
-    ed.s.select({}, id)
-  end)
+  return made
 end
 
 local function build()
-  local canvas, W = kit.screen("editor", 100)
-  local H = 1080
-  local s = W / H > 1.8 and 0.55 or 0.62 -- a phone's stage is smaller, it's wider than high
-  local stageW, stageH = W * s, H * s
-  local low = H - TOP - stageH -- the strip under the stage
-  ed.canvas, ed.viewport = canvas, { 0, low / H, s, s }
+  local canvas, width = kit.screen("editor", 100)
+  local height = 1080
+  local s = width / height > 1.8 and 0.55 or 0.62 -- a phone's stage is smaller, it's wider than high
+  local stageW, stageH = width * s, height * s
+  local low = height - TOP - stageH -- the strip under the stage
+  ed.canvas, ed.viewport = canvas, { 0, low / height, s, s }
   ed.font = kit.scoreFont()
+  W.font = ed.font
   phigrospp.viewport(ed.viewport)
 
   -- the top bar
-  kit.rect(canvas, "editor-top", { 0, H - TOP }, { W, TOP }, BAR, { 0, 0 })
-  local y, h = H - TOP / 2, TOP - 16
-  button(canvas, 8, y, 110, h, { icon = "arrow-left" }, function() S.leave() end)
+  kit.rect(canvas, "editor-top", { 0, height - TOP }, { width, TOP }, BAR, { 0, 0 })
+  local y, h = height - TOP / 2, TOP - 16
+  W.button(canvas, 8, y, 110, h, { icon = "arrow-left" }, function() S.leave() end)
   ed.title = kit.text(canvas, "editor-title", ed.font, { 140, y }, { 0, 0 }, 36, 3, { 0, 0.5 }) -- MiddleLeft
   ed.dot = kit.rect(canvas, "editor-dot", { 0, y }, { 14, 14 }, WHITE, { 0, 0.5 })
-  ed.clock = kit.text(canvas, "editor-clock", ed.font, { 0, y }, { 0, 0 }, 30, 3, { 0, 0.5 }) -- MiddleLeft
-  ed.clock.color = DIM
-  local right = W - 8
+  local right = width - 8
   local function top(w, label, fn)
     right = right - w
-    local b = button(canvas, right, y, w, h, label, fn)
+    local b = W.button(canvas, right, y, w, h, label, fn)
     right = right - 8
     return b
   end
-  ed.snap = top(110, "1/4", function() ed.divisor = cycle(DIVISORS, ed.divisor) end)
+  ed.snap = top(110, "1/4", function() ed.divisor = W.cycle(editor.DIVISORS, ed.divisor) end)
   top(140, "Test", test)
-  ed.rateButton = top(130, "100%", function() ed.link.transport({ rate = cycle(RATES, want.rate) }) end)
+  ed.rateButton = top(130, "100%", function() ed.link.transport({ rate = W.cycle(RATES, want.rate) }) end)
   ed.play = top(110, { icon = "play" }, play)
-  ed.redo = top(110, { icon = "redo" }, function() ed.s.redo() end)
-  ed.undo = top(110, { icon = "undo" }, function() ed.s.undo() end)
-  ed.pair = top(260, "Pair", function() Pair.open(canvas, W, ed.font, ed.link) end)
+  ed.redo = top(110, { icon = "redo" }, function() step(1) end)
+  ed.undo = top(110, { icon = "undo" }, function() step(-1) end)
+  ed.pair = top(240, "Pair", function() Pair.open(canvas, width, ed.font, ed.link) end)
+  top(110, { icon = "menu" }, menu)
+  ed.modeButton = top(150, "Events", function()
+    ed.mode = ed.mode == "notes" and "events" or "notes"
+    ed.tool = "Pointer"
+    ed.s.select({})
+  end)
+  -- the title takes what the buttons leave, a long one is cut
+  ed.room = right - 140 - 30
+  ed.title.transform.sizeDelta, ed.title.horizontalOverflow, ed.title.verticalOverflow = { ed.room, 44 }, 0, 0
 
   -- under the stage: the timeline and the zoom, the tools, the selection's actions
   kit.rect(canvas, "editor-low", { 0, 0 }, { stageW, low }, BAR, { 0, 0 })
@@ -513,64 +672,72 @@ local function build()
   local tl = { w = stageW - 2 * zoomW - 3 * gap - 10, h = rh }
   local area = kit.rect(canvas, "editor-timeline", { 10, ty }, { tl.w, tl.h }, PANEL, { 0, 0.5 })
   area.gameObject:AddComponent(UE.UI.RectMask2D)
-  tl.ticks = pool(area.transform, "editor-tick")
+  tl.ticks = W.pool(area.transform, "editor-tick")
   kit.rect(area.transform, "editor-timeline-head", { tl.w / 2, tl.h / 2 }, { 3, tl.h }, LIT, { 0.5, 0.5 })
+  kit.rect(area.transform, "editor-clock-plate", { 0, tl.h / 2 }, { 210, tl.h }, { 0, 0, 0, 1 }, { 0, 0.5 })
+  ed.clock = kit.text(area.transform, "editor-clock", ed.font, { 12, tl.h / 2 }, { 0, 0 }, 26, 3, { 0, 0.5 })
+  ed.clock.color = DIM
   ed.timeline = tl
-  -- a drag scrubs: the lane follows the finger, the stage (slower to lay out) five times a second
   kit.touch(area, {
     began = function(x)
       tl.from, tl.t0 = x, clock.now()
       ed.link.transport({ playing = false })
     end,
-    moved = function(x)
-      ed.scrub = math.max(0, math.min(tl.t0 - (x - tl.from) / ed.zoom, ed.length))
-      if now() - (tl.at or 0) < 0.2 then return end
-      tl.at = now()
-      ed.link.transport({ at = ed.scrub })
-    end,
-    ended = function()
-      if ed.scrub then ed.link.transport({ at = ed.scrub }) end
-      ed.scrub = nil
-    end,
+    moved = function(x) scrub(tl.t0 - (x - tl.from) / ed.zoom) end,
+    ended = scrubbed,
   })
-  row(canvas, 20 + tl.w, ty, 2 * zoomW + gap, rh, { { icon = "minus" }, { icon = "plus" } }, {
-    function() ed.zoom = math.max(60, ed.zoom / 1.25) end,
-    function() ed.zoom = math.min(2000, ed.zoom * 1.25) end,
+  W.row(canvas, 20 + tl.w, ty, 2 * zoomW + gap, rh, {
+    { { icon = "minus" }, function() ed.zoom = math.max(60, ed.zoom / 1.25) end },
+    { { icon = "plus" }, function() ed.zoom = math.min(2000, ed.zoom * 1.25) end },
   })
-  local labels, fns = {}, {}
-  for i, tool in ipairs(TOOLS) do
-    labels[i], fns[i] = tool, function() ed.tool = tool end
+  local tools = {}
+  for i, tool in ipairs(TOOLS) do tools[i] = { tool, function() ed.tool = tool end } end
+  tools[#tools + 1] = { "Above", function() ed.above = not ed.above end }
+  local group = kit.group(canvas, "editor-tools")
+  ed.tools = { group = group.gameObject, buttons = W.row(group, 10, ty - rh - gap, stageW - 20, rh, tools) }
+  local layers = { { "Pointer", function() ed.tool = "Pointer" end }, { "Erase", function() ed.tool = "Erase" end } }
+  for layer = 0, editor.LAYERS - 1 do
+    layers[#layers + 1] = { "Layer " .. layer, function() ed.layer = layer end }
   end
-  labels[#labels + 1], fns[#fns + 1] = "Above", function() ed.above = not ed.above end
-  ed.tools = row(canvas, 10, ty - rh - gap, stageW - 20, rh, labels, fns)
-  local actions = group(canvas, "editor-actions")
-  labels, fns = {}, {}
-  for i, a in ipairs(ACTIONS) do labels[i], fns[i] = a[1], a[2] end
-  row(actions, 10, ty - 2 * (rh + gap), stageW - 20, rh, labels, fns)
-  ed.actions = actions.gameObject
+  group = kit.group(canvas, "editor-layers")
+  ed.layers = { group = group.gameObject, buttons = W.row(group, 10, ty - rh - gap, stageW - 20, rh, layers) }
+  ed.actions = rows(canvas, ty - 2 * (rh + gap), stageW - 20, rh)
 
-  -- the column of the lines, the lane under their chips
-  local c = { x = stageW, w = W - stageW, top = H - TOP }
-  ed.column = c
+  -- the column of the lines, the lane under the line's bar
+  local c = { x = stageW, w = width - stageW, top = height - TOP }
   kit.rect(canvas, "editor-column", { c.x, 0 }, { c.w, c.top }, BAR, { 0, 0 })
+  local size = 76
+  local by = c.top - size / 2 - 8
+  W.button(canvas, c.x + 8, by, size, size, { icon = "left" }, nextLine(-1))
+  ed.lineButton = W.button(canvas, c.x + size + 16, by, c.w - 2 * size - 40, size, "Line", lineMenu)
+  W.button(canvas, c.x + c.w - size - 8, by, size, size, { icon = "right" }, nextLine(1))
   local l = { w = c.w - 16, h = c.top - 108 }
   l.ux = l.w / (2 * SPAN)
-  local lane = kit.rect(canvas, "editor-lane", { c.x + 8, 8 }, { l.w, l.h }, PANEL, { 0, 0 })
-  lane.gameObject:AddComponent(UE.UI.RectMask2D)
-  local t = lane.transform
-  kit.rect(t, "editor-lane-middle", { l.w / 2, l.h / 2 }, { 1.5, l.h }, { 1, 1, 1, 0.12 }, { 0.5, 0.5 })
+  local box = kit.rect(canvas, "editor-lane", { c.x + 8, 8 }, { l.w, l.h }, PANEL, { 0, 0 })
+  box.gameObject:AddComponent(UE.UI.RectMask2D)
+  local t = box.transform
+  l.grid = W.pool(t, "editor-grid")
+  local notesGroup = kit.group(t, "editor-notes")
+  l.notes = notesGroup.gameObject
+  kit.rect(notesGroup, "editor-lane-middle", { l.w / 2, l.h / 2 }, { 1.5, l.h }, { 1, 1, 1, 0.12 }, { 0.5, 0.5 })
   for _, side in ipairs({ -1, 1 }) do
     local x = l.w / 2 + side * EDGE * l.ux
-    kit.rect(t, "editor-lane-edge", { x, l.h / 2 }, { 1.5, l.h }, { 1, 1, 1, 0.35 }, { 0.5, 0.5 })
+    kit.rect(notesGroup, "editor-lane-edge", { x, l.h / 2 }, { 1.5, l.h }, { 1, 1, 1, 0.35 }, { 0.5, 0.5 })
   end
-  l.grid, l.bodies, l.marks, l.heads, l.box = pool(t, "editor-grid"), pool(t, "editor-body"), pool(t, "editor-mark"),
-    pool(t, "editor-note"), pool(t, "editor-box")
-  kit.rect(t, "editor-lane-head", { l.w / 2, l.h * HEAD }, { l.w, 3 }, LIT, { 0.5, 0.5 })
+  l.bodies, l.marks, l.heads = W.pool(notesGroup, "editor-body"), W.pool(notesGroup, "editor-mark"),
+    W.pool(notesGroup, "editor-note")
   ed.lane = l
-  kit.touch(lane, gestures)
+  Ev.build(ed, t, l)
+  l.box = W.pool(t, "editor-box")
+  kit.rect(t, "editor-lane-head", { l.w / 2, l.h * HEAD }, { l.w, 3 }, LIT, { 0.5, 0.5 })
+  kit.touch(box, lane)
 end
 
 -- each frame ---------------------------------------------------------------------------------------------------------
+
+local function light(row, lit)
+  for i, b in ipairs(row.buttons) do b.light(lit(i)) end
+end
 
 -- everything is drawn again only when something it shows changed
 local function draw()
@@ -578,29 +745,41 @@ local function draw()
   t = ed.scrub or t
   local box = ed.gesture and ed.gesture.box
   local pair = Pair.label(ed.link.state())
-  local key = ("%.5f %s %g %d %g %d %s %s %s %s %s"):format(t, want.run, want.rate, ed.divisor, ed.zoom, ed.version,
-    ed.tool, ed.above, ed.o.unsaved, box and box.w .. box.h or "", pair)
-  chips()
+  local line, i = active()
+  local name = line.id and ((line.name or "") ~= "" and line.name or ("Line %d"):format(i)) .. (" (%d of %d)"):format(i,
+    #ed.doc.lines) or "New line"
+  local key = ("%.5f %s %g %d %g %d %s %s %s %s %s %s %d %d %s %d"):format(t, want.run, want.rate, ed.divisor, ed.zoom,
+    ed.version, ed.tool, ed.above, ed.o.unsaved, box and box.w .. box.h or "", pair, ed.mode, ed.layer, ed.xgrid, name,
+    ed.history.at)
   pressing()
   if key == ed.key then return end
   ed.key, ed.t, ed.length = key, t, length
   ed.marks = tempo(ed.doc.bpm)
   local m = ed.doc.meta
   ed.title.text = m.title ~= "" and m.title or "Untitled"
-  local after = 140 + ed.title.preferredWidth + 16
+  local after = 140 + math.min(ed.title.preferredWidth, ed.room) + 16
   ed.dot.transform.anchoredPosition = { after, ed.dot.transform.anchoredPosition.y }
   ed.dot.enabled = ed.o.unsaved == true
-  ed.clock.transform.anchoredPosition = { after + 30, ed.clock.transform.anchoredPosition.y }
   ed.clock.text = seconds(t) .. " / " .. seconds(length)
   ed.play.icon.sprite = kit.icon(want.run and "pause" or "play")
   ed.rateButton.text.text = ("%d%%"):format(want.rate * 100)
   ed.pair.text.text = pair
   ed.snap.text.text = "1/" .. ed.divisor
+  ed.lineButton.text.text = name
+  ed.modeButton.text.text = ed.mode == "notes" and "Events" or "Notes"
   ed.undo.light(false, not ed.s.canUndo())
   ed.redo.light(false, not ed.s.canRedo())
-  for i, tool in ipairs(TOOLS) do ed.tools[i].light(ed.tool == tool) end
-  ed.tools[#TOOLS + 1].text.text = ed.above and "Above" or "Under"
-  ed.actions:SetActive(next(ed.s.selection) ~= nil)
+  local events = ed.mode == "events"
+  ed.tools.group:SetActive(not events)
+  ed.layers.group:SetActive(events)
+  light(ed.tools, function(k) return TOOLS[k] == ed.tool end)
+  ed.tools.buttons[#TOOLS + 1].text.text = ed.above and "Above" or "Under"
+  light(ed.layers, function(k)
+    return k == 1 and ed.tool == "Pointer" or k == 2 and ed.tool == "Erase" or k - 3 == ed.layer
+  end)
+  local shown = ed.mode .. (next(ed.s.selection) and "" or "-idle")
+  for kind, row in pairs(ed.actions) do row.group:SetActive(kind == shown) end
+  ed.actions["notes-idle"].buttons[#IDLE.notes].text.text = X_NAMES[ed.xgrid]
   drawTimeline()
   drawLane()
 end
@@ -631,7 +810,7 @@ end)
 -- and committed(ops) for each step
 function S.open(o, left, e)
   local doc = o.doc
-  -- the selection keeps the notes still on the line edited
+  -- the selection keeps the notes and events still on the line edited
   local function changed(dirty)
     ed.version = ed.version + 1
     for id in pairs(dirty) do ed.stale[id] = true end
@@ -641,15 +820,28 @@ function S.open(o, left, e)
       ed.s.cancel()
     end
     local here = {}
-    for _, n in ipairs(active().notes) do here[n.id] = true end
+    for _, id in ipairs(ed.s.line and editor.selectAll(ed.doc, ed.s.line) or {}) do here[id] = true end
     for id in pairs(ed.s.selection) do
       if not here[id] then ed.s.selection[id] = nil end
     end
   end
+  -- each step named in the history, undone and redone as the session does it
+  local function heard(ops)
+    local h = ed.history
+    if ed.stepping then
+      h.at = h.at + ed.stepping
+    else
+      for k = #h, h.at + 1, -1 do h[k] = nil end
+      h.at = h.at + 1
+      h[h.at] = ed.label or "Edit"
+    end
+    e.committed(ops)
+  end
   ed = { o = o, doc = doc, stale = {}, shape = shapeOf(doc), t = 0, length = 0, divisor = 4, zoom = 300,
-    tool = "Pointer", above = true, left = left, version = 0, longest = setmetatable({}, { __mode = "k" }),
-    link = e.link, flush = e.flush, changed = changed, heard = e.committed }
-  ed.s = editor.session(doc, changed, e.committed)
+    tool = "Pointer", above = true, left = left, version = 0, mode = "notes", layer = 0, xgrid = 2, fingers = {},
+    history = { at = 0 }, link = e.link, flush = e.flush, changed = changed, heard = heard,
+    folder = P.dir(doc.id):sub(1, -2), commit = commit, tick = playhead, step = step }
+  ed.s = editor.session(doc, changed, heard)
   build()
   -- a linked stage takes the playback as it is, an unlinked one starts paused at 0
   want.dirty = true
@@ -675,8 +867,13 @@ function S.remote(ops) ed.s.remote(ops) end
 function S.replace(doc)
   ed.doc = doc
   ed.s = editor.session(doc, ed.changed, ed.heard)
-  ed.shape, ed.stale, ed.chipsKey = nil, { [""] = true }, nil
+  ed.shape, ed.stale, ed.history = nil, { [""] = true }, { at = 0 }
   ed.version = ed.version + 1
+end
+
+-- a file of the project came through the link: the stage shows it once laid out again
+function S.filed()
+  if ed then ed.shape, ed.stale[""] = nil, true end
 end
 
 on("leave", function()

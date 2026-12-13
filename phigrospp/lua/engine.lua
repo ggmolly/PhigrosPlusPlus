@@ -226,21 +226,29 @@ local asked = {} -- the options of the dialogs asked for outside of a coroutine,
 local MENUS = { ChapterSelector = true, SongSelector = true }
 
 -- a tile of a dialog's grid: a plate to tap, an icon over a label and a note. returns what repaints it, lit in its
--- colour while cell.on() says so
+-- colour while cell.on() says so. without an icon, the label (and its note) is centered and takes the colour
 local function tile(parent, font, cell, pos, size)
   local ui = phigrospp.ui
   local plate = ui.rect(parent, "phigrospp-dialog-tile", pos, size, { 1, 1, 1, 1 }, { 0, 0 })
   ui.tappable(plate, cell.tap)
-  local icon = ui.rect(plate.transform, "Icon", { size[1] / 2, size[2] - 14 }, { 76, 76 }, cell.colour, { 0.5, 1 })
-  icon.sprite = cell.icon
-  local label = ui.text(plate.transform, "Label", font, { size[1] / 2, 46 }, { size[1], 36 }, 30, 4, { 0.5, 0 })
-  local note = ui.text(plate.transform, "Note", font, { size[1] / 2, 12 }, { size[1], 30 }, 24, 4, { 0.5, 0 })
+  local block, icon = cell.note and 82 or 36, nil -- block: the label with the note under it
+  local low = (size[2] - block) / 2
+  if cell.icon then
+    icon = ui.rect(plate.transform, "Icon", { size[1] / 2, size[2] - 14 }, { 76, 76 }, cell.colour, { 0.5, 1 })
+    icon.sprite, low, block = cell.icon, 0, 82
+  end
+  local label = ui.text(plate.transform, "Label", font, { size[1] / 2, low + block - 36 }, { size[1], 36 }, 30, 4,
+    { 0.5, 0 })
+  local note = cell.note and ui.text(plate.transform, "Note", font, { size[1] / 2, low + 12 }, { size[1], 30 }, 24, 4,
+    { 0.5, 0 })
   label.text = cell.label
   return function()
     local lit = cell.on()
     local dark = ui.colours.dark -- what's drawn on a lit tile
-    plate.color, icon.color = lit and cell.colour or { 1, 1, 1, 0.08 }, lit and dark or cell.colour
-    label.color, note.color, note.text = lit and dark or { 1, 1, 1, 1 }, lit and dark or { 1, 1, 1, 0.6 }, cell.note()
+    plate.color = lit and cell.colour or { 1, 1, 1, 0.08 }
+    if icon then icon.color = lit and dark or cell.colour end
+    label.color = lit and dark or icon and { 1, 1, 1, 1 } or cell.colour
+    if note then note.color, note.text = lit and dark or { 1, 1, 1, 0.6 }, cell.note() end
   end
 end
 
@@ -589,10 +597,11 @@ phigrospp.ui = {
   -- { icon = a Sprite, label =, colour =, tap = what a tap runs, on = whether it's lit and note = the text under
   -- its label, both functions asked every frame } in rows grid.height high, grid.about = a function asked every frame
   -- for the card under the grid { icon =, colour =, label =, note =, text = } (no = false only, it's where no would
-  -- be), input = a text box's placeholder, its text returned after the choice, progress = a function returning how
-  -- much is done (0 to 1) and the message, a bar redrawn every frame }. called from a coroutine (a button's function
-  -- is one), it waits for the loading screen to go and returns whether yes was picked. called from anywhere else, it
-  -- waits for a menu without another dialog, then runs options.done(yes, input) if given
+  -- be), input = a text box's placeholder, its text returned after the choice (value = its text to start from),
+  -- progress = a function returning how much is done (0 to 1) and the message, a bar redrawn every frame }. called
+  -- from a coroutine (a button's function is one), it waits for the loading screen to go and returns whether yes was
+  -- picked. called from anywhere else, it waits for a menu without another dialog, then runs options.done(yes, input)
+  -- if given
   confirm = function(options)
     local waiting, main = coroutine.running()
     if main then
@@ -674,9 +683,10 @@ phigrospp.ui = {
         return text
       end
       field = area.gameObject:AddComponent(UE.UI.InputField)
-      field.textComponent, field.lineType = line("Text", { 1, 1, 1, 1 }), 1 -- MultiLineSubmit
+      -- MultiLineNewline or MultiLineSubmit
+      field.textComponent, field.lineType = line("Text", { 1, 1, 1, 1 }), options.lines and 2 or 1
       local hint = line("Placeholder", { 1, 1, 1, 0.4 })
-      hint.text, field.placeholder = options.input, hint
+      hint.text, field.placeholder, field.text = options.input, hint, options.value or ""
       height = height + GAP + INPUT
     end
     if options.progress then

@@ -362,6 +362,59 @@ phigrospp.charts = {
   end,
 }
 
+-- the older info.txt names a manifest's keys its own way
+local TXT = { Chart = "chart", Music = "music", Song = "music", Image = "illustration", Picture = "illustration",
+  AspectRatio = "aspectRatio", BackgroundDim = "backgroundDim" }
+-- a double-quoted yaml string's escapes: these, a code of 2, 4 or 8 hex digits, else the character itself
+local ESCAPES, HEX = { n = "\n", r = "\r", t = "\t", ["0"] = "\0" }, { x = 2, u = 4, U = 8 }
+
+-- a value of a yaml line as a string, nil for none or what isn't one (a list, a block): quoted, or bare up to a
+-- comment. a number or a boolean stays as written
+local function scalar(v)
+  local q, out, i = v:sub(1, 1), {}, 2
+  if q ~= '"' and q ~= "'" then
+    v = v:gsub("^#.*", ""):gsub("%s+#.*$", "")
+    if v:find("^[%[{|>&*!%%@`]") or v == "" or v == "~" or v:lower() == "null" then return end
+    return v
+  end
+  while true do
+    local c = v:sub(i, i)
+    if c == "" then return end
+    if c == q and (q == '"' or v:sub(i + 1, i + 1) ~= "'") then break end
+    if c == "'" then
+      i = i + 1 -- two are one
+    elseif c == "\\" and q == '"' then
+      local e = v:sub(i + 1, i + 1)
+      local n = HEX[e]
+      local code = n and tonumber(v:sub(i + 2, i + 1 + n):match("^%x+$") or "", 16)
+      if n and not code then return end
+      c, i = n and utf8.char(code) or ESCAPES[e] or e, i + 1 + (n or 0)
+    end
+    out[#out + 1], i = c, i + 1
+  end
+  if v:find("^%s*$", i + 1) or v:find("^%s+#", i + 1) then return table.concat(out) end
+end
+
+-- a .pez's manifest: info.yml's `key: value` lines (at times a json object instead), else the older info.txt's
+-- `Key: value` lines, read as Phira does
+function phigrospp.charts.manifest(pez)
+  local files = phigrospp.unzip(pez, function(path) return path == "info.yml" or path == "info.txt" end)
+  local yml = files["info.yml"] and files["info.yml"]:gsub("^\239\187\191", "")
+  if yml and yml:find("^%s*{") then return json.decode(yml) end
+  local info = {}
+  for line in (yml or files["info.txt"] or error("its .pez has no info.yml", 0)):gmatch("[^\r\n]+") do
+    if yml then
+      local key, value = line:match("^([%w_]+)%s*:(.*)$")
+      if key and (value == "" or value:find("^%s")) then info[key] = scalar(value:match("^%s*(.-)%s*$")) end
+    else
+      local key, value = line:match("^(.-): (.*)$")
+      key = key and TXT[key:match("^%s*(.-)%s*$")]
+      if key then info[key] = value end
+    end
+  end
+  return info
+end
+
 -- the song or chapter an asset key of the game is about, and which of its files: Assets/Tracks/<id>/music.wav,
 -- .../Illustration[Blur|LowRes].jpg, Assets/Tracks/#ChapterCover/<code>[Blur].jpg
 local function asset(key)

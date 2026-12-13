@@ -36,15 +36,17 @@ pub const Frame = extern struct {
     left: [*c]Chart,
     fresh: bool,
     floats: usize, // of chart.frame
-    // the chart's time in seconds, the play area's share of the screen's width and the stage's share of its height
+    // the chart's time in seconds, the play area's share of the stage's width and where the stage is on the screen
+    // (x, y, width, height from 0 to 1 from its bottom left)
     time: f32,
     area: f32,
-    stage: f32,
+    stage: [4]f32,
 };
 
-// where a frame with effects is drawn on a screen: the stage's rows down from the top and how many, the columns left
-// of the play area, and whether the passes start boxed in it (then what they leave of their targets is the screen)
-pub const Place = extern struct { top: c_int, rows: c_int, left: c_int, boxed: bool };
+// where a frame with effects is drawn on a screen, in pixels: the stage's first column and row from the bottom left,
+// its rows from the top, its size, the columns each side of the play area in it, and whether the passes start boxed in
+// it (then what they leave of their targets is the screen)
+pub const Place = extern struct { x: c_int, y: c_int, top: c_int, columns: c_int, rows: c_int, left: c_int, boxed: bool };
 // the most shaders, effects or uniforms of an effect a chart may have, so every count and sum fits a c int
 const MOST = 1 << 20;
 
@@ -64,7 +66,7 @@ var shared: struct {
     floats: usize = 0,
     time: f32 = 0,
     area: f32 = 0,
-    stage: f32 = 0,
+    stage: [4]f32 = .{ 0, 0, 1, 1 },
 } = .{};
 // the render thread has something to do: a chart to build or free, or effects on. all it reads otherwise
 var pending: std.atomic.Value(bool) = .init(false);
@@ -136,12 +138,21 @@ pub fn order(f: *const Frame) c_int {
     return count;
 }
 
-// zoomed out, the stage is a band across the screen's middle (phigrospp.zoom), the play area a column across it
+fn pixel(share: f32, size: c_int) c_int {
+    return @trunc(share * @as(f32, @floatFromInt(size)) + 0.5);
+}
+
+// the stage is the screen, a band across its middle zoomed out (phigrospp.zoom) or a part of it (phigrospp.viewport),
+// the play area a column across the stage
 pub fn place(f: *const Frame, width: c_int, height: c_int) Place {
     const ch: *const Chart = f.chart;
-    const top: c_int = @trunc(@as(f32, @floatFromInt(height)) * (1 - f.stage) / 2 + 0.5);
-    const left: c_int = @trunc(@as(f32, @floatFromInt(width)) * (1 - f.area) / 2 + 0.5);
-    return .{ .top = top, .left = left, .rows = height - 2 * top, .boxed = left > 0 and !ch.effects[named(ch, ch.frame[@intCast(ch.order[0])]).?].global };
+    const s = f.stage;
+    const x = pixel(s[0], width);
+    const y = pixel(s[1], height);
+    const columns = pixel(s[0] + s[2], width) - x;
+    const rows = pixel(s[1] + s[3], height) - y;
+    const left = pixel((1 - f.area) / 2, columns);
+    return .{ .x = x, .y = y, .top = height - y - rows, .columns = columns, .rows = rows, .left = left, .boxed = left > 0 and !ch.effects[named(ch, ch.frame[@intCast(ch.order[0])]).?].global };
 }
 
 // what sends a chart's frames to the render thread. it owns the chart it makes until it hands it over
@@ -174,9 +185,9 @@ fn gc(L: ?*lua.lua_State) callconv(.c) c_int {
     return 0;
 }
 
-// handle:frame(time, values, n, area, stage): the chart's time in seconds, its effects on as the n floats at values
-// (stage:uniforms of coo: for each its index, then its uniforms' floats), the play area's share of the screen's width
-// and the stage's of its height
+// handle:frame(time, values, n, area, x, y, width, height): the chart's time in seconds, its effects on as the n floats
+// at values (stage:uniforms of coo: for each its index, then its uniforms' floats), the play area's share of the
+// stage's width and where the stage is on the screen (from 0 to 1 from its bottom left)
 fn frame(L: ?*lua.lua_State) callconv(.c) c_int {
     const h = api.check(L, 1, Handle, HANDLE);
     const time: f32 = @floatCast(lua.luaL_checknumber(L, 2));
@@ -184,7 +195,8 @@ fn frame(L: ?*lua.lua_State) callconv(.c) c_int {
     const values: ?[*]const f32 = @ptrCast(@alignCast(lua.lua_touserdata(L, 3)));
     const n = lua.luaL_checkinteger(L, 4);
     const area: f32 = @floatCast(lua.luaL_checknumber(L, 5));
-    const stage: f32 = @floatCast(lua.luaL_checknumber(L, 6));
+    var stage: [4]f32 = undefined;
+    for (&stage, 6..) |*v, i| v.* = @floatCast(lua.luaL_checknumber(L, @intCast(i)));
     if (!(n >= 0 and n <= h.capacity)) return lua.luaL_argerror(L, 4, "more values than the effects have");
     const floats: usize = @intCast(n);
     _ = std.c.pthread_mutex_lock(&lock);
