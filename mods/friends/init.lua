@@ -114,10 +114,14 @@ end
 
 local heard = {} -- what the server says, by its t
 
+-- the player's points moved: mods/points.lua tells it
+function heard.points(m) phigrospp.emit("points", m.points, m.rank, true) end
+
 -- what was said while the connection was down went just before
 function heard.welcome(m)
   F.me = m.player
   status()
+  if m.points then phigrospp.emit("points", m.points, m.rank, false) end -- servers before points send none
   -- a play the server forgot since it was told lost its first frames: it's told again without any
   if play and play.told and not m.playing then
     tellPlay()

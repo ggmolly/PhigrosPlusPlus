@@ -9,7 +9,7 @@ local ROW, STEP, MORE = 88, 104, 10 -- a row's height, from a row to the next, r
 local WHITE, BLACK, DIM = { 1, 1, 1, 1 }, { 0, 0, 0, 1 }, { 1, 1, 1, 0.5 }
 
 local canvas, font, screen
-local verified, points = false, false
+local verified, points = false, true
 local shortcuts -- the last tab kit.shortcut made on this chapter screen, and how many there are
 
 -- a copy of a tab of the chapter screen showing a Lucide icon
