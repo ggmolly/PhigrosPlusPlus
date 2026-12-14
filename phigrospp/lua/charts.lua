@@ -756,9 +756,10 @@ hook(CS.ChapterSelector, "LoadSongSelector", {
 -- records --------------------------------------------------------------------------------------------------------
 
 -- what the player did with our songs, kept by Phigros++ since the game's save can't: { records = { ["<id>.<level>"] =
--- { score, accuracy, fc } }, bought = { [id] = true } }
+-- { score, accuracy, fc } }, bought = { [id] = true }, last = { [chapter code] = index of the song last selected } }
 local PROGRESS = DIR .. "/progress.lua"
 local progress = IO.File.Exists(PROGRESS) and load(phigrospp.read(PROGRESS))() or { records = {}, bought = {} }
+progress.last = progress.last or {}
 
 local function saveProgress()
   local lines = { "return { records = {" }
@@ -767,6 +768,8 @@ local function saveProgress()
   end
   lines[#lines + 1] = "}, bought = {"
   for id in pairs(progress.bought) do lines[#lines + 1] = ("  [%q] = true,"):format(id) end
+  lines[#lines + 1] = "}, last = {"
+  for code, index in pairs(progress.last) do lines[#lines + 1] = ("  [%q] = %d,"):format(code, index) end
   lines[#lines + 1] = "} }"
   phigrospp.write(PROGRESS, table.concat(lines, "\n"))
 end
@@ -836,6 +839,15 @@ for _, method in ipairs({ "SaveBool", "SaveInt", "SaveFloat", "SaveString" }) do
           return true
         end
       end
+      local code = key:match("^NowSong(.+)")
+      if byCode[code] then
+        -- the song screen reopens on this song as it does in the game's chapters
+        if progress.last[code] ~= value then
+          progress.last[code] = value
+          saveProgress()
+        end
+        return true
+      end
       return names(key, true) or names(value)
     end,
   })
@@ -843,6 +855,8 @@ end
 
 hook(SaveManagement, "LoadInt", {
   after = function(key, _, index)
+    local code = key:match("^NowSong(.+)")
+    if byCode[code] then return progress.last[code] end
     if key ~= "LastChapterSelectorIndex" or not cards then return end
     if reopen then return reopen end
     for i = index, index + #chapters do
