@@ -24,12 +24,13 @@ local function seated()
   return n
 end
 
--- the room's players as a party, and its page for a room without a password (a locked one says nothing of itself).
--- then the player's profile, or where to get phigros++
+-- the room's players as a party, and its page and a Join opening it (web/server/routes/_discord) for a room without
+-- a password (a locked one says nothing of itself). then the player's profile, or where to get phigros++
 local function links(status)
   if room then
     status.party = { id = room.id, size = seated(), max = ROOM_PLAYERS }
     if not room.locked then
+      status.party.join = room.id
       table.insert(status.buttons, 1, { label = "Watch the room", url = phigrospp.site .. "/rooms/" .. room.id })
     end
   end

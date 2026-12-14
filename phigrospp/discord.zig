@@ -38,6 +38,8 @@ const Sdk = struct {
     Discord_Activity_SetAssets: Part,
     Discord_Activity_SetTimestamps: Part,
     Discord_Activity_SetParty: Part,
+    Discord_Activity_SetSecrets: Part,
+    Discord_Activity_SetSupportedPlatforms: Size,
     Discord_Activity_AddButton: Part,
     Discord_ActivityButton_Init: Method,
     Discord_ActivityButton_Drop: Method,
@@ -48,6 +50,9 @@ const Sdk = struct {
     Discord_ActivityParty_SetId: Value,
     Discord_ActivityParty_SetCurrentSize: Size,
     Discord_ActivityParty_SetMaxSize: Size,
+    Discord_ActivitySecrets_Init: Method,
+    Discord_ActivitySecrets_Drop: Method,
+    Discord_ActivitySecrets_SetJoin: Value,
     Discord_ActivityAssets_Init: Method,
     Discord_ActivityAssets_Drop: Method,
     Discord_ActivityAssets_SetLargeImage: Text,
@@ -112,7 +117,8 @@ fn buttons(L: ?*lua.lua_State, activity: *Object) void {
     }
 }
 
-// the group the player is in, { id, size, max }: discord shows "(size of max)"
+// the group the player is in, { id, size, max, join }: discord shows "(size of max)", and with join a Join that opens
+// the mobile link set in discord's developer portal, join being its secret
 fn party(L: ?*lua.lua_State, activity: *Object) void {
     _ = lua.lua_getfield(L, 2, "party");
     if (lua.lua_type(L, -1) != lua.LUA_TTABLE) return;
@@ -123,6 +129,14 @@ fn party(L: ?*lua.lua_State, activity: *Object) void {
     sdk.Discord_ActivityParty_SetId(&group, field(L, -1, "id"));
     sdk.Discord_Activity_SetParty(activity, &group);
     sdk.Discord_ActivityParty_Drop(&group);
+    const join = field(L, -2, "join");
+    if (join.size == 0) return;
+    var secrets: Object = .{};
+    sdk.Discord_ActivitySecrets_Init(&secrets);
+    sdk.Discord_ActivitySecrets_SetJoin(&secrets, join);
+    sdk.Discord_Activity_SetSecrets(activity, &secrets);
+    sdk.Discord_ActivitySecrets_Drop(&secrets);
+    sdk.Discord_Activity_SetSupportedPlatforms(activity, 16); // Discord_ActivityGamePlatforms_Android
 }
 
 fn time(L: ?*lua.lua_State, set: Time, self: *Object, name: [*:0]const u8) bool {

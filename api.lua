@@ -1140,15 +1140,16 @@ function phigrospp.feature(name) end
 ---it. Discord takes 5 every 20 seconds: the built-in Discord status (`mods/presence.lua`) already sends one, so a mod
 ---only calls this to show something else. Times are Unix seconds: from `start` it counts up, to `ends` down. `name`
 ---is what the player plays, "Phigros++" when not given. Up to 2 `buttons` link to pages (others see them, the player
----doesn't), a `party` shows "(size of max)".
+---doesn't), a `party` shows "(size of max)", and with `join` a Join that opens
+---`https://phigros.tools/_discord/join?secret=<join>` on Android (the room's page when it's a room's id).
 ---```lua
 ---phigrospp.presence({ details = "Glaciaxion", state = "IN Lv.12", start = os.time() })
 ---phigrospp.presence({ details = "Editing a chart", image = "https://example.com/cover.png", imageText = "My chart" })
----phigrospp.presence({ details = "In a room", party = { id = "abc", size = 3, max = 8 },
+---phigrospp.presence({ details = "In a room", party = { id = "abc", size = 3, max = 8, join = "abc" },
 ---  buttons = { { label = "Watch the room", url = "https://phigros.tools/rooms/abc" } } })
 ---phigrospp.presence(nil)
 ---```
----@param status { name?: string, details?: string, state?: string, start?: integer, ends?: integer, image?: string, imageText?: string, icon?: string, iconText?: string, buttons?: { label: string, url: string }[], party?: { id: string, size: integer, max: integer } }?
+---@param status { name?: string, details?: string, state?: string, start?: integer, ends?: integer, image?: string, imageText?: string, icon?: string, iconText?: string, buttons?: { label: string, url: string }[], party?: { id: string, size: integer, max: integer, join?: string } }?
 function phigrospp.presence(status) end
 
 ---Whether `phigrospp.presence` shows anything: false on iOS, without the Discord app, and in an app patched by an
