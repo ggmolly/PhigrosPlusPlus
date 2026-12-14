@@ -12,6 +12,7 @@ extern fn strchr(string: [*:0]const u8, char: c_int) ?[*]u8;
 const found_il2cpp = @import("phigrospp.zig").found_il2cpp;
 const gles = @import("gles.zig");
 const open_effects = @import("effects.zig").open_effects;
+const open_discord = @import("discord.zig").open_discord;
 
 // the linker picks the namespace of a library from the caller address, so the hooks below
 // call the linker directly with the real caller instead of going through libdl
@@ -127,6 +128,7 @@ pub fn boot_platform(root: [*]u8, size: usize) void {
 // the android helpers are in lua, through jni (phigrospp/lua/android.lua), but for charts' effects
 pub fn open_platform(L: ?*State) void {
     open_effects(L);
+    open_discord(L);
 }
 
 pub fn hook_code(code: ?*anyopaque, replace: ?*anyopaque, original: ?*?*anyopaque) c_int {

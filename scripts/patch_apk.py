@@ -1,7 +1,7 @@
 """usage: patch_apk.py <in.apk> <out.apk> <package> [<path in apk>=<file>...], copies an apk under another package
 (the providers named after it follow), named Phigros++ in the launcher with a ++ tab on its icon, opened by
-phigrospp:// links, with the files given put in and the store's signature left out. the other entries are copied byte
-for byte, keeping the build fast and reproducible"""
+phigrospp:// links, seeing the discord app, with the files given put in and the store's signature left out. the other
+entries are copied byte for byte, keeping the build fast and reproducible"""
 import io
 import re
 import struct
@@ -67,7 +67,7 @@ def manifest(data, package):
         if kind == 0x0180:  # resource ids of the first strings, the attribute names
             ids, idmap = struct.unpack_from(f"<{(chunk - 8) // 4}I", rest, at + 8), (at, at + chunk)
         elif element == "application":
-            inside = at + chunk
+            application, inside = at, at + chunk
         elif element == "activity":
             activity = at + chunk
         for attribute in range(at + 16 + first, at + 16 + first + attributes * step, step):
@@ -114,6 +114,10 @@ def manifest(data, package):
     # <profileable android:shell="true"/> first in <application>, so simpleperf can sample the game
     profileable = element("profileable", [(attribute("shell", SHELL_ATTRIBUTE), 0x12, 0xFFFFFFFF)])  # a boolean
     rest[inside:inside] = profileable
+    # the discord app, which the social sdk binds a service of (phigrospp/discord.zig), is hidden from apps since
+    # android 11 unless queried
+    if launcher:
+        rest[application:application] = element("queries", [], named("package", "com.discord"))
     rest[idmap[0]:idmap[1]] = struct.pack(f"<HHI{len(ids)}I", 0x0180, 8, 8 + 4 * len(ids), *ids)
 
     offsets, body = [], b""

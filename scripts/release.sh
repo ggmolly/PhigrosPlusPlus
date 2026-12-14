@@ -35,11 +35,13 @@ fi
 "$MOD/scripts/bundle.sh"
 mkdir -p "$MOD/out"
 cp "$MOD/build/libphigrospp.so" "$MOD/out/libphigrospp.so"
+cp "${DISCORD:?}/jni/arm64-v8a/libdiscord_partner_sdk.so" "$MOD/out/libdiscord_partner_sdk.so"
+cp "$MOD/build/discord.dex" "$MOD/out/discord.dex"
 # the bundle, its first line, and for the installer (patcher/) a manifest of what it patches the game with:
-# "phigros++ installer 2", then "version", "native", "games" (android's, the installer's platform) and
-# "lib <sha256> <size>" lines. the number is what the release needs of the installer, an older one asks to be updated:
-# 2 is an app opened by phigrospp:// links. and what phigros.tools patches the ios game with (scripts/build-ios.ts),
-# signed like the bundle
+# "phigros++ installer 3", then "version", "native", "games" (android's, the installer's platform) and
+# "lib", "sdk", "dex" lines (sha256 and size of libphigrospp.so, libdiscord_partner_sdk.so, discord.dex). the number is
+# what the release needs of the installer, an older one asks to be updated: 2 is an app opened by phigrospp:// links,
+# 3 has discord's sdk. and what phigros.tools patches the ios game with (scripts/build-ios.ts), signed like the bundle
 node -e '
   const crypto = require("crypto"), fs = require("fs");
   const [bundle, trusted, out, ios] = process.argv.slice(1);
@@ -51,10 +53,14 @@ node -e '
   const sign = (message) => Buffer.concat([crypto.sign(null, message, key), message]);
   const message = fs.readFileSync(bundle);
   const [, native, version, ...games] = message.subarray(0, message.indexOf(10)).toString().split(" ");
-  const lib = fs.readFileSync(`${out}/libphigrospp.so`);
+  const file = (name) => {
+    const data = fs.readFileSync(`${out}/${name}`);
+    return `${crypto.createHash("sha256").update(data).digest("hex")} ${data.length}`;
+  };
   const android = games.filter((game) => game.startsWith("android:")).map((game) => game.slice("android:".length));
-  const manifest = ["phigros++ installer 2", `version ${version}`, `native ${native}`, `games ${android.join(" ")}`,
-    `lib ${crypto.createHash("sha256").update(lib).digest("hex")} ${lib.length}`, ""].join("\n");
+  const manifest = ["phigros++ installer 3", `version ${version}`, `native ${native}`, `games ${android.join(" ")}`,
+    `lib ${file("libphigrospp.so")}`, `sdk ${file("libdiscord_partner_sdk.so")}`, `dex ${file("discord.dex")}`, ""]
+    .join("\n");
   fs.writeFileSync(`${out}/phigrospp.bundle`, sign(message));
   fs.writeFileSync(`${out}/phigrospp.version`, message.subarray(0, message.indexOf(10) + 1));
   fs.writeFileSync(`${out}/phigrospp.installer`, sign(Buffer.from(manifest)));

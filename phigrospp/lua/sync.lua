@@ -81,6 +81,8 @@ local function own() phigrospp.write(OWNER, profile.id .. "\t" .. tag()) end
 -- the player's name#number on phigros.tools, nil before they have a profile
 function phigrospp.tag() return profile and tag() end
 local function link() return ("%s/players/%s"):format(phigrospp.site, profile.id) end
+-- the page of the player's profile on phigros.tools, nil without one or while it's unlisted
+function phigrospp.profileLink() return profile and not unlisted() and link() or nil end
 
 local FIELDS = { "name", "intro", "avatar", "background", "unlisted" }
 

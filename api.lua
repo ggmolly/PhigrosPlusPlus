@@ -1136,6 +1136,26 @@ function phigrospp.pick(...) end
 ---@return boolean
 function phigrospp.feature(name) end
 
+---Shows a status on the player's Discord profile, through the Discord app of the device (nothing on iOS), nil clears
+---it. Discord takes 5 every 20 seconds: the built-in Discord status (`mods/presence.lua`) already sends one, so a mod
+---only calls this to show something else. Times are Unix seconds: from `start` it counts up, to `ends` down. `name`
+---is what the player plays, "Phigros++" when not given. Up to 2 `buttons` link to pages (others see them, the player
+---doesn't), a `party` shows "(size of max)".
+---```lua
+---phigrospp.presence({ details = "Glaciaxion", state = "IN Lv.12", start = os.time() })
+---phigrospp.presence({ details = "Editing a chart", image = "https://example.com/cover.png", imageText = "My chart" })
+---phigrospp.presence({ details = "In a room", party = { id = "abc", size = 3, max = 8 },
+---  buttons = { { label = "Watch the room", url = "https://phigros.tools/rooms/abc" } } })
+---phigrospp.presence(nil)
+---```
+---@param status { name?: string, details?: string, state?: string, start?: integer, ends?: integer, image?: string, imageText?: string, icon?: string, iconText?: string, buttons?: { label: string, url: string }[], party?: { id: string, size: integer, max: integer } }?
+function phigrospp.presence(status) end
+
+---Whether `phigrospp.presence` shows anything: false on iOS, without the Discord app, and in an app patched by an
+---installer without Discord's SDK.
+---@type boolean
+phigrospp.presenceAvailable = false
+
 ---Asks Android to keep the screen at this rate when idle, none for the fastest.
 ---```lua
 ---phigrospp.frameRate(120)
@@ -1814,6 +1834,13 @@ function language() end
 ---```
 ---@return string?
 function phigrospp.tag() end
+
+---The page of the player's profile on phigros.tools, nil without a profile or while it's unlisted.
+---```lua
+---print(phigrospp.profileLink()) --> https://phigros.tools/players/8f3a...
+---```
+---@return string?
+function phigrospp.profileLink() end
 
 ---Every chart the player has a record on, read from the save.
 ---```lua

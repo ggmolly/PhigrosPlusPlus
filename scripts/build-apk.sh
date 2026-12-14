@@ -17,8 +17,12 @@ python3 -I "$MOD/scripts/patch_libmain.py" "$MOD/build/libmain.so" "$MOD/build/l
 for apk in "$SRC"/*.apk; do
   name=$(basename "$apk")
   libs=()
-  [ "$name" != split_config.arm64_v8a.apk ] ||
-    libs=("$LIB/libmain.so=$MOD/build/libmain.patched.so" "$LIB/libphigrospp.so=$MOD/build/libphigrospp.so")
+  case $name in
+    base.apk) libs=("classes2.dex=$MOD/build/discord.dex") ;;
+    split_config.arm64_v8a.apk) libs=("$LIB/libmain.so=$MOD/build/libmain.patched.so"
+      "$LIB/libphigrospp.so=$MOD/build/libphigrospp.so"
+      "$LIB/libdiscord_partner_sdk.so=${DISCORD:?}/jni/arm64-v8a/libdiscord_partner_sdk.so") ;;
+  esac
   python3 -I "$MOD/scripts/patch_apk.py" "$apk" "$OUT/$name" "${PACKAGE:?}" "${libs[@]}"
 done
 

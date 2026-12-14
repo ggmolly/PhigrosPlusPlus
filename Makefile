@@ -7,6 +7,9 @@ IPA ?= ../apks/Phigros-ios-4.0.5/Phigros.ipa
 export PACKAGE := sh.molly.phigrosplusplus
 LIB := build/libphigrospp.so
 DEX := build/picker.dex
+# the discord social sdk's aar (discord's developer portal) unpacked: its library and classes go in the apk
+export DISCORD ?= ../sdks/aar
+DISCORD_DEX := build/discord.dex
 SPLIT := out/split_config.arm64_v8a.apk
 IOS := build/phigrospp.ios
 SOURCES := $(wildcard phigrospp/* phigrospp/lua/* phigrospp/shaders/* mods/* mods/*/* vendor/lua/* vendor/opus/*/* \
@@ -32,8 +35,13 @@ $(DEX): phigrospp/Picker.java
 		build/picker/phigrospp/*.class
 	mv build/picker/classes.dex $@
 
+# the library's JNI_OnLoad looks for webrtc's classes too
+$(DISCORD_DEX): $(DISCORD)/libs/discord_partner_sdk.jar $(DISCORD)/libs/libwebrtc.jar
+	$(ANDROID_BUILD_TOOLS)/*/d8 --release --min-api 26 --lib $(ANDROID_PLATFORMS)/*/android.jar --output build $^
+	mv build/classes.dex $@
+
 apk: $(SPLIT)
-$(SPLIT): $(LIB) scripts/build-apk.sh scripts/patch_libmain.py scripts/patch_apk.py $(wildcard $(APKS)/*.apk)
+$(SPLIT): $(LIB) $(DISCORD_DEX) scripts/build-apk.sh scripts/patch_libmain.py scripts/patch_apk.py $(wildcard $(APKS)/*.apk)
 	scripts/build-apk.sh $(APKS)
 
 # what patches the game's ipa, on phigros.tools too: the library for each ios game of phigrospp/GAMES and the names
@@ -88,7 +96,7 @@ profile:
 
 # the signed bundle, its version line, the lib, the installer's manifest and what patches the ios game in out/ (needs
 # the release key, see scripts/release.sh)
-release: $(LIB) $(IOS)
+release: $(LIB) $(IOS) $(DISCORD_DEX)
 	IPA=$(IPA) scripts/release.sh
 
 # a github release of phigrospp/VERSION with what release made, a pre-release for a beta (1.1.0-beta.1).
@@ -96,7 +104,8 @@ release: $(LIB) $(IOS)
 publish: release
 	v=$$(cat phigrospp/VERSION); case $$v in *-*) kind=--prerelease ;; *) kind=--latest ;; esac; \
 	gh release create v$$v out/phigrospp.bundle out/phigrospp.version out/phigrospp.installer \
-		out/libphigrospp.so out/phigrospp.ios api.lua --title "Phigros++ $$v" --generate-notes $$kind
+		out/libphigrospp.so out/libdiscord_partner_sdk.so out/discord.dex out/phigrospp.ios api.lua \
+		--title "Phigros++ $$v" --generate-notes $$kind
 
 # the wiki's Mod API page, from api.lua (which a release carries for mod authors' editors)
 api:

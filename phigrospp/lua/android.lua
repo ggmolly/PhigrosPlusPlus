@@ -166,6 +166,40 @@ function phigrospp.webp(bytes)
   return jpg
 end
 
+-- the player's discord status, nil clears it (phigrospp.discord, discord.zig). java loads the sdk's library so that its
+-- jni finds the sdk's classes, which the app has in classes2.dex. an app patched by an installer older than the sdk
+-- has neither, and without the discord app there's nothing to show it
+local DISCORD = 1581744158765220013 -- the application of phigros.tools' bot
+local discord
+
+do
+  JNI.PushLocalFrame(8)
+  local app = call(activity(), "getApplicationInfo", "()Landroid/content/pm/ApplicationInfo;")
+  local libs = JNI.GetStringField(app, JNI.GetFieldID(JNI.GetObjectClass(app), "nativeLibraryDir", "Ljava/lang/String;"))
+  local packages = call(activity(), "getPackageManager", "()Landroid/content/pm/PackageManager;")
+  local discordApp = call(packages, "getLaunchIntentForPackage", "(Ljava/lang/String;)Landroid/content/Intent;",
+    { jstring("com.discord") })
+  phigrospp.presenceAvailable = discordApp ~= 0 and CS.System.IO.File.Exists(libs .. "/libdiscord_partner_sdk.so")
+  JNI.PopLocalFrame(0)
+end
+
+function phigrospp.presence(status)
+  if not phigrospp.presenceAvailable then return end
+  if not discord then
+    JNI.PushLocalFrame(4)
+    local System = JNI.FindClass("java/lang/System")
+    JNI.CallStaticVoidMethod(System, JNI.GetStaticMethodID(System, "loadLibrary", "(Ljava/lang/String;)V"),
+      { jstring("discord_partner_sdk") })
+    local Init = JNI.FindClass("com/discord/socialsdk/DiscordSocialSdkInit")
+    JNI.CallStaticVoidMethod(Init, JNI.GetStaticMethodID(Init, "setEngineActivity", "(Landroid/app/Activity;)V"),
+      { { l = activity() } })
+    JNI.PopLocalFrame(0)
+    discord = phigrospp.discord
+    on("update", discord.run)
+  end
+  discord.presence(DISCORD, status)
+end
+
 -- android's file picker, showing the files of the mime types given: the picked file's bytes and name, nothing when
 -- the player backs out, nil and why when it can't be read. it waits for the player, so it's called from a coroutine
 -- (a button's function is one). the picker answers the Fragment of the bundle's picker.dex (Picker.java)

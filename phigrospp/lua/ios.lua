@@ -22,6 +22,10 @@ end
 
 function phigrospp.feature() return false end
 
+-- discord shows a game's status on ios only once the player linked their account to it
+phigrospp.presenceAvailable = false
+function phigrospp.presence() end
+
 -- other apps can't be opened by name on ios
 function phigrospp.launch() return false end
 
