@@ -1,12 +1,18 @@
 //! the player's discord status, through the social sdk's library. android.lua loads it from java first so that its
-//! jni finds the sdk's classes (classes2.dex), then everything here runs on the game's main thread
+//! jni finds the sdk's classes (classes2.dex), and it shows through the discord app. on ios it's next to phigros++
+//! (scripts/ipa.ts) and shows through the player's account, linked once (ios.lua). everything runs on the main thread
 const std = @import("std");
+const builtin = @import("builtin");
 const api = @import("coo").api;
 const lua = api.c;
 
 extern fn dlopen(path: [*:0]const u8, flags: c_int) ?*anyopaque;
 const RTLD_NOW = 2;
 const RTLD_NOLOAD = 4;
+const ios = builtin.os.tag == .ios;
+const LIBRARY = if (ios) "@executable_path/Frameworks/libdiscord_partner_sdk.dylib" else "libdiscord_partner_sdk.so";
+const BEARER = 1; // Discord_AuthorizationTokenType_Bearer
+const DISCONNECTED = 0; // Discord_Client_Status_Disconnected
 
 const Object = extern struct { handle: ?*anyopaque = null };
 const String = extern struct { ptr: [*]const u8, size: usize };
@@ -18,13 +24,38 @@ const Time = *const fn (self: *Object, value: u64) callconv(.c) void;
 const Part = *const fn (self: *Object, value: *Object) callconv(.c) void;
 const Value = *const fn (self: *Object, value: String) callconv(.c) void;
 const Size = *const fn (self: *Object, value: i32) callconv(.c) void;
+const Id = *const fn (self: *Object, id: u64) callconv(.c) void;
+const Authorized = *const fn (result: *Object, code: String, redirect: String, data: ?*anyopaque) callconv(.c) void;
+const Exchanged = *const fn (result: *Object, access: String, refresh: String, kind: i32, expires: i32, scopes: String, data: ?*anyopaque) callconv(.c) void;
+const Changed = *const fn (status: i32, err: i32, detail: i32, data: ?*anyopaque) callconv(.c) void;
 
 // the sdk's c functions (cdiscord.h), found by their names
 const Sdk = struct {
     Discord_RunCallbacks: *const fn () callconv(.c) void,
     Discord_Free: Free,
     Discord_Client_Init: Method,
-    Discord_Client_SetApplicationId: *const fn (self: *Object, id: u64) callconv(.c) void,
+    Discord_Client_SetApplicationId: Id,
+    Discord_Client_SetStatusChangedCallback: *const fn (self: *Object, changed: Changed, free: ?Free, data: ?*anyopaque) callconv(.c) void,
+    Discord_Client_SetTokenExpirationCallback: *const fn (self: *Object, expiring: Free, free: ?Free, data: ?*anyopaque) callconv(.c) void,
+    Discord_Client_GetDefaultPresenceScopes: *const fn (value: *String) callconv(.c) void,
+    Discord_Client_CreateAuthorizationCodeVerifier: Part,
+    Discord_AuthorizationCodeVerifier_Challenge: Part,
+    Discord_AuthorizationCodeVerifier_Verifier: Text,
+    Discord_AuthorizationCodeVerifier_Drop: Method,
+    Discord_AuthorizationCodeChallenge_Drop: Method,
+    Discord_AuthorizationArgs_Init: Method,
+    Discord_AuthorizationArgs_Drop: Method,
+    Discord_AuthorizationArgs_SetClientId: Id,
+    Discord_AuthorizationArgs_SetScopes: Value,
+    Discord_AuthorizationArgs_SetCodeChallenge: Part,
+    Discord_Client_Authorize: *const fn (self: *Object, args: *Object, done: Authorized, free: ?Free, data: ?*anyopaque) callconv(.c) void,
+    Discord_Client_GetToken: *const fn (self: *Object, id: u64, code: String, verifier: String, redirect: String, done: Exchanged, free: ?Free, data: ?*anyopaque) callconv(.c) void,
+    Discord_Client_RefreshToken: *const fn (self: *Object, id: u64, refresh: String, done: Exchanged, free: ?Free, data: ?*anyopaque) callconv(.c) void,
+    Discord_Client_RevokeToken: *const fn (self: *Object, id: u64, token: String, done: ?Done, free: ?Free, data: ?*anyopaque) callconv(.c) void,
+    Discord_Client_UpdateToken: *const fn (self: *Object, kind: i32, token: String, done: Done, free: ?Free, data: ?*anyopaque) callconv(.c) void,
+    Discord_Client_GetStatus: *const fn (self: *Object) callconv(.c) i32,
+    Discord_Client_Connect: Method,
+    Discord_Client_Disconnect: Method,
     Discord_Client_UpdateRichPresence: *const fn (self: *Object, activity: *Object, done: Done, free: ?Free, data: ?*anyopaque) callconv(.c) void,
     Discord_Client_ClearRichPresence: Method,
     Discord_ClientResult_Successful: *const fn (self: *Object) callconv(.c) bool,
@@ -68,6 +99,37 @@ const Sdk = struct {
 var sdk: Sdk = undefined;
 var client: Object = .{};
 var started = false;
+var application: u64 = 0;
+var verifier: Object = .{}; // the pkce secret of the authorization going on
+
+// what the sdk answered, handed to lua by run() as { kind, text, text, number }. the texts are the sdk's to free
+const Event = struct { kind: [*:0]const u8, a: ?String = null, b: ?String = null, n: i64 = 0 };
+var events: [8]Event = undefined;
+var queued: usize = 0;
+
+fn free(string: ?String) void {
+    if (string) |s| sdk.Discord_Free(@constCast(s.ptr));
+}
+
+fn tell(event: Event) void {
+    if (queued == events.len) {
+        free(event.a);
+        free(event.b);
+        return;
+    }
+    events[queued] = event;
+    queued += 1;
+}
+
+// tells a failure as { "failed", why }
+fn ok(result: *Object) bool {
+    defer sdk.Discord_ClientResult_Drop(result);
+    if (sdk.Discord_ClientResult_Successful(result)) return true;
+    var err: String = undefined;
+    sdk.Discord_ClientResult_Error(result, &err);
+    tell(.{ .kind = "failed", .a = err });
+    return false;
+}
 
 fn updated(result: *Object, _: ?*anyopaque) callconv(.c) void {
     if (!sdk.Discord_ClientResult_Successful(result)) {
@@ -147,21 +209,104 @@ fn time(L: ?*lua.lua_State, set: Time, self: *Object, name: [*:0]const u8) bool 
     return is != 0;
 }
 
+fn changed(status: i32, _: i32, _: i32, _: ?*anyopaque) callconv(.c) void {
+    tell(.{ .kind = "status", .n = status });
+}
+
+fn expiring(_: ?*anyopaque) callconv(.c) void {
+    tell(.{ .kind = "expiring" });
+}
+
+// start(application): loads the sdk, once
+fn start(L: ?*lua.lua_State) callconv(.c) c_int {
+    if (started) return 0;
+    const library = dlopen(LIBRARY, if (ios) RTLD_NOW else RTLD_NOW | RTLD_NOLOAD) orelse
+        return api.raise(L, "the Discord SDK isn't loaded");
+    inline for (@typeInfo(Sdk).@"struct".field_names) |name|
+        @field(sdk, name) = @ptrCast(@alignCast(std.c.dlsym(library, name) orelse
+            return api.raise(L, "the Discord SDK has no " ++ name)));
+    application = @bitCast(lua.luaL_checkinteger(L, 1));
+    sdk.Discord_Client_Init(&client);
+    sdk.Discord_Client_SetApplicationId(&client, application);
+    sdk.Discord_Client_SetStatusChangedCallback(&client, changed, null, null);
+    sdk.Discord_Client_SetTokenExpirationCallback(&client, expiring, null, null);
+    started = true;
+    return 0;
+}
+
+fn exchanged(result: *Object, access: String, renewal: String, _: i32, expires: i32, scopes: String, _: ?*anyopaque) callconv(.c) void {
+    free(scopes);
+    if (ok(result)) return tell(.{ .kind = "token", .a = access, .b = renewal, .n = expires });
+    free(access);
+    free(renewal);
+}
+
+fn authorized(result: *Object, code: String, redirect: String, _: ?*anyopaque) callconv(.c) void {
+    defer {
+        free(code);
+        free(redirect);
+        sdk.Discord_AuthorizationCodeVerifier_Drop(&verifier);
+    }
+    if (!ok(result)) return;
+    var secret: String = undefined;
+    sdk.Discord_AuthorizationCodeVerifier_Verifier(&verifier, &secret);
+    defer free(secret);
+    sdk.Discord_Client_GetToken(&client, application, code, secret, redirect, exchanged, null, null);
+}
+
+// link(): asks the player in the discord app (or a browser) for their account, then tells { "token", access, refresh,
+// seconds it lasts } or { "failed", why }
+fn link(_: ?*lua.lua_State) callconv(.c) c_int {
+    var args: Object = .{};
+    var challenge: Object = .{};
+    var scopes: String = undefined;
+    sdk.Discord_Client_CreateAuthorizationCodeVerifier(&client, &verifier);
+    sdk.Discord_AuthorizationCodeVerifier_Challenge(&verifier, &challenge);
+    sdk.Discord_Client_GetDefaultPresenceScopes(&scopes);
+    sdk.Discord_AuthorizationArgs_Init(&args);
+    sdk.Discord_AuthorizationArgs_SetClientId(&args, application);
+    sdk.Discord_AuthorizationArgs_SetScopes(&args, scopes);
+    sdk.Discord_AuthorizationArgs_SetCodeChallenge(&args, &challenge);
+    sdk.Discord_Client_Authorize(&client, &args, authorized, null, null);
+    sdk.Discord_AuthorizationArgs_Drop(&args);
+    sdk.Discord_AuthorizationCodeChallenge_Drop(&challenge);
+    free(scopes);
+    return 0;
+}
+
+fn checkstring(L: ?*lua.lua_State, at: c_int) String {
+    var len: usize = 0;
+    return .{ .ptr = lua.luaL_checklstring(L, at, &len), .size = len };
+}
+
+// refresh(token): a new access token for the refresh token, told as link() tells it
+fn refresh(L: ?*lua.lua_State) callconv(.c) c_int {
+    sdk.Discord_Client_RefreshToken(&client, application, checkstring(L, 1), exchanged, null, null);
+    return 0;
+}
+
+fn authenticated(result: *Object, _: ?*anyopaque) callconv(.c) void {
+    if (ok(result) and sdk.Discord_Client_GetStatus(&client) == DISCONNECTED) sdk.Discord_Client_Connect(&client);
+}
+
+// connect(token): signs in with the access token, telling { "status", n } as the connection goes (3 once ready)
+fn connect(L: ?*lua.lua_State) callconv(.c) c_int {
+    sdk.Discord_Client_UpdateToken(&client, BEARER, checkstring(L, 1), authenticated, null, null);
+    return 0;
+}
+
+// unlink(token): signs out and revokes the access token, which the player sees in discord's authorized apps
+fn unlink(L: ?*lua.lua_State) callconv(.c) c_int {
+    sdk.Discord_Client_Disconnect(&client);
+    sdk.Discord_Client_RevokeToken(&client, application, checkstring(L, 1), null, null, null);
+    return 0;
+}
+
 // presence(application, activity): shows the activity on the player's discord profile, nil clears it
 fn presence(L: ?*lua.lua_State) callconv(.c) c_int {
-    const id: u64 = @bitCast(lua.luaL_checkinteger(L, 1));
+    _ = start(L);
     if (lua.lua_type(L, 2) > lua.LUA_TNIL) lua.luaL_checktype(L, 2, lua.LUA_TTABLE);
     lua.luaL_checkstack(L, 24, "the Discord status");
-    if (!started) {
-        const library = dlopen("libdiscord_partner_sdk.so", RTLD_NOW | RTLD_NOLOAD) orelse
-            return api.raise(L, "the Discord SDK isn't loaded");
-        inline for (@typeInfo(Sdk).@"struct".field_names) |name|
-            @field(sdk, name) = @ptrCast(@alignCast(std.c.dlsym(library, name) orelse
-                return api.raise(L, "the Discord SDK has no " ++ name)));
-        sdk.Discord_Client_Init(&client);
-        sdk.Discord_Client_SetApplicationId(&client, id);
-        started = true;
-    }
     if (lua.lua_type(L, 2) <= lua.LUA_TNIL) {
         sdk.Discord_Client_ClearRichPresence(&client);
         return 0;
@@ -195,15 +340,37 @@ fn presence(L: ?*lua.lua_State) callconv(.c) c_int {
     return 0;
 }
 
-// runs the callbacks of the sdk's finished calls, once a frame
-fn run(_: ?*lua.lua_State) callconv(.c) c_int {
-    if (started) sdk.Discord_RunCallbacks();
-    return 0;
+// run(): runs the callbacks of the sdk's finished calls, once a frame, and returns what they told, if anything
+fn run(L: ?*lua.lua_State) callconv(.c) c_int {
+    if (!started) return 0;
+    sdk.Discord_RunCallbacks();
+    if (queued == 0) return 0;
+    lua.lua_createtable(L, @intCast(queued), 0);
+    for (events[0..queued], 1..) |event, i| {
+        lua.lua_createtable(L, 4, 0);
+        _ = lua.lua_pushstring(L, event.kind);
+        lua.lua_rawseti(L, -2, 1);
+        for ([_]?String{ event.a, event.b }, 2..) |string, at| if (string) |t| {
+            _ = lua.lua_pushlstring(L, t.ptr, t.size);
+            lua.lua_rawseti(L, -2, @intCast(at));
+            free(t);
+        };
+        lua.lua_pushinteger(L, event.n);
+        lua.lua_rawseti(L, -2, 4);
+        lua.lua_rawseti(L, -2, @intCast(i));
+    }
+    queued = 0;
+    return 1;
 }
 
 pub fn open_discord(L: ?*lua.lua_State) void {
     api.table(L, "discord");
+    api.set(L, "start", start);
     api.set(L, "presence", presence);
+    api.set(L, "link", link);
+    api.set(L, "refresh", refresh);
+    api.set(L, "connect", connect);
+    api.set(L, "unlink", unlink);
     api.set(L, "run", run);
     lua.lua_settop(L, -2);
 }

@@ -41,6 +41,8 @@ const IOS_LINK = [_][]const u8{
     "AudioToolbox",    "-framework",                           "CoreFoundation",                                 "-framework",
     "UIKit",           "-lobjc",                               "-lc++",                                          "-flto",
     "-Wl,-dead_strip", "-Wl,-exported_symbols_list,/dev/null",
+    // discord's sdk, which phigros++ loads (discord.zig), finds the system's swift libraries through its loader
+    "-Wl,-rpath,/usr/lib/swift",
 };
 
 pub fn build(b: *std.Build) void {

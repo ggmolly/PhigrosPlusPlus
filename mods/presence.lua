@@ -4,6 +4,11 @@
 if not phigrospp.presenceAvailable then return end
 
 local enabled = setting("Discord status", true)
+local account = phigrospp.discordAccount
+if account then
+  button(function() return account() and "Unlink Discord" or "Link Discord" end, function() account(not account()) end,
+    { shown = enabled })
+end
 
 -- discord takes 5 updates every 20 seconds, the last one waiting meanwhile is sent once the gap is over
 local GAP = 4

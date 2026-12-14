@@ -1136,7 +1136,8 @@ function phigrospp.pick(...) end
 ---@return boolean
 function phigrospp.feature(name) end
 
----Shows a status on the player's Discord profile, through the Discord app of the device (nothing on iOS), nil clears
+---Shows a status on the player's Discord profile, through the Discord app of the device (on iOS through their account,
+---once linked with `phigrospp.discordAccount`), nil clears
 ---it. Discord takes 5 every 20 seconds: the built-in Discord status (`mods/presence.lua`) already sends one, so a mod
 ---only calls this to show something else. Times are Unix seconds: from `start` it counts up, to `ends` down. `name`
 ---is what the player plays, "Phigros++" when not given. Up to 2 `buttons` link to pages (others see them, the player
@@ -1152,10 +1153,19 @@ function phigrospp.feature(name) end
 ---@param status { name?: string, details?: string, state?: string, start?: integer, ends?: integer, image?: string, imageText?: string, icon?: string, iconText?: string, buttons?: { label: string, url: string }[], party?: { id: string, size: integer, max: integer, join?: string } }?
 function phigrospp.presence(status) end
 
----Whether `phigrospp.presence` shows anything: false on iOS, without the Discord app, and in an app patched by an
----installer without Discord's SDK.
+---Whether `phigrospp.presence` shows anything: false on Android without the Discord app, and in an app patched without
+---Discord's SDK (by an older installer, or an older Phigros++ on iOS).
 ---@type boolean
 phigrospp.presenceAvailable = false
+
+---On iOS, where Discord shows the status only through the player's account: whether it's linked, or with true asks
+---the player in the Discord app to link it, with false unlinks it. The built-in Discord status has its button. nil on
+---Android, which needs no account, and without Discord's SDK.
+---```lua
+---if phigrospp.discordAccount and not phigrospp.discordAccount() then phigrospp.discordAccount(true) end
+---```
+---@type (fun(link?: boolean): boolean?)?
+phigrospp.discordAccount = nil
 
 ---Asks Android to keep the screen at this rate when idle, none for the fastest.
 ---```lua

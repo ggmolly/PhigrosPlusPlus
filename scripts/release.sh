@@ -37,6 +37,9 @@ mkdir -p "$MOD/out"
 cp "$MOD/build/libphigrospp.so" "$MOD/out/libphigrospp.so"
 cp "${DISCORD:?}/jni/arm64-v8a/libdiscord_partner_sdk.so" "$MOD/out/libdiscord_partner_sdk.so"
 cp "$MOD/build/discord.dex" "$MOD/out/discord.dex"
+cp "${DISCORD_IOS:?}" "$MOD/out/libdiscord_partner_sdk.dylib"
+grep -qa "$(sha256sum "$DISCORD_IOS" | cut -d' ' -f1)" "$MOD/build/phigrospp.ios" ||
+  { echo "$DISCORD_IOS isn't the sdk scripts/build-ios.ts names" >&2; exit 1; }
 # the bundle, its first line, and for the installer (patcher/) a manifest of what it patches the game with:
 # "phigros++ installer 3", then "version", "native", "games" (android's, the installer's platform) and
 # "lib", "sdk", "dex" lines (sha256 and size of libphigrospp.so, libdiscord_partner_sdk.so, discord.dex). the number is

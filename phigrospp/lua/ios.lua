@@ -22,10 +22,6 @@ end
 
 function phigrospp.feature() return false end
 
--- discord shows a game's status on ios only once the player linked their account to it
-phigrospp.presenceAvailable = false
-function phigrospp.presence() end
-
 -- other apps can't be opened by name on ios
 function phigrospp.launch() return false end
 
@@ -40,6 +36,89 @@ function phigrospp.system() return UE.SystemInfo.operatingSystem end
 
 -- Library/ is the app's own, unlike Documents/ which the Files app shows
 function phigrospp.private() return os.getenv("HOME") .. "/Library" end
+
+-- discord shows a game's status on ios only through the player's account, linked once (phigrospp.discordAccount): the
+-- sdk (put next to phigros++ by scripts/ipa.ts) asks them in the discord app, and its tokens are kept in private()
+local DISCORD = 1581744158765220013 -- the application of phigros.tools' bot
+local READY = 3 -- Discord_Client_Status_Ready
+local TOKENS = phigrospp.private() .. "/discord"
+phigrospp.presenceAvailable = CS.System.IO.File.Exists(UE.Application.dataPath .. "/../Frameworks/libdiscord_partner_sdk.dylib")
+-- tokens: { access, refresh, when the access one expires }. wanted: the status to show once connected
+local discord, tokens, ready, wanted, linking, refreshing
+
+local function keep(access, refresh, expires)
+  tokens = access and { access, refresh, expires }
+  if tokens then phigrospp.write(TOKENS, table.concat(tokens, "\n")) else os.remove(TOKENS) end
+end
+
+local function renew()
+  refreshing = true
+  discord.refresh(tokens[2])
+end
+
+-- a refresh token refused means the player removed phigros++ from discord's authorized apps
+local function answered(kind, a, b, n)
+  if kind == "token" then
+    if linking then toast("Discord linked") end
+    linking, refreshing = false, false
+    keep(a, b, os.time() + n)
+    discord.connect(a)
+  elseif kind == "failed" and linking then
+    linking = false
+    toast("Discord wasn't linked: " .. a)
+  elseif kind == "failed" and refreshing then
+    refreshing = false
+    keep(nil)
+    toast("Discord was unlinked, link it again in the settings")
+  elseif kind == "failed" then
+    renew() -- the access token was refused when connecting
+  elseif kind == "expiring" then
+    renew()
+  elseif kind == "status" then
+    ready = n == READY
+    if ready then discord.presence(DISCORD, wanted) end
+  end
+end
+
+local function start()
+  if discord then return end
+  discord = phigrospp.discord
+  discord.start(DISCORD)
+  on("update", function()
+    for _, event in ipairs(discord.run() or {}) do answered(event[1], event[2], event[3], event[4]) end
+  end)
+end
+
+function phigrospp.discordAccount(link)
+  if link == nil then return tokens ~= nil end
+  start()
+  if link then
+    linking = true
+    discord.link()
+  else
+    discord.unlink(tokens[1])
+    keep(nil)
+    ready = false
+  end
+end
+
+function phigrospp.presence(status)
+  wanted = status
+  if ready then discord.presence(DISCORD, status) end
+end
+
+if phigrospp.presenceAvailable then
+  local saved = phigrospp.read(TOKENS)
+  if saved then
+    local access, refresh, expires = saved:match("^(.-)\n(.-)\n(%d+)$")
+    tokens = { access, refresh, tonumber(expires) }
+    start()
+    -- an access token lasts 7 days, one about to expire is renewed before connecting
+    if tokens[3] - os.time() < 86400 then renew() else discord.connect(access) end
+  end
+else
+  phigrospp.discordAccount = nil
+end
 
 -- no file picker without objective-c: it answers like a player backing out of android's
 function phigrospp.pick() end

@@ -18,6 +18,7 @@ extern fn objc_msgSend() void;
 extern fn UIImageJPEGRepresentation(image: ?*anyopaque, quality: f64) ?*anyopaque;
 const found_il2cpp = @import("phigrospp.zig").found_il2cpp;
 const open_effects = @import("effects.zig").open_effects;
+const open_discord = @import("discord.zig").open_discord;
 const swizzle_present = @import("metal.zig").swizzle_present;
 // log.c: log_line also writes in it
 extern var log_file: ?*std.c.FILE;
@@ -241,6 +242,7 @@ fn l_webp(L: ?*State) callconv(.c) c_int {
 
 pub fn open_platform(L: ?*State) void {
     open_effects(L);
+    open_discord(L);
     swizzle_present();
     c.lua_pushcclosure(L, l_thermal, 0);
     c.lua_setfield(L, -2, "thermal");

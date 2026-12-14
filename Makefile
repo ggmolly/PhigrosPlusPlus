@@ -9,6 +9,8 @@ LIB := build/libphigrospp.so
 DEX := build/picker.dex
 # the discord social sdk's aar (discord's developer portal) unpacked: its library and classes go in the apk
 export DISCORD ?= ../sdks/aar
+# the library of its xcframework's ios-arm64 slice, which phigros.tools puts in the ios game (scripts/ipa.ts)
+export DISCORD_IOS ?= ../sdks/ios/libdiscord_partner_sdk.dylib
 DISCORD_DEX := build/discord.dex
 SPLIT := out/split_config.arm64_v8a.apk
 IOS := build/phigrospp.ios
@@ -53,8 +55,8 @@ $(IOS): $(SOURCES) $(DEX) scripts/build-ios.ts
 
 # the game's ipa with phigros++ in it, for AltStore or SideStore to sign and install (see the wiki's Development page)
 ipa: build/Phigros++.ipa
-build/Phigros++.ipa: $(IOS) scripts/ipa.ts scripts/patch_ipa.ts scripts/icon.py scripts/patch_apk.py $(IPA)
-	node scripts/patch_ipa.ts $(IPA) $@ $(IOS)
+build/Phigros++.ipa: $(IOS) scripts/ipa.ts scripts/patch_ipa.ts scripts/icon.py scripts/patch_apk.py $(IPA) $(DISCORD_IOS)
+	node scripts/patch_ipa.ts $(IPA) $@ $(IOS) $(DISCORD_IOS)
 
 ios-logs:
 	idevicesyslog -m libphigrospp
@@ -104,7 +106,8 @@ release: $(LIB) $(IOS) $(DISCORD_DEX)
 publish: release
 	v=$$(cat phigrospp/VERSION); case $$v in *-*) kind=--prerelease ;; *) kind=--latest ;; esac; \
 	gh release create v$$v out/phigrospp.bundle out/phigrospp.version out/phigrospp.installer \
-		out/libphigrospp.so out/libdiscord_partner_sdk.so out/discord.dex out/phigrospp.ios api.lua \
+		out/libphigrospp.so out/libdiscord_partner_sdk.so out/discord.dex out/phigrospp.ios \
+		out/libdiscord_partner_sdk.dylib api.lua \
 		--title "Phigros++ $$v" --generate-notes $$kind
 
 # the wiki's Mod API page, from api.lua (which a release carries for mod authors' editors)
