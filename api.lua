@@ -1085,15 +1085,17 @@ function phigrospp.texture(bytes) end
 function phigrospp.asset(object) end
 
 ---A white `n` by `n` sprite drawn from `shape(x, y)`, the distance in pixels from a pixel to the shape's edge (negative
----inside), its centre at 0, 0. The Image showing it tints it.
+---inside), its centre at 0, 0. The Image showing it tints it. Given a `border`, that many pixels of each side keep
+---their size when it's drawn sliced (an Image's type Sliced, a SpriteRenderer's drawMode 1).
 ---```lua
 ---local disc = phigrospp.sprite(64, function(x, y) return math.sqrt(x * x + y * y) - 30 end)
 ---ui.rect(parent, "my-dot", { 0, 0 }, { 64, 64 }, ui.colours.gold).sprite = disc
 ---```
 ---@param n integer
 ---@param shape fun(x: number, y: number): number
+---@param border? integer
 ---@return Sprite
-function phigrospp.sprite(n, shape) end
+function phigrospp.sprite(n, shape, border) end
 
 ---Runs `fn` when a Button of the game's UI is tapped, as `ui.tappable` does for a graphic: in a coroutine, so it can
 ---wait for a dialog, and not again while it waits.
@@ -1412,6 +1414,7 @@ function phigrospp.replay.takeover() end
 ---@field score integer # the play's score with this hit
 ---@field x number? # screen pixels, nil while a replay is sought
 ---@field y number?
+---@field id integer # the note, the same in every play of the chart: its `ChartNote.noteCode`
 
 ---The play so far.
 ---@class Stats

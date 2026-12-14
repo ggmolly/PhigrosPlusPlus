@@ -295,7 +295,7 @@ for method, judgement in pairs({ Perfect = "perfect", Good = "good", Bad = "bad"
       local note, line = judged(code)
       local x, y = where(note, line, at)
       emit("hit", { judgement = judgement, offset = offset, combo = self._combo, note = KINDS[note.type], t = note.realTime,
-        score = score(self), x = x, y = y })
+        score = score(self), x = x, y = y, id = math.floor(code) })
     end,
   })
 end

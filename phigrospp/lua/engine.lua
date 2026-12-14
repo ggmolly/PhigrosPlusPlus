@@ -204,7 +204,7 @@ end
 
 -- a white n by n sprite drawn from shape(x, y), the signed distance in pixels from the pixel to the shape's edge
 -- (negative inside) with the centre at 0, 0. it's tinted by the Image showing it
-function phigrospp.sprite(n, shape)
+function phigrospp.sprite(n, shape, border)
   local pixels, c = {}, (n - 1) / 2
   for y = 0, n - 1 do
     for x = 0, n - 1 do
@@ -216,7 +216,9 @@ function phigrospp.sprite(n, shape)
   texture.wrapMode = 1 -- Clamp, so a stretched sprite's edges don't blend with the opposite ones
   texture:SetPixels32(pixels)
   texture:Apply()
-  return phigrospp.asset(UE.Sprite.Create(texture, { 0, 0, n, n }, { 0.5, 0.5 }))
+  if not border then return phigrospp.asset(UE.Sprite.Create(texture, { 0, 0, n, n }, { 0.5, 0.5 })) end
+  -- a sliced sprite needs a FullRect mesh
+  return phigrospp.asset(UE.Sprite.Create(texture, { 0, 0, n, n }, { 0.5, 0.5 }, 100, 0, 0, { border, border, border, border }))
 end
 
 -- the open dialogs, only the last one shown: { transform =, draw = what it redraws every frame (its bar, its
