@@ -5,8 +5,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-// log.txt in the folder too: reading the system log needs a computer and a cable
-FILE *log_file;
+// root.zig's log.txt
+extern FILE *log_file;
 
 void log_line(bool error, const char *format, ...) {
   char *line;

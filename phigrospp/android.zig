@@ -10,6 +10,7 @@ extern fn snprintf(buffer: [*]u8, size: usize, format: [*:0]const u8, ...) c_int
 extern fn strcmp(a: [*:0]const u8, b: [*:0]const u8) c_int;
 extern fn strchr(string: [*:0]const u8, char: c_int) ?[*]u8;
 const found_il2cpp = @import("phigrospp.zig").found_il2cpp;
+const open_log = @import("root").open_log;
 const gles = @import("gles.zig");
 const open_effects = @import("effects.zig").open_effects;
 const open_discord = @import("discord.zig").open_discord;
@@ -111,8 +112,11 @@ pub fn boot_platform(root: [*]u8, size: usize) void {
         package[std.c.fread(&package, 1, package.len - 1, f)] = 0;
         _ = std.c.fclose(f);
     }
-    if (strchr(@ptrCast(&package), ':')) |process| process[0] = 0;
+    const process = strchr(@ptrCast(&package), ':');
+    if (process) |name| name[0] = 0;
     _ = snprintf(root, size, "/sdcard/Android/data/%s/files/phigros++", &package);
+    // another process of the app would start the log again
+    if (process == null) open_log(@ptrCast(root));
     loader_dlopen = @ptrCast(@alignCast(libdl_import("__loader_dlopen")));
     loader_android_dlopen_ext = @ptrCast(@alignCast(libdl_import("__loader_android_dlopen_ext")));
     if (loader_dlopen == null or loader_android_dlopen_ext == null or

@@ -285,14 +285,43 @@ function phigrospp.dir()
   return dir or source:match("^@(.*/)")
 end
 
+-- the mod a chunk is from by its source: "owner/name" and true once installed, "mods/<name>" in mods/, nil for the
+-- core and the bundle's mods
+local function modOf(source)
+  local repo = source:match("^@.*/installed/([^/]+/[^/]+)/")
+  if repo then return repo, true end
+  local name = not source:find("^@bundle/") and source:match("/mods/([^/]+)")
+  return name and "mods/" .. name:gsub("%.lua$", "") or nil
+end
+
 -- the mod a function was called from, `level` calls above the one asking as debug.getinfo counts them:
 -- "owner/name@version" once installed, "mods/<name>" in mods/, nil for the core and the bundle's mods
 function mods.caller(level)
-  local dir, source = folder(level + 1)
-  local repo = dir and dir:match("/installed/([^/]+/[^/]+)/$")
-  if repo then return ("%s@%s"):format(repo, mods.installed[repo].version) end
-  local name = not source:find("^@bundle/") and source:match("/mods/([^/]+)")
-  return name and "mods/" .. name:gsub("%.lua$", "") or nil
+  local name, installed = modOf(select(2, folder(level + 1)))
+  return installed and ("%s@%s"):format(name, mods.installed[name].version) or name
+end
+
+-- a mod's lines in the log start with its name
+local say = print
+function print(...) -- luacheck: ignore 121
+  local name = mods.caller(2)
+  if name then return say(("[%s]"):format(name), ...) end
+  return say(...)
+end
+
+-- how often each mod's handlers and hooks failed since load and the last error, { count =, message = } by modOf's
+-- name, shown in the Mods tab. the first failure of a mod is told in a toast
+mods.failures = {}
+function phigrospp.failed(fn, err)
+  local name = modOf(debug.getinfo(fn, "S").source)
+  if not name then return end
+  local failure = mods.failures[name]
+  if not failure then
+    failure = { count = 0 }
+    mods.failures[name] = failure
+    toast(("%s failed: %s"):format(name, tostring(err):match("[^\n]*")), { seconds = 8 })
+  end
+  failure.count, failure.message = failure.count + 1, tostring(err):sub(1, 1500)
 end
 
 -- require("util") is first util.lua (or util/init.lua) of the calling mod's own folder, run once: a mod is written

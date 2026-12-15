@@ -409,11 +409,25 @@ local function timed(fn)
   end
 end
 
--- the bundle's own hooks fail through fault, the others go to the bridge as they are
+-- (fn, err): a mod's handler or hook fn failed with err. mods.lua tells it to the player
+function phigrospp.failed() end
+
+local function passed(ok, ...)
+  if not ok then error((...), 0) end
+  return ...
+end
+
+-- the bundle's own hooks fail through fault, a mod's through phigrospp.failed, then both go on to the bridge
 local function hooked(fn)
   local run = timed(fn)
-  if not run or not ours(debug.getinfo(fn, "S").short_src) then return run end
-  return function(...) return traced(run, ...) end
+  if not run then return nil end
+  if ours(debug.getinfo(fn, "S").short_src) then return function(...) return traced(run, ...) end end
+  local function blamed(err)
+    err = debug.traceback(err, 2)
+    phigrospp.failed(fn, err)
+    return err
+  end
+  return function(...) return passed(xpcall(run, blamed, ...)) end
 end
 
 function hook(cls, name, params, callbacks)
@@ -473,6 +487,7 @@ local function emit(event, ...)
       local handler = list[at]
       handler.errors = handler.errors + 1
       print(("%s handler failed%s: %s"):format(event, handler.errors == MAX_ERRORS and " (disabled)" or "", err))
+      phigrospp.failed(handler.fn, err)
       from = at + 1
     end
   until ok
