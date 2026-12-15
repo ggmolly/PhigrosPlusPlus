@@ -486,6 +486,9 @@ hook(CS.ProgressControl, "Play", {
 })
 
 hook(CS.ProgressControl, "LevelOver", { before = function() emit("finish", stats()) end })
+-- chapter 8's story never lets its play of the chariot reach LevelOver: TheChariotEffect saves the record itself
+-- then starts Retribution
+hook(CS.TheChariotEffect, "UnlockRetribution", { before = function() emit("finish", stats()) end })
 
 -- the editor: the level shows any chart at any time ----------------------------------------------------------------
 
