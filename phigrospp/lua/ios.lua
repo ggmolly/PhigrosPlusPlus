@@ -43,15 +43,18 @@ local DISCORD = 1581744158765220013 -- the application of phigros.tools' bot
 local READY = 3 -- Discord_Client_Status_Ready
 local TOKENS = phigrospp.private() .. "/discord"
 phigrospp.presenceAvailable = CS.System.IO.File.Exists(UE.Application.dataPath .. "/../Frameworks/libdiscord_partner_sdk.dylib")
--- tokens: { access, refresh, when the access one expires }. wanted: the status to show once connected
-local discord, tokens, ready, wanted, linking, refreshing
+-- tokens: { access, refresh, when the access one expires }. wanted: the status to show once connected. fresh: the
+-- access token came since the last connection, so it's not renewed again when refused
+local discord, tokens, ready, wanted, linking, refreshing, fresh
 
 local function keep(access, refresh, expires)
   tokens = access and { access, refresh, expires }
   if tokens then phigrospp.write(TOKENS, table.concat(tokens, "\n")) else os.remove(TOKENS) end
 end
 
+-- an unlink or a refresh going on leaves nothing to renew
 local function renew()
+  if not tokens or refreshing then return end
   refreshing = true
   discord.refresh(tokens[2])
 end
@@ -62,6 +65,7 @@ local function answered(kind, a, b, n)
     if linking then toast("Discord linked") end
     linking, refreshing = false, false
     keep(a, b, os.time() + n)
+    fresh = true
     discord.connect(a)
   elseif kind == "failed" and linking then
     linking = false
@@ -70,13 +74,16 @@ local function answered(kind, a, b, n)
     refreshing = false
     keep(nil)
     toast("Discord was unlinked, link it again in the settings")
-  elseif kind == "failed" then
+  elseif kind == "failed" and not fresh then
     renew() -- the access token was refused when connecting
   elseif kind == "expiring" then
     renew()
   elseif kind == "status" then
     ready = n == READY
-    if ready then discord.presence(DISCORD, wanted) end
+    if ready then
+      fresh = false
+      discord.presence(DISCORD, wanted)
+    end
   end
 end
 
@@ -93,6 +100,8 @@ function phigrospp.discordAccount(link)
   if link == nil then return tokens ~= nil end
   start()
   if link then
+    -- a second authorization at once would free the first one's secret under it (discord.zig)
+    if linking then return end
     linking = true
     discord.link()
   else
