@@ -565,7 +565,8 @@ local function dim()
 end
 
 on("song", function(chart)
-  level, enabled, uncounted, clock, parts = UE.Object.FindObjectOfType(CS.LevelControl), true, nil, nil, nil
+  -- a play finished without a result screen (the chariot's in chapter 8) leaves kept behind
+  level, enabled, uncounted, clock, parts, kept = UE.Object.FindObjectOfType(CS.LevelControl), true, nil, nil, nil, nil
   control = level.progressControl
   audio = control.audioSource
   local path = watchNext
