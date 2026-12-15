@@ -87,11 +87,12 @@ local showGrade = setting("Grade preview", true)
 local showAccuracy = setting("Accuracy", true)
 local showBar = setting("Timing bar", true)
 local showCounts = setting("Judgement counts", false)
+local barSize = setting("Timing bar size", 1.0, { 0.5, 2, step = 0.25, unit = "x", shown = showBar })
 local hud
 local pending = {} -- the hits since the last frame, by pairs: kind, ms
 local judged = true -- a judgement since the last frame, so the accuracy and grade can change
 -- reused for every tick, every frame: the bridge copies their values into the game
-local tickColour, tickSize, spot = { 0, 0, 0, 0 }, { LAYOUT.tickThickness, 0 }, { 0, 0 }
+local tickColour, tickSize, spot = { 0, 0, 0, 0 }, { 0, 0 }, { 0, 0 }
 local Judge = CS.JudgeControl
 
 local function readWindows()
@@ -121,24 +122,28 @@ local function buildHud(owner, score)
   -- the bar sits as far from the bottom as the score is from the top, on the song title's line
   local canvas = canvasOf(score)
   local barY = -canvas:InverseTransformPoint(score.transform.position).y
-  local function x(ms) return math.max(-1, math.min(1, ms / JUDGE.bad.window)) * LAYOUT.barLength / 2 end
+  local scale = barSize()
+  local thickness, tickLength = LAYOUT.barThickness * scale, LAYOUT.tickLength * scale
+  local function x(ms) return math.max(-1, math.min(1, ms / JUDGE.bad.window)) * LAYOUT.barLength * scale / 2 end
   local bands = {}
   for _, kind in ipairs({ "bad", "good", "perfect" }) do
     _, bands[kind] = rectangle(canvas, layer, "phigrospp-bar-" .. kind, JUDGE[kind].colour, { 0, barY },
-      { x(JUDGE[kind].window) * 2, LAYOUT.barThickness })
+      { x(JUDGE[kind].window) * 2, thickness })
   end
   h.bands, h.bad = bands, math.floor(JUDGE.bad.window + 0.5)
-  rectangle(canvas, layer, "phigrospp-bar-centre", WHITE, { 0, barY }, { 2, LAYOUT.tickLength * 0.6 })
+  rectangle(canvas, layer, "phigrospp-bar-centre", WHITE, { 0, barY }, { 2 * scale, tickLength * 0.6 })
+  tickSize[1] = LAYOUT.tickThickness * scale
   local ticks = {}
   for i = 1, LAYOUT.ticks do
     local image, rect = rectangle(canvas, layer, "phigrospp-bar-tick", { 1, 1, 1, 0 }, { 0, barY },
-      { LAYOUT.tickThickness, 0 })
+      { tickSize[1], 0 })
     ticks[i] = { image = image, rect = rect, born = 0 }
   end
-  local arrowY = barY - LAYOUT.tickLength * 0.75
-  local _, arrow = rectangle(canvas, layer, "phigrospp-bar-average", WHITE, { 0, arrowY }, { 7, 7 })
+  local arrowY = barY - tickLength * 0.75
+  local _, arrow = rectangle(canvas, layer, "phigrospp-bar-average", WHITE, { 0, arrowY }, { 7 * scale, 7 * scale })
   arrow.localEulerAngles = { 0, 0, 45 }
   h.ticks, h.next, h.live, h.x, h.barY = ticks, 1, 0, x, barY
+  h.thickness, h.tickLength = thickness, tickLength
   h.arrow, h.arrowY, h.arrowX, h.average, h.lastFrame = arrow, arrowY, 0, 0, now() * 1000
   return h
 end
@@ -154,7 +159,7 @@ local function updateBar(time)
   if bad ~= hud.bad then
     hud.bad = bad
     readWindows()
-    for kind, rect in pairs(hud.bands) do rect.sizeDelta = { hud.x(JUDGE[kind].window) * 2, LAYOUT.barThickness } end
+    for kind, rect in pairs(hud.bands) do rect.sizeDelta = { hud.x(JUDGE[kind].window) * 2, hud.thickness } end
   end
   local ticks, n = hud.ticks, #pending
   local count = #ticks
@@ -183,7 +188,7 @@ local function updateBar(time)
     else
       died = died + 1
     end
-    alpha, length = math.floor(alpha * 255 + 0.5), math.floor(LAYOUT.tickLength * length * 2 + 0.5) / 2
+    alpha, length = math.floor(alpha * 255 + 0.5), math.floor(hud.tickLength * length * 2 + 0.5) / 2
     if alpha ~= tick.alpha then
       tick.alpha = alpha
       tickColour[1], tickColour[2], tickColour[3], tickColour[4] = tick.colour[1], tick.colour[2], tick.colour[3], alpha / 255

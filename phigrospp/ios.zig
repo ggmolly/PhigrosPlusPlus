@@ -6,7 +6,6 @@ const State = c.lua_State;
 
 extern fn DobbyHook(address: ?*const anyopaque, replace: ?*const anyopaque, original: ?*?*anyopaque) c_int;
 extern fn snprintf(buffer: [*]u8, size: usize, format: [*:0]const u8, ...) c_int;
-extern fn setvbuf(file: *std.c.FILE, buffer: ?[*]u8, mode: c_int, size: usize) c_int;
 extern fn csops(pid: c_int, ops: c_uint, useraddr: ?*anyopaque, usersize: usize) c_int;
 extern fn vm_remap(target: u32, address: *usize, size: usize, mask: usize, flags: c_int, source: u32, source_address: usize, copy: c_int, current: *c_int, max: *c_int, inheritance: c_uint) c_int;
 extern fn vm_protect(task: u32, address: usize, size: usize, set_maximum: c_int, protection: c_int) c_int;
@@ -20,8 +19,7 @@ const found_il2cpp = @import("phigrospp.zig").found_il2cpp;
 const open_effects = @import("effects.zig").open_effects;
 const open_discord = @import("discord.zig").open_discord;
 const swizzle_present = @import("metal.zig").swizzle_present;
-// log.c: log_line also writes in it
-extern var log_file: ?*std.c.FILE;
+const open_log = @import("root").open_log;
 
 const CS_OPS_STATUS = 0;
 const CS_DEBUGGED = 0x10000000;
@@ -34,7 +32,6 @@ const VM_FLAGS_ANYWHERE = 1;
 const VM_INHERIT_NONE = 2;
 const VM_PROT_READ = 1;
 const VM_PROT_WRITE = 2;
-const IOLBF = 1;
 const RTLD_DEFAULT = @import("metal.zig").RTLD_DEFAULT;
 
 const PAGE: usize = 16384;
@@ -184,11 +181,7 @@ pub fn flush_code() void {
 
 pub fn boot_platform(root: [*]u8, size: usize) void {
     _ = snprintf(root, size, "%s/Documents/phigros++", std.c.getenv("HOME"));
-    _ = std.c.mkdir(@ptrCast(root), 0o755);
-    var path: [1024]u8 = undefined;
-    _ = snprintf(&path, path.len, "%s/log.txt", root);
-    log_file = std.c.fopen(@ptrCast(&path), "w");
-    if (log_file) |file| _ = setvbuf(file, null, IOLBF, 0);
+    open_log(@ptrCast(root));
     var flags: u32 = 0;
     _ = csops(std.c.getpid(), CS_OPS_STATUS, &flags, @sizeOf(u32));
     attached = traced();

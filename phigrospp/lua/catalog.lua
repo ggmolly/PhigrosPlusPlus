@@ -11,6 +11,7 @@ local LEFT, COLUMN = 330, 1050 -- a mod's page: where it starts (as the rows' te
 local HEADINGS = { 44, 36, 30 } -- the font sizes of a README's headings, by level
 local CLIPS = 2 -- the videos of a README that play, the others show their poster
 local CHECK = 3600 -- seconds github's answer about a mod is kept for
+local LOG = 60000 -- the bytes of the log shared, its end: a share sheet's text has a size limit
 local WHITE, DIM, FAINT, NEW = { 1, 1, 1, 1 }, { 1, 1, 1, 0.5 }, { 1, 1, 1, 0.08 }, { 0.56, 0.86, 1, 1 }
 local WARNING = "Nobody reviewed this mod. A mod can do everything Phigros++ can, like reading your phigros.tools key: "
     .. "install it only if you trust who made it."
@@ -343,6 +344,11 @@ local function show(repo)
   y = y + 76 + 36
   local function fits() scroll.content.sizeDelta = { 0, y + 60 } end
   if m and m.error then y = y + select(2, flowed(body, { LEFT, -y }, COLUMN, 28, m.error, kit.danger)) + 30 end
+  local failure = mods.failures[repo]
+  if failure then
+    local told = ("Failed %d times since the game started, last with:\n%s"):format(failure.count, failure.message)
+    y = y + select(2, flowed(body, { LEFT, -y }, COLUMN, 28, told, kit.danger)) + 30
+  end
   if not info then
     y = y + select(2, flowed(body, { LEFT, -y }, COLUMN, 28, WARNING, WHITE))
     return fits()
@@ -429,13 +435,31 @@ local function others()
   return builtin, here
 end
 
--- a section of mods that are only shown: what each says of itself, by name
-local function section(title, texts)
+-- a section of mods that are only shown: what each says of itself by name, or its last error. prefix is the one of
+-- their names in mods.failures
+local function section(title, texts, prefix)
   local names = {}
   for name in pairs(texts) do names[#names + 1] = name end
   table.sort(names)
   if #names > 0 then label(title, WHITE) end
-  for _, name in ipairs(names) do row({ title = name, text = texts[name] }) end
+  for _, name in ipairs(names) do
+    local failure = prefix and mods.failures[prefix .. name]
+    row({ title = name, text = failure and failure.message:match("[^\n]*") or texts[name],
+      mark = failure and "Errors", colour = kit.danger })
+  end
+end
+
+-- the log of this launch after the one before (root.zig), for a bug report
+local function shareLog()
+  local parts = {}
+  for _, name in ipairs({ "log.old.txt", "log.txt" }) do
+    local file = io.open(phigrospp.root .. "/" .. name, "rb")
+    if file then
+      parts[#parts + 1] = file:read("a")
+      file:close()
+    end
+  end
+  phigrospp.share(table.concat(parts, "\n"):sub(-LOG))
 end
 
 function redraw()
@@ -443,6 +467,7 @@ function redraw()
   for _, object in ipairs(page.rows) do UE.Object.Destroy(object) end
   page.rows, page.y = {}, 0
   row({ title = "Install from GitHub", text = "Copy the link of a mod's repository, then tap here", tap = paste })
+  row({ title = "Share the log", text = "What Phigros++ wrote this launch and the last, for a bug report", tap = shareLog })
 
   local repos, updates = {}, {}
   for repo in pairs(mods.installed) do repos[#repos + 1] = repo end
@@ -454,7 +479,8 @@ function redraw()
     if update then updates[#updates + 1] = new end
     row({ title = info and info.name or repo:match("/(.*)"), poster = info and info.poster, repo = repo,
       facts = { repo:match("^[^/]+"), m.version, size(m.size) }, stars = info and info.stars,
-      mark = m.error and "Failed to load" or update and "Update", colour = m.error and kit.danger or NEW,
+      mark = m.error and "Failed to load" or mods.failures[repo] and "Errors" or update and "Update",
+      colour = (m.error or mods.failures[repo]) and kit.danger or NEW,
       switch = m.enabled, toggle = function()
         mods.enable(repo, not m.enabled)
         phigrospp.reload()
@@ -480,7 +506,7 @@ function redraw()
 
   local builtin, here = others()
   section("Built-in", builtin)
-  section("In mods/", here)
+  section("In mods/", here, "mods/")
   page.list.content.sizeDelta = { 0, page.y + 32 }
 end
 
