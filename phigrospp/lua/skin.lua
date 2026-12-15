@@ -3,13 +3,7 @@
 
 local UE = CS.UnityEngine
 skin = {}
-
--- "#rrggbb" or "#rrggbbaa" as a colour
-local function hex(h)
-  local colour = { 0, 0, 0, 1 }
-  for i = 2, #h, 2 do colour[i // 2] = tonumber(h:sub(i, i + 1), 16) / 255 end
-  return colour
-end
+local hex = phigrospp.ui.colour
 
 -- the mods dressing the game and what each dresses ({ ["owner/name@v1.0.0"] = { note = true } }), named in replays
 local dressers = {}

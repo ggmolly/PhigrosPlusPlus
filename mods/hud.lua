@@ -4,9 +4,7 @@ local UE = CS.UnityEngine
 
 -- same colours as phigros.tools (web/src/components/primitives.tsx)
 
-local function hex(h)
-  return { tonumber(h:sub(2, 3), 16) / 255, tonumber(h:sub(4, 5), 16) / 255, tonumber(h:sub(6, 7), 16) / 255, 1 }
-end
+local hex = phigrospp.ui.colour
 
 local PHI, FC, WHITE, GREY = hex("#f5f25b"), hex("#4f8df5"), { 1, 1, 1, 1 }, hex("#a0a0a0")
 

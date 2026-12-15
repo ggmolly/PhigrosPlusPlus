@@ -496,12 +496,13 @@ fn present(drawable: Id, selector: Sel) callconv(.c) void {
 
 var done = false;
 
+pub const RTLD_DEFAULT: *anyopaque = @ptrFromInt(@as(usize, @bitCast(@as(isize, -2))));
+
 // the command buffers' class is only known by making one
 pub fn swizzle_present() void {
     if (done) return;
     done = true;
-    const default: ?*anyopaque = @ptrFromInt(std.math.maxInt(usize) - 1); // RTLD_DEFAULT on darwin
-    const symbol = std.c.dlsym(default, "MTLCreateSystemDefaultDevice").?;
+    const symbol = std.c.dlsym(RTLD_DEFAULT, "MTLCreateSystemDefaultDevice").?;
     const system_device: *const fn () callconv(.c) Id = @ptrCast(@alignCast(symbol));
     const pool = objc_autoreleasePoolPush();
     const device = system_device();

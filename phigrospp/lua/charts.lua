@@ -333,15 +333,17 @@ phigrospp.charts = {
   end,
   -- sends a `boards` chapter's chart to phigros.tools, which judges its replays on it: done(status, body)
   publish = function(id, level, done)
-    local s = byId[id]
+    local s = byId[id] or error(("no chart %s"):format(id), 2)
     for _, l in ipairs(s.levels) do
       if l.name == level then
+        local source = phigrospp.charts.source(id, level) or error(("%s %s has no source"):format(id, level), 2)
         local text = json.encode({ title = s.title, composer = s.artist, charter = l.charter, level = level,
           difficulty = l.difficulty })
-        return phigrospp.signed("PUT", "/api/fancharts/" .. phigrospp.charts.source(id, level).hash,
-          text .. "\n" .. phigrospp.read(l.chart.path), done)
+        return phigrospp.signed("PUT", "/api/fancharts/" .. source.hash, text .. "\n" .. phigrospp.read(l.chart.path),
+          done)
       end
     end
+    error(("%s has no level %s"):format(id, level), 2)
   end,
   chapter = function(id) return byId[id] and byId[id].chapter.code end,
   private = function(id) return byId[id] ~= nil and byId[id].chapter.private end,

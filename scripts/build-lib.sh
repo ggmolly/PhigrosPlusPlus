@@ -87,4 +87,4 @@ printf 'include_dir=%s\nsys_include_dir=%s\ncrt_dir=%s\ncc_dir=%s\nmsvc_lib_dir=
 # the symbols stay in build/libphigrospp.sym.*, for make profile to name its functions
 cp "$OUT/zig-$PLATFORM/lib/$LIB" "$OUT/${LIB/./.sym.}"
 llvm-strip --strip-all -o "$OUT/$LIB" "$OUT/${LIB/./.sym.}"
-echo "built: $OUT/$LIB ($(stat -c %s "$OUT/$LIB") bytes)"
+echo "built: $OUT/$LIB ($(wc -c < "$OUT/$LIB" | tr -d " ") bytes)"
