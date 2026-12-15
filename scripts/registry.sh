@@ -26,7 +26,7 @@ mkdir -p "$MOD/build"
 # what's published is the lines alone under the publish time, which the game only lets go forward
 node -e '
   const crypto = require("crypto"), fs = require("fs");
-  const [source, out] = process.argv.slice(1);
+  const [source, out, mods] = process.argv.slice(1);
   const lines = fs.readFileSync(source, "utf8").split("\n").map((line) => line.trim()).filter((line) => line && !line.startsWith("#"));
   const authors = new Set();
   for (const line of lines) {
@@ -43,8 +43,10 @@ node -e '
   fs.writeFileSync(out, registry);
   fs.writeFileSync(`${out}.sig`, crypto.sign(null, Buffer.concat([Buffer.from("phigros++ mods v1\0"), registry]), key));
   const pub = crypto.createPublicKey(key).export({ format: "der", type: "spki" }).subarray(-32).toString("hex");
+  const expected = fs.readFileSync(mods, "utf8").match(/CATALOG_KEY = phigrospp\.unhex\("([0-9a-f]{64})"\)/)?.[1];
+  if (pub !== expected) throw new Error(`the key signs as ${pub}, phigrospp/lua/mods.lua trusts ${expected}`);
   console.log(`${lines.filter((line) => line.includes("/")).length} mods of ${authors.size} authors, signed by ${pub}`);
-' "$MOD/registry.txt" "$MOD/build/registry.txt"
+' "$MOD/registry.txt" "$MOD/build/registry.txt" "$MOD/phigrospp/lua/mods.lua"
 [ "${1:-}" = --local ] && exit
 rsync -az "$MOD/build/registry.txt" "$MOD/build/registry.txt.sig" "$SERVER"
 # the worker rebuilds the catalog's index.json every 15 minutes, and at once when asked (web/server/worker.ts)

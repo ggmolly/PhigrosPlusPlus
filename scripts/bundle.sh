@@ -7,6 +7,10 @@ set -euo pipefail
 MOD=$(dirname "$(dirname "$(realpath "$0")")")
 SRC=$MOD/phigrospp
 CORE="prelude ios settings net engine android icons toast screens identity pages game extras modifiers replay charts sync player picker leaderboard skin update mods catalog"
+for file in "$SRC"/lua/*.lua; do
+  name=$(basename "$file" .lua)
+  [[ " $CORE " == *" $name "* ]] || { echo "bundle.sh: $name.lua is not in CORE" >&2; exit 1; }
+done
 mkdir -p "$MOD/build"
 
 node -e '

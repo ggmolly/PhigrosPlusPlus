@@ -1,5 +1,5 @@
 -- the ios side of the platform api (android.lua has the same functions). phigrospp.thermal, refreshRate and webp come
--- from ios.c, phigrospp.effects from effects.c
+-- from ios.zig, phigrospp.effects from effects.zig
 if phigrospp.platform ~= "ios" then return end
 
 -- a downloaded bundle hooking methods this app's patch has no room for gives way to the built-in one, before anything

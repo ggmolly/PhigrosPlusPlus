@@ -35,9 +35,13 @@ local EVAL = phigrospp.root .. "/eval.lua"
 
 local function dump(value)
   if type(value) ~= "table" then return tostring(value) end
-  local lines = {}
-  for k, v in pairs(value) do lines[#lines + 1] = #value > 0 and tostring(v) or ("%s = %s"):format(tostring(k), tostring(v)) end
-  if #value == 0 then table.sort(lines) end
+  local lines, keyed = {}, {}
+  for _, v in ipairs(value) do lines[#lines + 1] = tostring(v) end
+  for k, v in pairs(value) do
+    if math.type(k) ~= "integer" or k < 1 or k > #lines then keyed[#keyed + 1] = ("%s = %s"):format(tostring(k), tostring(v)) end
+  end
+  table.sort(keyed)
+  table.move(keyed, 1, #keyed, #lines + 1, lines)
   return table.concat(lines, "\n")
 end
 
@@ -432,6 +436,12 @@ phigrospp.ui = {
     gold = { 1, 0.82, 0.3, 1 }, green = { 0.6, 0.92, 0.55, 1 }, red = { 1, 0.5, 0.5, 1 }, EZ = { 0.29, 0.66, 0.29, 1 },
     HD = { 0.23, 0.47, 0.75, 1 }, IN = { 0.77, 0.23, 0.2, 1 }, AT = { 0.29, 0.29, 0.32, 1 },
     SP = { 0.45, 0.45, 0.45, 1 } },
+  -- "#rrggbb" or "#rrggbbaa" as a colour
+  colour = function(hex)
+    local colour = { 0, 0, 0, 1 }
+    for i = 2, #hex, 2 do colour[i // 2] = tonumber(hex:sub(i, i + 1), 16) / 255 end
+    return colour
+  end,
   -- how far a move begun at start and lasting seconds (a panel's when left out) went, from 0 to 1, slow at both ends
   slide = function(start, seconds)
     local f = math.min(1, (now() - start) / (seconds or SLIDE))

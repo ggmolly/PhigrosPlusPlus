@@ -35,7 +35,7 @@ const VM_INHERIT_NONE = 2;
 const VM_PROT_READ = 1;
 const VM_PROT_WRITE = 2;
 const IOLBF = 1;
-const RTLD_DEFAULT: *anyopaque = @ptrFromInt(@as(usize, @bitCast(@as(isize, -2))));
+const RTLD_DEFAULT = @import("metal.zig").RTLD_DEFAULT;
 
 const PAGE: usize = 16384;
 

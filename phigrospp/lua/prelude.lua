@@ -551,8 +551,8 @@ function phigrospp.unbase64(s) return il2cpp.unbytes(CS.System.Convert.FromBase6
 
 function phigrospp.write(path, data)
   local handle = assert(io.open(path .. ".new", "wb"))
-  handle:write(data)
-  handle:close()
+  assert(handle:write(data))
+  assert(handle:close())
   assert(os.rename(path .. ".new", path))
 end
 
@@ -564,8 +564,12 @@ CS.System.IO.Directory.CreateDirectory(phigrospp.root .. "/core")
 -- a child by path, the error naming what the game no longer has
 -- waits in a coroutine for what start(back) gives back, its callback
 function phigrospp.wait(start)
-  local co = coroutine.running()
-  start(function(...) assert(coroutine.resume(co, ...)) end)
+  local co, waiting, early = coroutine.running(), false, nil
+  start(function(...)
+    if waiting then assert(coroutine.resume(co, ...)) else early = table.pack(...) end
+  end)
+  if early then return table.unpack(early, 1, early.n) end
+  waiting = true
   return coroutine.yield()
 end
 

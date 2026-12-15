@@ -795,7 +795,12 @@ fn l_alive(L: ?*State) callconv(.c) c_int {
     }
     var args = [_]P{obj};
     var exception: P = null;
-    c.lua_pushboolean(L, at(il2cpp.object_unbox(il2cpp.runtime_invoke(op_implicit, null, &args, &exception)))[0]);
+    const result = il2cpp.runtime_invoke(op_implicit, null, &args, &exception);
+    if (exception != null) {
+        c.lua_pushboolean(L, 0);
+        return 1;
+    }
+    c.lua_pushboolean(L, at(il2cpp.object_unbox(result))[0]);
     return 1;
 }
 
@@ -1032,7 +1037,13 @@ fn target_for(code: P, method: P) ?usize {
         t.ret = il2cpp.method_get_return_type(method);
         t.ret_abi = classify(t.ret);
     }
-    if (hook_code(code, @constCast(&phigrospp_thunks[index]), &phigrospp_originals[index]) != 0) return null;
+    if (hook_code(code, @constCast(&phigrospp_thunks[index]), &phigrospp_originals[index]) != 0) {
+        if (method != null) {
+            std.c.free(@ptrCast(t.types));
+            std.c.free(@ptrCast(t.abis));
+        }
+        return null;
+    }
     target_count += 1;
     return index;
 }

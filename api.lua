@@ -641,6 +641,14 @@ phigrospp.ui = ui
 ---@type { white: Colour, dim: Colour, faint: Colour, dark: Colour, gold: Colour, green: Colour, red: Colour, EZ: Colour, HD: Colour, IN: Colour, AT: Colour }
 ui.colours = {}
 
+---A `"#rrggbb"` or `"#rrggbbaa"` hex string as a colour.
+---```lua
+---image.color = ui.colour("#f5f25b")
+---```
+---@param hex string
+---@return Colour
+function ui.colour(hex) end
+
 ---How far a move begun at `start` (a `now()`) and lasting `seconds` went, from 0 to 1, slow at both ends: 0.35 seconds
 ---when left out, as panels and pages slide.
 ---```lua
@@ -1189,7 +1197,8 @@ function phigrospp.refreshRate() end
 ---@return integer
 function phigrospp.thermal() end
 
----The frame rate Unity aims for (`Application.targetFrameRate` can't be read on iOS).
+---The frame rate Unity aims for. On iOS, where `Application.targetFrameRate` can't be read, it's the screen's top
+---refresh rate (`phigrospp.refreshRate`), what the game's asked rate is capped at there.
 ---```lua
 ---print(phigrospp.targetFrameRate()) --> 240
 ---```
@@ -1262,6 +1271,18 @@ function phigrospp.fetch(method, url, body, done, timeout) end
 ---@param done? fun(status: integer, body: string)
 ---@return UnityWebRequest|integer, string?
 function phigrospp.request(method, path, body, done) end
+
+---`phigrospp.request` signed as the player, so phigros.tools knows who asks. Signed requests go one at a time, in order,
+---and wait the same without `done`.
+---```lua
+---phigrospp.signed("PUT", "/api/fancharts/" .. hash, text, function(status) print(status) end)
+---```
+---@param method string
+---@param path string
+---@param body? string
+---@param done? fun(status: integer, body: string)
+---@return integer?, string?
+function phigrospp.signed(method, path, body, done) end
 
 ---Waits in a coroutine for what `start` gives its callback `back`, and returns it: any callback API, waited on.
 ---```lua
