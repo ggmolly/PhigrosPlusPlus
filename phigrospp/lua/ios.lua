@@ -117,9 +117,10 @@ function phigrospp.presence(status)
 end
 
 if phigrospp.presenceAvailable then
-  local saved = phigrospp.read(TOKENS)
+  local saved = io.open(TOKENS, "rb")
   if saved then
-    local access, refresh, expires = saved:match("^(.-)\n(.-)\n(%d+)$")
+    local access, refresh, expires = saved:read("a"):match("^(.-)\n(.-)\n(%d+)$")
+    saved:close()
     tokens = { access, refresh, tonumber(expires) }
     start()
     -- an access token lasts 7 days, one about to expire is renewed before connecting
