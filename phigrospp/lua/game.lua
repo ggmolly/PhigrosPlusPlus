@@ -92,6 +92,7 @@ end
 
 -- whether the open song list has a song: one made before a custom chapter got it doesn't
 local function listed(id)
+  if not phigrospp.selected() then return false end
   local items = CS.UnityEngine.Object.FindObjectOfType(CS.SongSelector).SongItems
   for i = 0, items._size - 1 do
     if items._items[i].songInfo.songsId == id then return true end
@@ -121,8 +122,8 @@ on("update", function()
   if not starting or starting.loading then return end
   local selector = CS.UnityEngine.Object.FindObjectOfType(CS.SongSelector)
   selector.enabled = true -- a page over the song list turns it off, and it only fills in while it's on
+  if not phigrospp.selected() then return end
   local items = selector.SongItems
-  if items._size == 0 then return end
   local wanted = starting
   starting = nil
   for i = 0, items._size - 1 do

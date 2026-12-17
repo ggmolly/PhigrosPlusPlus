@@ -422,7 +422,7 @@ return function(mp, room)
     -- loading screen, which waits for it, is gone, unless a page or a dialog did already
     local selector = scene() == "SongSelector" and not kit.paging() and not il2cpp.alive(kit.dialog)
       and UE.Object.FindObjectOfType(CS.SongSelector)
-    if view and selector and (selector.SongItems._size == 0 or CS.Loading.IsActive) then return after(0.1, S.refresh) end
+    if view and selector and (not phigrospp.selected() or CS.Loading.IsActive) then return after(0.1, S.refresh) end
     if selector then selector.enabled = view == nil end
     if il2cpp.alive(pill) then UE.Object.Destroy(pill.gameObject) end
     if not view then

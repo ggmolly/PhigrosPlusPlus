@@ -369,7 +369,7 @@ end)
 on("update", function()
   if not selector then return end
   if not clock then
-    if selector.SongItems._size == 0 then return end -- the list fills in after the scene starts
+    if not phigrospp.selected() then return end -- the list fills in after the scene starts
     -- once Play is tapped the song list stays on screen while its song starts, a replay watched then would start a
     -- song a second time
     clock = kit.sideButton(selector.startButton, 1, kit.icon("clock"), function()
