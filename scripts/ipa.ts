@@ -644,6 +644,17 @@ export async function hookable(ipa: Blob, packed: Bytes) {
   return found.map(([, name]) => name);
 }
 
+// discord's sdk binds CMCopyDictionaryOfAttachments to libswiftCoreMedia, which older ios (16) doesn't give it from,
+// so dlopen fails: its lazy bind looks it up in every loaded image instead (BIND_SPECIAL_DYLIB_FLAT_LOOKUP), CoreMedia
+function rebound(sdk: Bytes): Bytes {
+  const bind = [0x18, 0x40, ...new TextEncoder().encode("_CMCopyDictionaryOfAttachments\0")];
+  let at = sdk.indexOf(bind[0]);
+  while (!bind.every((byte, i) => sdk[at + i] === byte)) at = sdk.indexOf(bind[0], at + 1);
+  const out = sdk.slice();
+  out[at] = 0x3e;
+  return out;
+}
+
 /** The parts of the patched IPA, to make a Blob of: what's new, and slices of the IPA for the rest. */
 export async function patch(
   ipa: Blob,
@@ -725,7 +736,7 @@ export async function patch(
     else kept.push([entry, await stored(ipa, entry)]);
   }
   kept.push(await added(APP + LIB, files.get(game)!, 0o100755));
-  if (discord) kept.push(await added(APP + DISCORD, sdk!, 0o100755));
+  if (discord) kept.push(await added(APP + DISCORD, rebound(sdk!), 0o100755));
   for (const [name, size] of Object.entries(artwork ? ICONS : {}))
     kept.push(await added(APP + name, await icon(artwork!, size), 0o100644));
 
