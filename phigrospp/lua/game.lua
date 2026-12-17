@@ -4,6 +4,7 @@ local emit = phigrospp.emit
 local LANGUAGES = { [40] = "chinese", [41] = "chineseTraditional", [10] = "english", [22] = "japanese", [23] = "korean" }
 
 local chart, scorer, paused, stage
+local over -- the song reached its end: the result screen is on its way, a restart would show it with nothing scored
 local speed, clock, ticking = 1 -- phigrospp.speed: how fast the song runs, its clock and the hook giving it to the game
 local nonstop -- phigrospp.pausing(false): the hooks keeping the song from being paused or started again
 -- what ScoreControl counts of a play, and those counts as the song started
@@ -226,7 +227,7 @@ local function enter(level)
   chart = { id = info.songsId, name = info.songsName, difficulty = info.songsLevel, level = info.songsDifficulty,
     composer = info.composer, charter = info.charter, illustrator = info.illustrator, mirror = info.mirror,
     notes = level.levelInformation.numOfNotes }
-  scorer, paused, stage = level.scoreControl, false, level
+  scorer, paused, stage, over = level.scoreControl, false, level, false
   fresh = {}
   for _, field in ipairs(SCORE) do fresh[field] = scorer[field] end
 end
@@ -447,7 +448,7 @@ end
 
 -- puts the song being played back at its start in place
 function phigrospp.restart()
-  if nonstop then return false end
+  if nonstop or over and not replaying() then return false end
   if stage.progressControl._inChallengeMode and not replaying() then return restartRun() end
   anew(0)
   return true
@@ -486,10 +487,20 @@ hook(CS.ProgressControl, "Play", {
   end,
 })
 
-hook(CS.ProgressControl, "LevelOver", { before = function() emit("finish", stats()) end })
+hook(CS.ProgressControl, "LevelOver", {
+  before = function()
+    over = true
+    emit("finish", stats())
+  end,
+})
 -- chapter 8's story never lets its play of the chariot reach LevelOver: TheChariotEffect saves the record itself
 -- then starts Retribution
-hook(CS.TheChariotEffect, "UnlockRetribution", { before = function() emit("finish", stats()) end })
+hook(CS.TheChariotEffect, "UnlockRetribution", {
+  before = function()
+    over = true
+    emit("finish", stats())
+  end,
+})
 
 -- the editor: the level shows any chart at any time ----------------------------------------------------------------
 
