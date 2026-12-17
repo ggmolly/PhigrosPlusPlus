@@ -840,7 +840,7 @@ function S.open(o, left, e)
   ed = { o = o, doc = doc, stale = {}, shape = shapeOf(doc), t = 0, length = 0, divisor = 4, zoom = 300,
     tool = "Pointer", above = true, left = left, version = 0, mode = "notes", layer = 0, xgrid = 2, fingers = {},
     history = { at = 0 }, link = e.link, flush = e.flush, changed = changed, heard = heard,
-    folder = P.dir(doc.id):sub(1, -2), commit = commit, tick = playhead, step = step }
+    folder = P.dir(doc.id):sub(1, -2), commit = commit, tick = playhead, step = step, marks = tempo(doc.bpm) }
   ed.s = editor.session(doc, changed, heard)
   build()
   -- a linked stage takes the playback as it is, an unlinked one starts paused at 0
