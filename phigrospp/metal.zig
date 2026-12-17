@@ -441,8 +441,25 @@ fn draw(buffer: Id, screen: Id, f: *const fx.Frame, count: c_int, width: c_int, 
     pass(buffer, screen, LOAD, gpu.show, viewport(p.x, p.top, p.columns, p.rows), 1, gpu.targets[from], &shown, @sizeOf(@TypeOf(shown)));
 }
 
-// the drawable the effects were drawn over, until metal presents it
-var passing: std.atomic.Value(Id) = .init(nil);
+// the drawables the effects were drawn over, until metal presents them: a frame's present may come while the one
+// before is still on its way, and taking it for a frame of unity's would draw over it and present it again forever
+var passing: [4]std.atomic.Value(Id) = @splat(.init(nil));
+
+// takes a drawable out of passing, true when it was there
+fn passed(drawable: Id) bool {
+    for (&passing) |*slot| {
+        if (slot.cmpxchgStrong(drawable, nil, .seq_cst, .seq_cst) == null) return true;
+    }
+    return false;
+}
+
+// puts a drawable in passing, false when it's full
+fn pass_on(drawable: Id) bool {
+    for (&passing) |*slot| {
+        if (slot.cmpxchgStrong(nil, drawable, .seq_cst, .seq_cst) == null) return true;
+    }
+    return false;
+}
 
 // draws the effects over a drawable in a command buffer of unity's queue, true when they were (it then presents it)
 fn effects(queue: Id, drawable: Id) bool {
@@ -465,10 +482,10 @@ fn effects(queue: Id, drawable: Id) bool {
         if (!gpu.built) build(get(screen, "device"), format);
         count = fx.order(&f);
     }
+    if (count != 0 and !pass_on(drawable)) count = 0;
     if (count != 0) {
         const buffer = get(queue, "commandBuffer");
         draw(buffer, screen, &f, count, @truncate(@as(c_long, @bitCast(number(screen, "width")))), @truncate(@as(c_long, @bitCast(number(screen, "height")))));
-        passing.store(drawable, .seq_cst);
         send(void, buffer, "presentDrawable:", .{drawable});
         send(void, buffer, "commit", .{});
     }
@@ -490,7 +507,7 @@ fn commit(buffer: Id, selector: Sel) callconv(.c) void {
 fn present(drawable: Id, selector: Sel) callconv(.c) void {
     const queue = committed.load(.monotonic);
     // the present of a drawable the effects were drawn over is the real one
-    if (passing.cmpxchgStrong(drawable, nil, .seq_cst, .seq_cst) == null or queue == nil or !effects(queue, drawable))
+    if (passed(drawable) or queue == nil or !effects(queue, drawable))
         real_present(drawable, selector);
 }
 
