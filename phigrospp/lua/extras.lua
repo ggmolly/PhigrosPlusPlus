@@ -42,7 +42,7 @@ local loaded
 local looks = {} -- by ChartNote: how it looks, with `fake` for one that's never judged
 local level, drawn, hooks, made = nil, {}, {}, {}
 -- the editor laid the level out again (phigrospp.rechart): the extras start over as at the song's start
-local again, clear, begin
+local again, clear, begin, undraw
 local orders = setmetatable({}, { __mode = "k" }) -- by a line's renderer, its sorting order before its rank
 -- the extras' tracks worked out by coo: their values at `framed` (the song's time) in `out`, and in `seen`, at the
 -- same places, what was last written to Unity from them
@@ -305,6 +305,14 @@ local function draw(line)
   local extra, own = loaded.lines[line.index + 1], line._judgeLineSpriteRenderer
   orders[own] = orders[own] or own.sortingOrder
   own.sortingOrder = orders[own] + extra.rank
+  -- a line laid out again alone (phigrospp.rechart) or started twice is drawn again from scratch
+  for i, old in ipairs(drawn) do
+    if old.o == line.index * F.stride then
+      undraw(old)
+      table.remove(drawn, i)
+      break
+    end
+  end
   if not extra.alpha then return end
   -- as in Phira, a part of the screen moves with the last line naming it, the others aren't drawn
   if extra.ui and loaded.ui[extra.ui] ~= line.index + 1 then return end
@@ -316,7 +324,9 @@ local function draw(line)
     local part = UI[extra.ui]
     local object = level.levelUICont[part[1]]
     d.transform, d.line = object.transform, line.transform
-    d.group, d.at = object:AddComponent(UE.CanvasGroup), d.transform.position
+    -- kept when drawn again, undraw only gives back its alpha
+    d.group = object:GetComponent(UE.CanvasGroup) or object:AddComponent(UE.CanvasGroup)
+    d.at, d.alpha = d.transform.position, d.group.alpha
     -- where the game put it until paint places it from its line, whose first paint may come with the time held
     d.angles, d.px, d.py = d.transform.eulerAngles, d.at.x, d.at.y
     d.turned = d.angles
@@ -403,7 +413,7 @@ local function paint(d, now, settled)
   local alpha, sx, sy = out[o + F.alpha], one(out[o + F.scaleX]), one(out[o + F.scaleY])
   if extra.brush then return stamp(d, now, alpha, sx, sy) end
   if rescaled(o, sx, sy) then d.transform.localScale = xyz(d.x * sx, d.y * sy, 1) end
-  if d.group then
+  if extra.ui then
     -- the part of the screen is scaled and turned about its points, then moved as its line is from the screen's
     -- middle, in the line's colour
     if not settled then
@@ -941,9 +951,9 @@ local function videos()
 end
 
 -- what draws a line goes with the extras laid out again, a part of the screen back where the game put it
-local function undraw(d)
-  if d.group then
-    UE.Object.Destroy(d.group)
+function undraw(d)
+  if d.extra.ui then
+    d.group.alpha = d.alpha
     d.transform.position, d.transform.eulerAngles = d.at, d.turned
   else
     UE.Object.Destroy(d.transform.gameObject)
