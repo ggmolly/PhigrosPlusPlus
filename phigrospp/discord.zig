@@ -221,7 +221,7 @@ fn expiring(_: ?*anyopaque) callconv(.c) void {
 fn start(L: ?*lua.lua_State) callconv(.c) c_int {
     if (started) return 0;
     const library = dlopen(LIBRARY, if (ios) RTLD_NOW else RTLD_NOW | RTLD_NOLOAD) orelse
-        return api.raise(L, "the Discord SDK isn't loaded");
+        return api.raise(L, std.mem.span(std.c.dlerror() orelse "the Discord SDK isn't loaded"));
     inline for (@typeInfo(Sdk).@"struct".field_names) |name|
         @field(sdk, name) = @ptrCast(@alignCast(std.c.dlsym(library, name) orelse
             return api.raise(L, "the Discord SDK has no " ++ name)));
