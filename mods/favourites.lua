@@ -287,7 +287,7 @@ sync()
 on("update", function()
   if not selector then return end
   if not chip then
-    if selector.SongItems._size == 0 then return end -- the list fills in after the scene starts
+    if not phigrospp.selected() then return end -- the list fills in after the scene starts
     chip = makeChip(selector)
   end
   local id = selected() -- none while the list is empty
