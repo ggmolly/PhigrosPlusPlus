@@ -412,11 +412,12 @@ on("song", start)
 on("restart", start)
 
 -- a song played to its end: the save changes (records, progress) and goes at the next scene change, and a summary of
--- the play joins the ones waiting, for the player's stats on phigros.tools. with modifiers the save stays as it was
+-- the play joins the ones waiting, for the player's stats on phigros.tools. with modifiers it ranks with, the save
+-- stays as it was
 on("finish", function(result)
   if not phigrospp.counts() or phigrospp.charts.custom(playing().id) then return end
   local mods = phigrospp.modifiers.play()
-  if mods == 0 then changeSave() end
+  if phigrospp.modifiers.ranked(mods) == 0 then changeSave() end
   if not sync() or not profile or not uploadPlays() then return end
   local chart = playing()
   plays[#plays + 1] = json.encode({ song = chart.id, level = chart.difficulty, score = result.score,
@@ -717,7 +718,7 @@ function forceSync()
     local kept = uploadReplays() and phigrospp.replay.list(r.id, r.difficulty) or {}
     local typed, top = phigrospp.typed(r.id, r.difficulty) == r.score, nil
     for _, replay in ipairs(kept) do
-      local score = replay.header.mods == 0 and replay.header.score
+      local score = phigrospp.modifiers.ranked(replay.header.mods) == 0 and replay.header.score
       if score == r.score then
         outbox[replay.path], replays = true, replays + 1
       elseif typed and score and (not top or score > top.header.score) then

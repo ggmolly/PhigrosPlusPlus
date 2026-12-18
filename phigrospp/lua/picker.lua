@@ -333,8 +333,8 @@ local function open(id, difficulty)
   local entries, with = {}, true
   for _, r in ipairs(replay.list(id, difficulty)) do
     entries[#entries + 1] = { header = r.header, fc = r.header.bad + r.header.miss == 0, player = phigrospp.tag(),
-      path = r.path, mine = true, modded = r.header.mods ~= 0 }
-    with = with and r.header.mods ~= 0
+      path = r.path, mine = true, modded = modifiers.ranked(r.header.mods) ~= 0 }
+    with = with and entries[#entries].modded
   end
   with = with and #entries > 0
   local s = #entries > 0 and show(id, difficulty, entries, with)

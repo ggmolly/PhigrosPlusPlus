@@ -1,7 +1,8 @@
 -- modifiers: a switch by the song list's Mirror one opens them, and the song then plays with the picked ones, like
--- osu!'s mods. such a play never touches the save: its replay and its total go to their own leaderboard on
--- phigros.tools, which judges the replay again with the same rules (phigrospp/lua/modifiers.lua over coo's
--- src/rules.zig, which the site runs too), so what a modifier does here can't change without the site
+-- osu!'s mods. such a play never touches the save (unless it only has Sudden Death or Perfect, which change nothing of
+-- the score): its replay and its total go to their own leaderboard on phigros.tools, which judges the replay again
+-- with the same rules (phigrospp/lua/modifiers.lua over coo's src/rules.zig, which the site runs too), so what a
+-- modifier does here can't change without the site
 
 local UE = CS.UnityEngine
 local M, ui = phigrospp.modifiers, phigrospp.ui
