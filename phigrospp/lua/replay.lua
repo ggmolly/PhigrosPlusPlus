@@ -447,15 +447,16 @@ phigrospp.replay = {
     assert(os.remove(path))
     phigrospp.emit("replays", path)
   end,
-  -- the best entry of a list() for each set of modifiers its replays were played with, by their bits. Hard Rock
+  -- the best entry of a list() for each set of modifiers its replays rank with, by their bits. Hard Rock
   -- took challenge mode's windows in 1.6.1, and phigros.tools judged its older plays again: they're no bests here
   bests = function(list)
     local bests = {}
     for _, entry in ipairs(list) do
       local h = entry.header
+      local mods = phigrospp.modifiers.ranked(h.mods)
       local judgedAgain = h.mods & HR ~= 0 and phigrospp.versionNumber(h.phigrospp) < HARDER
-      if h.mods ~= 0 and not judgedAgain and (not bests[h.mods] or h.score > bests[h.mods].header.score) then
-        bests[h.mods] = entry
+      if mods ~= 0 and not judgedAgain and (not bests[mods] or h.score > bests[mods].header.score) then
+        bests[mods] = entry
       end
     end
     return bests
@@ -615,7 +616,8 @@ on("song", function(chart)
     end
     print(("replay: watching %s, %d frames"):format(path or followed.player, #frames))
   else
-    if phigrospp.charts.custom(chart.id) or phigrospp.modifiers.play() ~= 0 then protect(false) else unprotect() end
+    local modded = phigrospp.modifiers.ranked(phigrospp.modifiers.play()) ~= 0
+    if phigrospp.charts.custom(chart.id) or modded then protect(false) else unprotect() end
     mode, rec, timed = "record", file.recorder(), { sum = 0, n = 0 }
   end
 end)
@@ -770,7 +772,7 @@ on("finish", function(result)
     print("replay: " .. (#differences == 0 and "same result as recorded" or table.concat(differences, ", ")))
   end
   if mode ~= "record" or not record() then return end
-  local chart, mods = playing(), phigrospp.modifiers.play()
+  local chart, mods = playing(), phigrospp.modifiers.ranked(phigrospp.modifiers.play())
   local h = header(result)
   local dir = folder(chart.id, chart.difficulty)
   IO.Directory.CreateDirectory(dir)
@@ -780,7 +782,7 @@ on("finish", function(result)
   local best = mods ~= 0 and phigrospp.replay.bests(had)[mods]
   local sharp, beaten = sharper(h), h.site == ""
   for _, r in ipairs(had) do
-    local score = r.header.mods == 0 and r.header.hash == h.hash and r.header.score
+    local score = phigrospp.modifiers.ranked(r.header.mods) == 0 and r.header.hash == h.hash and r.header.score
     beaten = beaten or score and (score > h.score or score == h.score and not sharp)
   end
   local path, data = ("%s/%d.pigeon"):format(dir, h.date), rec:encode(h)

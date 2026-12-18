@@ -313,9 +313,11 @@ end)
 
 -- a friend picked on the friends' screen is challenged to beat a replay of the player's (its header)
 local function challenge(h)
-  -- a fan chart's replay is on phigros.tools when it was played without modifiers
+  -- a fan chart's replay is on phigros.tools when it ranks without modifiers
   local file = h.hash ~= "" and h.hash or nil
-  if file and h.mods ~= 0 then return toast("A fan chart's challenge is a play without modifiers") end
+  if file and phigrospp.modifiers.ranked(h.mods) ~= 0 then
+    return toast("A fan chart's challenge is a play without modifiers")
+  end
   if not file and phigrospp.charts.custom(h.id) then
     return toast("Only the game's own charts and fan charts can be challenges")
   end

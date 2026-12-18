@@ -1,12 +1,13 @@
 -- modifiers: what a song can be played with to make it easier, harder or different, like osu!'s mods. a play with some
--- is no record of the game's: it's recorded and sent to phigros.tools, which judges its replay again with the same
--- rules (coo's, phigrospp.rules here and the site's wasm there), and the save never hears of it. here is what they
--- look like, the player's picks and the ones of the play going on.
+-- (Sudden Death and Perfect aside, see ranked) is no record of the game's: it's recorded and sent to phigros.tools,
+-- which judges its replay again with the same rules (coo's, phigrospp.rules here and the site's wasm there), and the
+-- save never hears of it. here is what they look like, the player's picks and the ones of the play going on.
 -- mods/modifiers.lua is what each does to the game
 
 local ui, rules = phigrospp.ui, phigrospp.rules
 local COLOURS = { { 0.7, 1, 0.4, 1 }, { 1, 0.4, 0.4, 1 }, { 0.55, 0.4, 1, 1 } } -- osu!'s, by kind: easier, harder, other
 local M = 0xFFFFFFFF
+local UNRANKED = 32 | 16384 -- SD and PF
 
 -- rules.list's bit: the modifier in a replay's mods (osu!'s values), percent: what it makes of the score. here are its
 -- looks: excludes: the bit of the one it can't go with, icon: its glyph, stroked in a 24 by 24 box
@@ -59,6 +60,9 @@ phigrospp.modifiers = {
   end,
   -- the score a play counts for with its modifiers. the grade stays the score's
   total = rules.total,
+  -- the ones a play ranks with: Sudden Death and Perfect change neither the chart nor the score, so a play with only
+  -- them counts as one without, in the save and on phigros.tools
+  ranked = function(mask) return mask & ~UNRANKED end,
   -- what they make of a score, as it's shown: ×1.19
   multiplier = function(mask)
     local num, den = rules.ratio(mask)

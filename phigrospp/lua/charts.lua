@@ -778,7 +778,9 @@ end
 
 on("finish", function(result)
   local chart = playing()
-  if not byId[chart.id] or not phigrospp.counts() or phigrospp.modifiers.play() ~= 0 then return end
+  if not byId[chart.id] or not phigrospp.counts() or phigrospp.modifiers.ranked(phigrospp.modifiers.play()) ~= 0 then
+    return
+  end
   local key = chart.id .. "." .. chart.difficulty
   local r = progress.records[key] or {}
   progress.records[key] = { score = math.max(r.score or 0, result.score),
