@@ -238,7 +238,7 @@ on("update", function()
 end)
 
 -- the result screen shows the total, with what gave it. its grade stays the score's
-hook(il2cpp.class("LevelOverControl.<>c__DisplayClass43_0"), "<Start>g__SetResultInfo|2", {
+hook(il2cpp.find("^LevelOverControl%.<>c__DisplayClass%d+_0$")[1], "<Start>g__SetResultInfo|2", {
   after = function(self)
     local picked = M.play()
     if picked == 0 then return end

@@ -491,9 +491,10 @@ phigrospp.replay = {
   end,
 }
 
--- every step of the result screen that saves or unlocks something (LevelOverControl.<Start>d__43.MoveNext calls
--- these and display ones only). a replay skips them all, so its result screen shows without counting
-local START = il2cpp.class("LevelOverControl.<>c__DisplayClass43_0")
+-- every step of the result screen that saves or unlocks something (LevelOverControl.<Start>d__N.MoveNext calls
+-- these and display ones only). a replay skips them all, so its result screen shows without counting. the first
+-- closure class is Start's, its number changes with game updates
+local START = il2cpp.find("^LevelOverControl%.<>c__DisplayClass%d+_0$")[1]
 local SAVING = {
   { START, "<Start>g__UpdateRecord|18" }, { START, "<Start>g__SetNewbestInNormalPlaying|19" },
   { START, "<Start>g__HandleFirstRun|4" }, { START, "<Start>g__HandleTutorialPlaying|5" },
