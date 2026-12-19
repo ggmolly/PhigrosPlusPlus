@@ -487,6 +487,15 @@ hook(CS.ProgressControl, "Play", {
   end,
 })
 
+-- ios inlines Play into the pause menu's Continue (Pause.Update), where the hook above never sees it
+hook(CS.Pause, "Update", {
+  after = function(menu)
+    if not (paused and menu.progressControl.isPlaying) then return end
+    paused = false
+    emit("resume")
+  end,
+})
+
 hook(CS.ProgressControl, "LevelOver", {
   before = function()
     over = true
