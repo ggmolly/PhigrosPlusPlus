@@ -77,21 +77,23 @@ local function load(s)
   s.loading = true
   local path = ("/api/players?page=%d%s%s"):format(s.page + 1, verified and "&verified=1" or "",
     points and "&by=points" or "")
-  phigrospp.request("GET", path, nil,
-    function(status, body)
-      if screen ~= s or s.asked ~= asked then return end
-      s.loading = false
-      if status ~= 200 then
-        s.count = #s.rows -- nothing more is asked until the list starts again
-        if #s.rows == 0 then s.message.text = "phigros.tools can't be reached" else toast("phigros.tools can't be reached") end
-        return
-      end
-      local answer = phigrospp.json.decode(body)
-      s.page, s.count = s.page + 1, answer.count
-      for _, entry in ipairs(answer.players) do row(s, entry) end
-      s.list.content.sizeDelta = { 0, #s.rows * STEP + 32 }
-      s.message.text = #s.rows == 0 and "No player is ranked yet" or ""
-    end)
+  local function answered(status, body)
+    if screen ~= s or s.asked ~= asked then return end
+    s.loading = false
+    if status ~= 200 then
+      s.count = #s.rows -- nothing more is asked until the list starts again
+      if #s.rows == 0 then s.message.text = "phigros.tools can't be reached" else toast("phigros.tools can't be reached") end
+      return
+    end
+    local answer = phigrospp.json.decode(body)
+    s.page, s.count = s.page + 1, answer.count
+    for _, entry in ipairs(answer.players) do row(s, entry) end
+    s.list.content.sizeDelta = { 0, #s.rows * STEP + 32 }
+    s.message.text = #s.rows == 0 and "No player is ranked yet" or ""
+  end
+  -- signed with a profile: phigros.tools answers its player with what they see
+  if phigrospp.tag() then phigrospp.signed("POST", path, "", answered)
+  else phigrospp.request("GET", path, nil, answered) end
 end
 
 local function restart(s)
