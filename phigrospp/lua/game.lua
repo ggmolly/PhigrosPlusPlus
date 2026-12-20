@@ -223,10 +223,12 @@ function stats()
 end
 
 local function enter(level)
-  local info = CS.GameInformation.main.levelStartInfo
+  local info, notes = CS.GameInformation.main.levelStartInfo, level.levelInformation.numOfNotes
+  -- the score divides by the notes: a chart without any (an editor project) would score NaN
+  level.levelInformation.numOfNotes = math.max(1, notes)
   chart = { id = info.songsId, name = info.songsName, difficulty = info.songsLevel, level = info.songsDifficulty,
     composer = info.composer, charter = info.charter, illustrator = info.illustrator, mirror = info.mirror,
-    notes = level.levelInformation.numOfNotes }
+    notes = notes }
   scorer, paused, stage, over = level.scoreControl, false, level, false
   fresh = {}
   for _, field in ipairs(SCORE) do fresh[field] = scorer[field] end
@@ -260,13 +262,12 @@ hook(CS.LevelControl, "OnDestroy", {
 
 local KINDS = { "tap", "drag", "hold", "flick" } -- by a chart note's type
 
--- the chart's note a judgement is about and its line, from the note's code: its line (millions), its side of the
--- line (100000 for below) and its place in that side's notes (tens)
-local function judged(code)
-  code = math.floor(code)
-  local line = stage.judgeControl.judgeLineControls._items[code // 1000000]
-  local notes = code % 1000000 >= 100000 and line.notesBelow or line.notesAbove
-  return notes:get_Item(code % 100000 // 10), line
+-- the note a judgement is about, the one NoteUpdateManager's Update is judging, and its line. the judgement's code is
+-- a float, too coarse past a few dozen lines to tell a note from its neighbours (line × 1000000 + index × 10)
+local function judged()
+  local judge = stage.judgeControl
+  local note = judge.noteUpdateManager.tempoNoteInfo
+  return note, judge.judgeLineControls._items[note.judgeLineIndex // 2] -- the line and its side, below when odd
 end
 
 -- the camera drawing the stage zoomed out, see phigrospp.zoom, and how much of the screen's height it takes
@@ -294,7 +295,7 @@ for method, judgement in pairs({ Perfect = "perfect", Good = "good", Bad = "bad"
   hook(CS.ScoreControl, method, {
     after = function(self, code, judgeTime, at)
       local offset = judgement ~= "miss" and judgeTime ~= 0 and judgeTime * 1000 or nil
-      local note, line = judged(code)
+      local note, line = judged()
       local x, y = where(note, line, at)
       emit("hit", { judgement = judgement, offset = offset, combo = self._combo, note = KINDS[note.type], t = note.realTime,
         score = score(self), x = x, y = y, id = math.floor(code) })

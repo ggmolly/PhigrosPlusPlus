@@ -971,7 +971,7 @@ function begin()
   local reaches, tints = {}, {}
   for note, look in pairs(looks) do
     if look.reach then reaches[#reaches + 1] = { note = note, k = look.reach, line = look.line, t = note.realTime } end
-    if look.hitTint and not look.fake then tints[note.noteCode] = look end
+    if look.hitTint and not look.fake then tints[note] = look end
   end
   table.sort(reaches, function(a, b) return a.t < b.t end)
   loaded.reaches = reaches
@@ -999,8 +999,9 @@ function begin()
     for method, field in pairs({ Perfect = "perfectJudge", Good = "goodJudge" }) do
       local kept
       hooks[#hooks + 1] = hook(CS.ScoreControl, method, {
-        before = function(score, code)
-          local look = tints[code]
+        -- by the note being judged, as notes far down a chart share their code (see judged in game.lua)
+        before = function(score)
+          local look = tints[manager.tempoNoteInfo]
           if look then kept, score[field] = score[field], tinted(score[field], look) end
         end,
         after = function(score)

@@ -724,7 +724,9 @@ end)
 local TIMINGS = DIR .. "/timings"
 local timings
 local function sharper(h)
-  timings = timings or IO.File.Exists(TIMINGS) and phigrospp.json.decode(phigrospp.read(TIMINGS)) or {}
+  -- 1.9.5 and older wrote a play of a chart without notes with a score of nan, which isn't json
+  timings = timings or IO.File.Exists(TIMINGS) and
+    phigrospp.json.decode((phigrospp.read(TIMINGS):gsub('"score":%-?nan', '"score":0'))) or {}
   local key = ("%s.%s.%d.%s"):format(h.id, h.difficulty, h.mods, h.hash)
   local timing = timed.n > 0 and timed.sum / timed.n * 100 or 0
   local had = timings[key]
