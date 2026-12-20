@@ -281,26 +281,20 @@ local function saveOutbox()
   phigrospp.write(OUTBOX, table.concat(lines, "\n"))
 end
 
--- the punishment phigros.tools tells of, from /api/me or a join: { id, banned, message, expires (ms), permanent,
--- noSync, notice }. uploads wait while it stops sync, and its notice shows until the server heard it was read
+-- the punishment phigros.tools tells of, from /api/me, a join or a channel's "punishment": { id, banned, message,
+-- expires (ms), permanent, noSync, notice }. uploads wait while it stops sync, and its notice shows until it was read
 local punishment
 local function barred() return punishment ~= nil and punishment.noSync end
 
-local function punished(p)
+function phigrospp.punished(p)
   punishment = p
   if not p or not p.notice then return end
-  local lines = { p.message ~= "" and p.message or "No reason was given.",
-    p.permanent and "It never ends." or ("It ends on %s."):format(os.date("%Y-%m-%d", math.tointeger(p.expires) // 1000)) }
-  if p.banned then
-    lines[#lines + 1] = "Your profile left every ranking and shows the ban, and rooms and friends are closed to it."
-  end
-  if p.noSync then
-    lines[#lines + 1] = "Nothing syncs with phigros.tools while it lasts: your save, records, replays and play stats "
-      .. "stay on this device."
-  end
-  lines[#lines + 1] = "The game itself works as before."
+  local message = ("Reason: %s\nExpires at: %s\n\nYou can still play the game offline%s."):format(
+    p.message ~= "" and p.message or "No reason was given",
+    p.permanent and "Permanent" or os.date("%Y-%m-%d %H:%M", math.tointeger(p.expires) // 1000),
+    p.noSync and ", but your save will not sync anymore" or "")
   local options = { title = p.banned and "You are banned from phigros.tools" or "A notice from phigros.tools",
-    message = table.concat(lines, "\n"), yes = "OK", no = false,
+    message = message, yes = "OK", no = false,
     done = function() phigrospp.signed("POST", "/api/punishment", tostring(math.tointeger(p.id)), function() end) end }
   -- outside of a coroutine the popup waits for a menu and calls done itself
   local _, main = coroutine.running()
@@ -496,7 +490,7 @@ on("scene", function()
     if status ~= 200 then return end
     local me = json.decode(body)
     phigrospp.followProfile(me, me.phrase == false)
-    punished(me.punishment)
+    phigrospp.punished(me.punishment)
     siteOffer = me.offer ~= nil
   end)
 end)
@@ -597,7 +591,7 @@ local function restored(body, linked)
   if CS.GameInformation.GetUserName() == "GUEST" then rename(profile.name) end
   sync(true)
   toast("Welcome back, " .. tag())
-  punished(me.punishment)
+  phigrospp.punished(me.punishment)
   if barred() then return end
   phigrospp.write(OFFER, "")
   offering = true

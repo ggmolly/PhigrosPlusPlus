@@ -161,8 +161,8 @@ on("update", function()
 end)
 
 -- what the game understands of the sockets, told in auth: the server sends newer messages only to games that do
--- 1: "profile", 2: "points", 3: the "banned" error
-local PROTOCOL = 3
+-- 1: "profile", 2: "points", 3: the "banned" error, 4: "punishment"
+local PROTOCOL = 4
 
 local function connect(path, domain, heard, closed)
   local socket
@@ -202,14 +202,14 @@ function phigrospp.channel(path, domain, heard, closed, kept)
     socket, ready = nil, false
     closed(moved)
   end
-  -- a welcome is a connection that works: the next drop waits the least again. a profile changed elsewhere may come
-  -- on any channel, the core follows it
+  -- a welcome is a connection that works: the next drop waits the least again. a profile changed elsewhere or a
+  -- punishment may come on any channel, the core follows it
   local told = setmetatable({ welcome = function(m)
     fails, ready = 0, true
     for _, w in ipairs(waiting) do socket.send(w[1], w[2]) end
     waiting = {}
     heard.welcome(m)
-  end, profile = phigrospp.followProfile }, { __index = heard })
+  end, profile = phigrospp.followProfile, punishment = phigrospp.punished }, { __index = heard })
   local function dial()
     local s
     s = connect(path, domain, told, function()
