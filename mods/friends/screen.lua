@@ -85,7 +85,7 @@ return function(F)
       end
     end
     if not tag then return end
-    local list, keys = {}, { tostring(F.connected()) }
+    local list, keys = {}, { tostring(F.connected()) .. tostring(F.refused()) }
     for _, f in ipairs(F.friends or {}) do
       if not picking or f.state == "friend" then list[#list + 1] = f end
     end
@@ -96,7 +96,8 @@ return function(F)
     end
     part("list", table.concat(keys, "\n"), function(root)
       if #list == 0 then
-        local why = not F.connected() and "phigros.tools can't be reached"
+        local why = F.refused() == "banned" and "Friends are closed to your profile until its ban on phigros.tools ends"
+          or not F.connected() and "phigros.tools can't be reached"
           or F.friends and "Add a friend with their name and number to see when they play" or ""
         return text(root, { width / 2, V.height / 2 }, 44, why, DIM, 4, { 0.5, 0.5 }) -- MiddleCenter
       end

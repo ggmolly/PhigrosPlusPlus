@@ -21,6 +21,7 @@ local UNREACHABLE = { "Couldn't reach phigros.tools", "Check your connection and
 local ERRORS = {
   ["no-profile"] = NO_PROFILE,
   auth = { "phigros.tools doesn't know this device", "Sign in to your profile again in the settings' Profile page." },
+  banned = { "You are banned from phigros.tools", "Rooms are closed to your profile until the ban ends." },
   gone = { "This room is closed", "Its last player left it." },
   full = { "This room is full", "A room takes 8 players and 8 spectators." },
   kicked = { "The host removed you from this room", "You can't join it again." },

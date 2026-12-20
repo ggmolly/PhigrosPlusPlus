@@ -122,6 +122,14 @@ function phigrospp.system()
   return "Android " .. JNI.GetStringUTFChars(release)
 end
 
+-- android's id of this device for apps signed with our key: a reinstall keeps it, a factory reset changes it
+function phigrospp.deviceId()
+  local Secure = JNI.FindClass("android/provider/Settings$Secure")
+  local resolver = call(activity(), "getContentResolver", "()Landroid/content/ContentResolver;")
+  return JNI.GetStringUTFChars(JNI.CallStaticObjectMethod(Secure, JNI.GetStaticMethodID(Secure, "getString",
+    "(Landroid/content/ContentResolver;Ljava/lang/String;)Ljava/lang/String;"), { { l = resolver }, jstring("android_id") }))
+end
+
 -- the app's own folder, which no other app can read on any android: for secrets (the phigros.tools key)
 function phigrospp.private()
   local dir = call(activity(), "getFilesDir", "()Ljava/io/File;")

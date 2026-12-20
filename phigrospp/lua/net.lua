@@ -161,8 +161,8 @@ on("update", function()
 end)
 
 -- what the game understands of the sockets, told in auth: the server sends newer messages only to games that do
--- 1: "profile", 2: "points"
-local PROTOCOL = 2
+-- 1: "profile", 2: "points", 3: the "banned" error
+local PROTOCOL = 3
 
 local function connect(path, domain, heard, closed)
   local socket

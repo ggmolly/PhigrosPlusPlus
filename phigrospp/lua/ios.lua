@@ -37,6 +37,13 @@ function phigrospp.system() return UE.SystemInfo.operatingSystem end
 -- Library/ is the app's own, unlike Documents/ which the Files app shows
 function phigrospp.private() return os.getenv("HOME") .. "/Library" end
 
+-- ios.zig keeps 16 random bytes in the keychain, which a reinstall doesn't empty. nil while it's locked
+local keychain = phigrospp.deviceId
+function phigrospp.deviceId()
+  local id = keychain()
+  return id and phigrospp.hex(id)
+end
+
 -- discord shows a game's status on ios only through the player's account, linked once (phigrospp.discordAccount): the
 -- sdk (put next to phigros++ by scripts/ipa.ts) asks them in the discord app, and its tokens are kept in private()
 local DISCORD = 1581744158765220013 -- the application of phigros.tools' bot

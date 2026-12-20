@@ -36,7 +36,7 @@ local rivals = setting(RIVALRY, "Everyone", { "Everyone", "Friends only", "None"
 -- can be watched, room = { id =, name = } of the room without a password they sit in }
 local F = { invisible = invisible, spectating = spectating }
 local screen
-local socket
+local socket, refused
 -- the play of this game: { told = the server heard of it before the connection dropped, frames = those streamed }
 local play
 -- the friend's play watched: { id =, play =, parts = those heard, told = as play's, started = once it shows }
@@ -119,6 +119,7 @@ function heard.points(m) phigrospp.emit("points", m.points, m.rank, true) end
 
 -- what was said while the connection was down went just before
 function heard.welcome(m)
+  refused = nil
   F.me = m.player
   status()
   if m.points then phigrospp.emit("points", m.points, m.rank, false) end -- servers before points send none
@@ -266,6 +267,7 @@ function heard.error(m)
   if why then
     return ui.confirm({ title = why[1], message = why[2], yes = "OK", no = false })
   end
+  refused = m.code
   socket.close()
 end
 
@@ -370,6 +372,7 @@ end)
 -- what the screen and the rooms do with friends ---------------------------------------------------------------------
 
 function F.connected() return socket.ready() end
+function F.refused() return refused end
 
 -- the friends who are online
 function F.online()

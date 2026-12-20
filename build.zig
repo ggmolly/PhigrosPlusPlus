@@ -39,7 +39,7 @@ const ANDROID_LINK = [_][]const u8{
 const IOS_LINK = [_][]const u8{
     "-fuse-ld=lld",    "-install_name",                        "@executable_path/Frameworks/libphigrospp.dylib", "-framework",
     "AudioToolbox",    "-framework",                           "CoreFoundation",                                 "-framework",
-    "UIKit",           "-lobjc",                               "-lc++",                                          "-flto",
+    "UIKit",           "-framework", "Security", "-lobjc",                               "-lc++",                                          "-flto",
     "-Wl,-dead_strip", "-Wl,-exported_symbols_list,/dev/null",
     // discord's sdk, which phigros++ loads (discord.zig), finds the system's swift libraries through its loader
     "-Wl,-rpath,/usr/lib/swift",

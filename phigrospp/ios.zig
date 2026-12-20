@@ -15,6 +15,19 @@ extern fn objc_getClass(name: [*:0]const u8) ?*anyopaque;
 extern fn sel_registerName(name: [*:0]const u8) ?*anyopaque;
 extern fn objc_msgSend() void;
 extern fn UIImageJPEGRepresentation(image: ?*anyopaque, quality: f64) ?*anyopaque;
+extern fn SecItemCopyMatching(query: ?*anyopaque, result: *?*anyopaque) c_int;
+extern fn SecItemAdd(attributes: ?*anyopaque, result: ?*?*anyopaque) c_int;
+extern fn arc4random_buf(buffer: [*]u8, size: usize) void;
+extern fn CFRelease(object: ?*anyopaque) void;
+extern const kSecClass: ?*anyopaque;
+extern const kSecClassGenericPassword: ?*anyopaque;
+extern const kSecAttrService: ?*anyopaque;
+extern const kSecAttrAccount: ?*anyopaque;
+extern const kSecAttrAccessible: ?*anyopaque;
+extern const kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly: ?*anyopaque;
+extern const kSecValueData: ?*anyopaque;
+extern const kSecReturnData: ?*anyopaque;
+extern const kCFBooleanTrue: ?*anyopaque;
 const found_il2cpp = @import("phigrospp.zig").found_il2cpp;
 const open_effects = @import("effects.zig").open_effects;
 const open_discord = @import("discord.zig").open_discord;
@@ -233,6 +246,46 @@ fn l_webp(L: ?*State) callconv(.c) c_int {
     return 1;
 }
 
+// deviceId() -> 16 random bytes made once and kept in the keychain, which outlives the app. nothing when it's locked
+fn l_device_id(L: ?*State) callconv(.c) c_int {
+    const object = send(*const fn (?*anyopaque, ?*anyopaque) callconv(.c) ?*anyopaque);
+    const set = send(*const fn (?*anyopaque, ?*anyopaque, ?*anyopaque, ?*anyopaque) callconv(.c) void);
+    const string = send(*const fn (?*anyopaque, ?*anyopaque, [*:0]const u8) callconv(.c) ?*anyopaque);
+    const NSString = objc_getClass("NSString");
+    const with = sel_registerName("stringWithUTF8String:");
+    const put = sel_registerName("setObject:forKey:");
+    const item = object(objc_getClass("NSMutableDictionary"), sel_registerName("dictionary"));
+    set(item, put, kSecClassGenericPassword, kSecClass);
+    set(item, put, string(NSString, with, "phigros++"), kSecAttrService);
+    set(item, put, string(NSString, with, "device"), kSecAttrAccount);
+    set(item, put, kCFBooleanTrue, kSecReturnData);
+    var found: ?*anyopaque = null;
+    if (SecItemCopyMatching(item, &found) == 0) {
+        _ = c.lua_pushlstring(
+            L,
+            send(*const fn (?*anyopaque, ?*anyopaque) callconv(.c) [*c]const u8)(found, sel_registerName("bytes")),
+            send(*const fn (?*anyopaque, ?*anyopaque) callconv(.c) c_ulong)(found, sel_registerName("length")),
+        );
+        CFRelease(found);
+        return 1;
+    }
+    var id: [16]u8 = undefined;
+    arc4random_buf(&id, id.len);
+    const data = send(*const fn (?*anyopaque, ?*anyopaque, ?*const anyopaque, c_ulong) callconv(.c) ?*anyopaque)(
+        objc_getClass("NSData"),
+        sel_registerName("dataWithBytes:length:"),
+        &id,
+        id.len,
+    );
+    send(*const fn (?*anyopaque, ?*anyopaque, ?*anyopaque) callconv(.c) void)(item, sel_registerName("removeObjectForKey:"), kSecReturnData);
+    set(item, put, data, kSecValueData);
+    // ThisDeviceOnly keeps a restored backup from copying the id to another phone
+    set(item, put, kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly, kSecAttrAccessible);
+    if (SecItemAdd(item, null) != 0) return 0;
+    _ = c.lua_pushlstring(L, &id, id.len);
+    return 1;
+}
+
 pub fn open_platform(L: ?*State) void {
     open_effects(L);
     open_discord(L);
@@ -243,4 +296,6 @@ pub fn open_platform(L: ?*State) void {
     c.lua_setfield(L, -2, "refreshRate");
     c.lua_pushcclosure(L, l_webp, 0);
     c.lua_setfield(L, -2, "webp");
+    c.lua_pushcclosure(L, l_device_id, 0);
+    c.lua_setfield(L, -2, "deviceId");
 }

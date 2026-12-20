@@ -120,6 +120,9 @@ local function showPhrase(signingUp)
   })
 end
 
+local DEVICE = { "This device is banned from phigros.tools", "A profile banned for cheating was used on it, so no "
+  .. "other profile syncs from it until that ban ends. The game works as before." }
+
 -- why the server refused, for the player, and whether choosing another name fixes it
 local function why(status, body)
   local code = json.decode(body).code
@@ -128,6 +131,8 @@ local function why(status, body)
   elseif code == "name-full" then
     return "This name is taken", ("Every number for %s is already used on phigros.tools. Choose another name, "
         .. "Phigros shows it too."):format(name), true
+  elseif code == "device" then
+    return DEVICE[1], DEVICE[2]
   end
   return "Couldn't reach phigros.tools", ("Check your connection, then turn sync on again (%d)."):format(status)
 end
@@ -183,6 +188,7 @@ local function join()
   end
   while true do
     local now = current()
+    now.device = phigrospp.deviceId()
     local status, body = phigrospp.signed("PUT", "/api/profile", json.encode(now))
     if status == 200 then
       if first then identity.save() end
@@ -275,9 +281,37 @@ local function saveOutbox()
   phigrospp.write(OUTBOX, table.concat(lines, "\n"))
 end
 
+-- the punishment phigros.tools tells of, from /api/me or a join: { id, banned, message, expires (ms), permanent,
+-- noSync, notice }. uploads wait while it stops sync, and its notice shows until the server heard it was read
+local punishment
+local function barred() return punishment ~= nil and punishment.noSync end
+
+local function punished(p)
+  punishment = p
+  if not p or not p.notice then return end
+  local lines = { p.message ~= "" and p.message or "No reason was given.",
+    p.permanent and "It never ends." or ("It ends on %s."):format(os.date("%Y-%m-%d", math.tointeger(p.expires) // 1000)) }
+  if p.banned then
+    lines[#lines + 1] = "Your profile left every ranking and shows the ban, and rooms and friends are closed to it."
+  end
+  if p.noSync then
+    lines[#lines + 1] = "Nothing syncs with phigros.tools while it lasts: your save, records, replays and play stats "
+      .. "stay on this device."
+  end
+  lines[#lines + 1] = "The game itself works as before."
+  local options = { title = p.banned and "You are banned from phigros.tools" or "A notice from phigros.tools",
+    message = table.concat(lines, "\n"), yes = "OK", no = false,
+    done = function() phigrospp.signed("POST", "/api/punishment", tostring(math.tointeger(p.id)), function() end) end }
+  -- outside of a coroutine the popup waits for a menu and calls done itself
+  local _, main = coroutine.running()
+  ui.confirm(options)
+  if not main then options.done() end
+end
+
 -- uploads wait for wi-fi unless the player lets them use mobile data
 local function canUpload()
-  return sync() and profile ~= nil and (mobileData() or UE.Application.internetReachability ~= 1) -- carrier data
+  return sync() and profile ~= nil and not barred()
+    and (mobileData() or UE.Application.internetReachability ~= 1) -- carrier data
 end
 
 local MODULES = { "gameKey", "gameProgress", "gameRecord", "settings", "user" }
@@ -315,13 +349,16 @@ local function savePlays() phigrospp.write(PLAYS, table.concat(plays, "\n")) end
 -- the finished songs waiting go together, as many as the server takes at once, then the next ones
 local MAX_PLAYS = 500
 
+-- a punished profile's refused upload waits for the punishment to end
+local function held(status, body) return status == 403 and json.decode(body).code == "punished" end
+
 local function sendPlays()
   if #plays == 0 or sendingPlays or not uploadPlays() or not canUpload() then return end
   sendingPlays = true
   local sent = math.min(#plays, MAX_PLAYS)
   phigrospp.signed("POST", "/api/plays", table.concat(plays, "\n", 1, sent), function(status, body)
     sendingPlays = false
-    if status == 0 or status >= 500 then return print(("sync: %d plays wait, server answered %d"):format(sent, status)) end
+    if status == 0 or status >= 500 or held(status, body) then return print(("sync: %d plays wait, server answered %d"):format(sent, status)) end
     if status >= 300 then print(("sync: %d plays refused, %d %s"):format(sent, status, body)) end
     plays = table.pack(table.unpack(plays, sent + 1))
     plays.n = nil
@@ -343,7 +380,7 @@ local function flush()
       sending[path] = true
       phigrospp.signed("POST", "/api/replays", phigrospp.replayfile.sign(phigrospp.read(path)), function(status, body)
         sending[path] = nil
-        if status == 0 or status >= 500 then return print(("sync: %s waits, server answered %d"):format(path, status)) end
+        if status == 0 or status >= 500 or held(status, body) then return print(("sync: %s waits, server answered %d"):format(path, status)) end
         -- phigros.tools lacks the chart of a `boards` chapter: it goes first, the replay after it. one whose chapter
         -- is gone or whose chart is refused is dropped
         if status == 424 then
@@ -446,14 +483,20 @@ local greeted, siteOffer
 on("scene", function()
   if greeted or not sync() or not profile then return end
   greeted = true
-  phigrospp.signed("POST", "/api/me", "", function(status, body)
-    if status == 403 and json.decode(body).code == "removed" then
+  phigrospp.signed("POST", "/api/me", json.encode({ device = phigrospp.deviceId() }), function(status, body)
+    local code = status == 403 and json.decode(body).code
+    if code == "removed" then
       leave()
       return toast("This device was removed from your phigros.tools profile")
+    elseif code == "device" then
+      -- the key stays: the profile is welcome on another device
+      sync(false)
+      return ui.confirm({ title = DEVICE[1], message = DEVICE[2], yes = "OK", no = false })
     end
     if status ~= 200 then return end
     local me = json.decode(body)
     phigrospp.followProfile(me, me.phrase == false)
+    punished(me.punishment)
     siteOffer = me.offer ~= nil
   end)
 end)
@@ -530,7 +573,7 @@ end
 -- screen. without one, the first time there each launch takes back the player's bests phigros.tools has
 local offering, exchanged
 on("scene", function(scene)
-  if offering or scene ~= "ChapterSelector" or not sync() or not profile then return end
+  if offering or scene ~= "ChapterSelector" or not sync() or not profile or barred() then return end
   local restored = IO.File.Exists(OFFER)
   if not restored and not siteOffer then
     if exchanged or not canUpload() then return end
@@ -548,11 +591,14 @@ end)
 local function restored(body, linked)
   identity.save()
   -- nothing counts as sent, so this device's profile goes to phigros.tools as the game shows it
-  saveProfile(json.decode(body), { name = "", intro = "", avatar = "", background = "", unlisted = false }, linked)
+  local me = json.decode(body)
+  saveProfile(me, { name = "", intro = "", avatar = "", background = "", unlisted = false }, linked)
   if not owner() then own() end
   if CS.GameInformation.GetUserName() == "GUEST" then rename(profile.name) end
   sync(true)
   toast("Welcome back, " .. tag())
+  punished(me.punishment)
+  if barred() then return end
   phigrospp.write(OFFER, "")
   offering = true
   if not offerSave() then forceSync() end
@@ -580,18 +626,20 @@ function signIn()
   if code then
     identity.create()
     status, body = phigrospp.signed("PUT", "/api/devices",
-      json.encode({ code = typed, name = UE.SystemInfo.deviceModel }))
+      json.encode({ code = typed, name = UE.SystemInfo.deviceModel, device = phigrospp.deviceId() }))
   else
     identity.load(entropy)
-    status, body = phigrospp.signed("POST", "/api/me", "")
+    status, body = phigrospp.signed("POST", "/api/me", json.encode({ device = phigrospp.deviceId() }))
   end
   if status ~= 200 then
     if previous then identity.load(previous) else identity.forget() end
     local wrong = code and { "This code doesn't work", "It was already used or is older than 10 minutes. Ask for a new "
       .. "one." } or { "No profile has these words", "They are recovery words, but no phigros.tools profile was made "
       .. "with them. Check each word and their order." }
-    return ui.confirm({ yes = "OK", no = false, title = status == 404 and wrong[1] or "Couldn't reach phigros.tools",
-      message = status == 404 and wrong[2] or ("Check your connection and try again (%d)."):format(status) })
+    local device = status == 403 and json.decode(body).code == "device"
+    return ui.confirm({ yes = "OK", no = false,
+      title = device and DEVICE[1] or status == 404 and wrong[1] or "Couldn't reach phigros.tools",
+      message = device and DEVICE[2] or status == 404 and wrong[2] or ("Check your connection and try again (%d)."):format(status) })
   end
   restored(body, code)
 end
@@ -703,6 +751,7 @@ end)
 local forcing
 
 function forceSync()
+  if barred() then return toast("Sync with phigros.tools is stopped while your profile is punished") end
   if forcing then return end
   forcing = true
   -- the rest counts as never sent, so update sends it all (a name not renamed goes as the server has it)
