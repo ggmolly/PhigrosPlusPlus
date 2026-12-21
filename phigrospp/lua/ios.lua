@@ -34,6 +34,9 @@ phigrospp.targetFrameRate = phigrospp.refreshRate
 
 function phigrospp.system() return UE.SystemInfo.operatingSystem end
 
+-- a debugger attached is how ios runs the hooks the IPA doesn't hold (JIT), so it tells nothing
+function phigrospp.tool() end
+
 -- Library/ is the app's own, unlike Documents/ which the Files app shows
 function phigrospp.private() return os.getenv("HOME") .. "/Library" end
 

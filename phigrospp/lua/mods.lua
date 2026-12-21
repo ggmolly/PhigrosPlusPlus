@@ -251,6 +251,12 @@ function mods.enable(repo, enabled)
   save()
 end
 
+-- whether an installed mod's release is signed by its author's key in the registry
+function mods.signed(repo)
+  local key = mods.installed[repo].key
+  return key ~= nil and mods.registry.authors[repo:match("^[^/]+")] == phigrospp.unhex(key)
+end
+
 -- the latest release of any repo, asked to github itself: done(release), or done(nil, why), never at once. github
 -- answers an address 60 times an hour: an answer younger than `age` seconds is given again instead of asking
 function mods.latest(repo, done, age)

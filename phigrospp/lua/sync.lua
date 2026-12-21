@@ -407,8 +407,10 @@ local function exchangeRecords(list)
   local lines, mine = {}, {}
   for _, r in ipairs(list) do
     mine[r.id .. "\t" .. r.difficulty] = r
-    local line = ("%s\t%s\t%d\t%.4f\t%d"):format(r.id, r.difficulty, r.score, r.accuracy, r.fc and 1 or 0)
-    lines[#lines + 1] = phigrospp.typed(r.id, r.difficulty) == r.score and line .. "\t1" or line
+    if phigrospp.replay.unranked(r.id, r.difficulty) ~= r.score then
+      local line = ("%s\t%s\t%d\t%.4f\t%d"):format(r.id, r.difficulty, r.score, r.accuracy, r.fc and 1 or 0)
+      lines[#lines + 1] = phigrospp.typed(r.id, r.difficulty) == r.score and line .. "\t1" or line
+    end
   end
   local status, body = phigrospp.signed("PUT", "/api/records", table.concat(lines, "\n"))
   if status ~= 200 then return status end
@@ -470,6 +472,14 @@ local function leave()
   saveOutbox()
   savePlays()
 end
+
+-- phigros.tools hears once of a tool seen reading or changing the game, for its admins
+local toldTool
+on("tool", function(tool)
+  if toldTool or not sync() or not profile then return end
+  toldTool = true
+  phigrospp.signed("POST", "/api/tools", json.encode({ device = phigrospp.deviceId(), tool = tool }), function() end)
+end)
 
 -- the first scene of a launch tells phigros.tools the player is online, even with nothing to send, and gets back the
 -- profile as the server has it (a number changed there shows here), and whether a save sent from the site waits

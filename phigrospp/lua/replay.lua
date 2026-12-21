@@ -6,6 +6,10 @@ local UE = CS.UnityEngine
 local Input, Time, Screen, IO = UE.Input, UE.Time, UE.Screen, CS.System.IO
 local DIR = phigrospp.root .. "/replays"
 local ONLINE = phigrospp.root .. "/online" -- other players' replays downloaded to be watched, until the next load
+-- "<song id>\t<difficulty>\t<score>" lines: the best score of each chart played while Lua that neither the release key
+-- nor the registry signed ran, or a tool read or changed the game (phigrospp.tool). sync doesn't send a save record of
+-- that score to phigros.tools
+local UNRANKED = phigrospp.root .. "/unranked"
 local SIGNED = 96 -- phigros.tools keeps a replay with its player's key and signature after it
 local file = phigrospp.replayfile
 local SEEK_SPEED = 1024 -- recorded frames per screen frame while seeking or judging a replay before it plays, at most
@@ -73,7 +77,7 @@ end
 function replaying() return mode == "watch" end
 
 -- what every replay was played with, read once: see the header of coo's replay
-local environment, game
+local environment, game, unsigned
 
 local function gameVersion()
   game = game or CS.CloudSaveSummary.FromLocalSave().GameVersion
@@ -92,6 +96,13 @@ local function played()
         local data = IO.File.ReadAllBytes(found[i])
         files[#files + 1] = found[i]:sub(#phigrospp.root + 2) .. ":" .. phigrospp.hex(phigrospp.crypto.sha512(il2cpp.unbytes(data)):sub(1, 4))
       end
+    end
+  end
+  unsigned = #files > 0 -- every file of mods/ and core/ is the player's own
+  for repo, mod in pairs(phigrospp.mods.installed) do
+    if mod.enabled then
+      files[#files + 1] = ("installed/%s@%s"):format(repo, mod.version)
+      unsigned = unsigned or not phigrospp.mods.signed(repo)
     end
   end
   table.sort(files)
@@ -393,8 +404,15 @@ local function rewind(p, target)
   music(p)
 end
 
+local unranked = {}
+if IO.File.Exists(UNRANKED) then
+  for chart, score in phigrospp.read(UNRANKED):gmatch("([^\n]+)\t(%d+)") do unranked[chart] = tonumber(score) end
+end
+
 -- the replays of a chart and control of the one being watched, for the picker and the player on screen
 phigrospp.replay = {
+  -- the score of the chart's unranked play (see UNRANKED), nil when it has none
+  unranked = function(id, difficulty) return unranked[id .. "\t" .. difficulty] end,
   -- { path =, header = } of every replay of the chart in this version's format, in no particular order
   list = function(id, difficulty)
     local dir, list = folder(id, difficulty), {}
@@ -773,8 +791,19 @@ on("finish", function(result)
     end
     print("replay: " .. (#differences == 0 and "same result as recorded" or table.concat(differences, ", ")))
   end
-  if mode ~= "record" or not record() then return end
+  if mode ~= "record" then return end
   local chart, mods = playing(), phigrospp.modifiers.ranked(phigrospp.modifiers.play())
+  played()
+  local tool = phigrospp.tool()
+  if tool then phigrospp.emit("tool", tool) end
+  local id = chart.id .. "\t" .. chart.difficulty
+  if (unsigned or phigrospp.evaluated or tool) and result.score > (unranked[id] or -1) then
+    unranked[id] = result.score
+    local lines = {}
+    for c, score in pairs(unranked) do lines[#lines + 1] = ("%s\t%d\n"):format(c, score) end
+    phigrospp.write(UNRANKED, table.concat(lines))
+  end
+  if not record() then return end
   local h = header(result)
   local dir = folder(chart.id, chart.difficulty)
   IO.Directory.CreateDirectory(dir)

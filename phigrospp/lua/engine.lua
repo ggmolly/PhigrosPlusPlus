@@ -54,6 +54,7 @@ every(1, function()
   local source = file:read("a")
   file:close()
   os.remove(EVAL)
+  phigrospp.evaluated = true -- the plays after it are unranked (replay.lua)
   local chunk, why = load("return " .. source, "=eval", "t")
   if not chunk then chunk, why = load(source, "=eval", "t") end
   local result = chunk and table.pack(xpcall(chunk, traceback)) or { n = 2, false, why }

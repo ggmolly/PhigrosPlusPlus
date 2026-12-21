@@ -130,6 +130,19 @@ function phigrospp.deviceId()
     "(Landroid/content/ContentResolver;Ljava/lang/String;)Ljava/lang/String;"), { { l = resolver }, jstring("android_id") }))
 end
 
+-- what a library hooking the game from inside it names in its memory map
+local HOOKS = { "frida", "xposed", "lsposed", "substrate" }
+
+-- a tool reading or changing the game from inside it, nil when none is seen: a process tracing it (a debugger or a
+-- memory editor attached) or a hooking library loaded in it
+function phigrospp.tool()
+  if phigrospp.read("/proc/self/status"):match("TracerPid:%s*(%d+)") ~= "0" then return "tracer" end
+  local maps = phigrospp.read("/proc/self/maps"):lower()
+  for _, name in ipairs(HOOKS) do
+    if maps:find(name, 1, true) then return name end
+  end
+end
+
 -- the app's own folder, which no other app can read on any android: for secrets (the phigros.tools key)
 function phigrospp.private()
   local dir = call(activity(), "getFilesDir", "()Ljava/io/File;")
