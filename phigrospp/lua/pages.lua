@@ -21,6 +21,10 @@ local SIDE_GAP = 12 -- as wide as the stripe between the chapter screen's tabs
 local SWITCH_STEP, SWITCH_PAD, SWITCH_LINE = 92, 40, 50 + SIDE_GAP
 local SLOPE = CS.SettingItemsManager.InverseSlope
 
+-- chapter 8's song screen, named by a string: scripts/hooks.ts takes every class the lua names for one it may hook,
+-- which older ios patches can't, and nothing hooks this one
+local EIGHT = CS["Chapter8SelectMusicControl"]
+
 -- the song screens: the song list, and chapter 8's own, whose Mirror and Play sit where the song list's do
 local SCREENS = {
   SongSelector = function()
@@ -28,7 +32,7 @@ local SCREENS = {
     return { play = s.startButton, mirror = s.mirrorTextSize.transform, locked = function() return s.locked.activeSelf end }
   end,
   Chapter8SelectMusic = function()
-    local c = UE.Object.FindObjectOfType(CS.Chapter8SelectMusicControl)
+    local c = UE.Object.FindObjectOfType(EIGHT)
     return { play = c.playButton, mirror = c.mirrorTextDisplay.transform.parent,
       locked = function() return c.lockedSongEffect.activeSelf end }
   end,
@@ -56,8 +60,7 @@ function phigrospp.selected()
   if lookedAt ~= phigrospp.frame then
     lookedAt, pickedSong = phigrospp.frame, nil
     songs = il2cpp.alive(songs) and songs or UE.Object.FindObjectOfType(CS.SongSelector)
-    eight = not songs and (il2cpp.alive(eight) and eight or UE.Object.FindObjectOfType(CS.Chapter8SelectMusicControl))
-      or nil
+    eight = not songs and (il2cpp.alive(eight) and eight or UE.Object.FindObjectOfType(EIGHT)) or nil
     songItems = songs and songs.SongItems or eight and eight.selectedSong >= 0 and eight.songs or nil
     if songItems and songItems._size == 0 then songItems = nil end
   end

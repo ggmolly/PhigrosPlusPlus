@@ -890,7 +890,8 @@ on("scene", function(name)
   unprotect()
   -- chapter 8's Play plays the picks too, caught as a tap: hooking it would need ios players to patch the game again
   if name == "Chapter8SelectMusic" then
-    phigrospp.click(UE.Object.FindObjectOfType(CS.Chapter8SelectMusicControl).playButton,
+    -- named by a string, as in pages.lua
+    phigrospp.click(UE.Object.FindObjectOfType(CS["Chapter8SelectMusicControl"]).playButton,
       function() phigrospp.modifiers.start() end)
   end
 end)
