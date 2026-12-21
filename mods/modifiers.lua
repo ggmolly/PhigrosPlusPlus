@@ -252,7 +252,7 @@ hook(il2cpp.find("^LevelOverControl%.<>c__DisplayClass%d+_0$")[1], "<Start>g__Se
 
 -- the song list ------------------------------------------------------------------------------------------------------
 
-local selector, strip, shown
+local screen, strip, shown
 local chosen, difficultyChosen, fits -- the song selected and whether it plays with modifiers, read again when it changes
 
 -- the tiles, the two that can't go together in a column: easier and harder, slower and faster, ...
@@ -307,22 +307,22 @@ end
 local PLAIN = "This song has effects of its own, so it plays without modifiers."
 
 local function open()
-  if ui.paging() or selector.locked.activeSelf then return end
+  if ui.paging() or screen.locked() then return end
   -- a chart with effects of its own plays without modifiers (see phigrospp/lua/modifiers.lua)
   if not M.fits(phigrospp.selected()) then return ui.confirm({ title = "Modifiers", yes = "OK", no = false, message = PLAIN }) end
   choose()
 end
 
-on("scene", function(name)
-  selector, strip, shown, chosen = nil, nil, nil, nil
-  if name ~= "SongSelector" then return end
-  selector = UE.Object.FindObjectOfType(CS.SongSelector)
+on("scene", function() screen, strip, shown, chosen = nil, nil, nil, nil end)
+
+on("songs", function(s)
+  screen = s
   ui.switch("Modifiers", function() return M.pick() ~= 0 end, open)
 end)
 
--- the picks show over Play, on a song that plays with them
+-- the picks show over Play, on a song that plays with them. they're on it, so they fade with chapter 8's
 on("update", function()
-  if not selector then return end
+  if not screen then return end
   local id, difficulty = phigrospp.selected()
   if not id then return end -- the list fills in after the scene starts
   if id ~= chosen or difficulty ~= difficultyChosen then
@@ -332,11 +332,8 @@ on("update", function()
   if shown == picked then return end
   shown = picked
   if strip then UE.Object.Destroy(strip.gameObject) end
-  local play = selector.startButton.transform
-  strip = M.strip(play.parent, shown, { 0, 0 }, 56, { 1, 0 })
-  strip.anchorMin, strip.anchorMax = play.anchorMin, play.anchorMax
-  local at, size, pivot = play.anchoredPosition, play.sizeDelta, play.pivot
-  strip.anchoredPosition = { at.x + size.x * (1 - pivot.x) - 32, at.y + size.y * (1 - pivot.y) + 16 }
+  strip = M.strip(screen.play.transform, shown, { 0, 0 }, 56, { 1, 0 })
+  strip.anchorMin, strip.anchorMax, strip.anchoredPosition = { 1, 1 }, { 1, 1 }, { -32, 16 }
 end)
 
 -- for the mods that pick modifiers elsewhere (rooms)

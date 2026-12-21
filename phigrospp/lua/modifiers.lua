@@ -100,7 +100,7 @@ phigrospp.modifiers = {
 }
 
 on("scene", function(name)
-  if name == "SongSelector" then mods, seed = 0, 0 end
+  if name == "SongSelector" or name == "Chapter8SelectMusic" then mods, seed = 0, 0 end
 end)
 
 -- a song with effects of its own saves from inside them (its unlocks), which a play with modifiers must never do:

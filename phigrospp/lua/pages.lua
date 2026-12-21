@@ -21,30 +21,49 @@ local SIDE_GAP = 12 -- as wide as the stripe between the chapter screen's tabs
 local SWITCH_STEP, SWITCH_PAD, SWITCH_LINE = 92, 40, 50 + SIDE_GAP
 local SLOPE = CS.SettingItemsManager.InverseSlope
 
-local selector, page
-local switches, wanted = {}, {} -- the ones kit.switch made on this song list, and asked for
+-- the song screens: the song list, and chapter 8's own, whose Mirror and Play sit where the song list's do
+local SCREENS = {
+  SongSelector = function()
+    local s = UE.Object.FindObjectOfType(CS.SongSelector)
+    return { play = s.startButton, mirror = s.mirrorTextSize.transform, locked = function() return s.locked.activeSelf end }
+  end,
+  Chapter8SelectMusic = function()
+    local c = UE.Object.FindObjectOfType(CS.Chapter8SelectMusicControl)
+    return { play = c.playButton, mirror = c.mirrorTextDisplay.transform.parent,
+      locked = function() return c.lockedSongEffect.activeSelf end }
+  end,
+}
+
+local selector, screen, told, page
+local switches, wanted = {}, {} -- the ones kit.switch made on this song screen, and asked for
 local laid -- the room the switches were laid out in
 local ends -- Mirror's and Play's transforms, which room() reads every frame
+local faded = {} -- kit.sideButton's copies of a Play fading in and out (chapter 8's, with its song), and that Play
+local sides = {} -- kit.sideButton's copies by the play button they're beside, in the order of their slots
 
 on("scene", function(name)
   selector = name == "SongSelector" and UE.Object.FindObjectOfType(CS.SongSelector) or nil
-  page, switches, wanted, laid, ends = nil, {}, {}, nil, nil
+  screen = SCREENS[name] and SCREENS[name]()
+  told, page, switches, wanted, laid, ends, faded, sides = false, nil, {}, {}, nil, nil, {}, {}
 end)
 
--- the chart picked on the song list: its id and level, nothing elsewhere or while the list is empty. the list is
--- looked for itself, as hooks of its Start come before the scene is told
-local songs, songItems, lookedAt -- the list and its items, found once a frame
+-- the chart picked on a song screen: its id and level, nothing elsewhere, while the song list is empty or while
+-- chapter 8's shows no song. the screen is looked for itself, as hooks of its Start come before the scene is told
+local songs, eight, songItems, lookedAt -- the song list or chapter 8's screen, and its items, found once a frame
 local pickedSong, pickedLevel, pickedId, pickedName -- the last answer and the indices it was for
 
 function phigrospp.selected()
   if lookedAt ~= phigrospp.frame then
     lookedAt, pickedSong = phigrospp.frame, nil
     songs = il2cpp.alive(songs) and songs or UE.Object.FindObjectOfType(CS.SongSelector)
-    songItems = songs and songs.SongItems
+    eight = not songs and (il2cpp.alive(eight) and eight or UE.Object.FindObjectOfType(CS.Chapter8SelectMusicControl))
+      or nil
+    songItems = songs and songs.SongItems or eight and eight.selectedSong >= 0 and eight.songs or nil
     if songItems and songItems._size == 0 then songItems = nil end
   end
   if not songItems then return end
-  local song, level = songs.nowSong, songs.nowLevel
+  local song, level
+  if songs then song, level = songs.nowSong, songs.nowLevel else song, level = eight.selectedSong, eight.nowLevel end
   if song ~= pickedSong or level ~= pickedLevel then
     local info = songItems._items[song].songInfo
     pickedSong, pickedLevel, pickedId, pickedName = song, level, info.songsId, info.levels[level]
@@ -68,7 +87,7 @@ function kit.switch(label, lit, tap)
 end
 
 local function makeSwitch(w)
-  local mirror = selector.mirrorTextSize.transform
+  local mirror = screen.mirror
   local switch = UE.Object.Instantiate(mirror.gameObject, mirror.parent, false).transform
   -- the copy came with the switches hanging on Mirror, and goes after the last of them. they go at once: Destroy
   -- waits for the end of the frame, and the next switch made this frame would hang on one of them
@@ -90,7 +109,7 @@ end
 -- where a text may end on Mirror's line, from Mirror's left: before the top corner of the button kit.sideButton puts
 -- left of Play, whose left edge leans like the song list
 local function room()
-  ends = ends or { selector.mirrorTextSize.transform, selector.startButton.transform }
+  ends = ends or { screen.mirror, screen.play.transform }
   local mirror, play = ends[1], ends[2]
   -- unity sets hasChanged when a transform or a parent moves, scales or turns, and only this clears it: the room laid
   -- out in stays until then
@@ -104,7 +123,7 @@ end
 -- each switch after the one before it, or at the start of a line under Mirror when it would pass the room. lines
 -- step left along the song list's slant, as does the room
 local function layout(limit)
-  local right, line = selector.mirrorTextSize.transform.sizeDelta.x, 0 -- where the last text ends, and its line
+  local right, line = screen.mirror.sizeDelta.x, 0 -- where the last text ends, and its line
   for _, s in ipairs(switches) do
     local left, width = right + SWITCH_STEP, s.sizer.preferredWidth
     if left + width > limit - SWITCH_LINE * line * SLOPE then
@@ -119,6 +138,19 @@ local function layout(limit)
 end
 
 on("update", function()
+  -- told once every handler of the scene ran, which would undo what a mod sets up on the song screen
+  if screen and not told then
+    told = true
+    phigrospp.emit("songs", screen)
+  end
+  for i = #faded, 1, -1 do
+    local f = faded[i]
+    if il2cpp.alive(f.copy) then
+      f.copy.alpha, f.copy.blocksRaycasts = f.play.alpha, f.play.blocksRaycasts
+    else
+      table.remove(faded, i)
+    end
+  end
   -- a switch is made the frame after it's asked for: what a reload destroys is still there until then, and a copy
   -- of Mirror would take it along
   local moved = false
@@ -249,32 +281,51 @@ local function copy(original, canvas)
   return clone
 end
 
--- a copy of a play button `slot` buttons left of it, showing a sprite instead of the triangle. the play button's right
--- edge is the screen's, the copy's leans like its left one
+-- a copy of a play button left of it, showing a sprite instead of the triangle. the copies line up in the order of
+-- their slots, closing up those no button took (chapter 8 has no replays). the play button's right edge is the
+-- screen's, a copy's leans like its left one. it shows and hides as the play button fades
 function kit.sideButton(play, slot, sprite, fn)
-  local clone = kit.clone(play, { -(play.transform.sizeDelta.x + SIDE_GAP) * slot, 0 }, fn)
+  local clone = kit.clone(play, { 0, 0 }, fn)
+  local line = sides[play] or {}
+  sides[play] = line
+  for i = #line, 1, -1 do
+    if not il2cpp.alive(line[i].t) then table.remove(line, i) end
+  end
+  line[#line + 1] = { slot = slot, t = clone.transform }
+  table.sort(line, function(a, b) return a.slot < b.slot end)
+  local t = play.transform
+  for i, side in ipairs(line) do
+    side.t.anchoredPosition = { t.anchoredPosition.x - (t.sizeDelta.x + SIDE_GAP) * i, t.anchoredPosition.y }
+  end
+  clone:GetComponent(UE.UI.Button).interactable = true -- chapter 8's Play is off on a locked song
+  local group = play:GetComponent(UE.CanvasGroup)
+  if group then faded[#faded + 1] = { play = group, copy = clone:GetComponent(UE.CanvasGroup) } end
   local shape = clone:GetComponent(CS.Lean.Gui.LeanPolygon)
   shape.Points:set_Item(1, { shape.Points:get_Item(0).x, 0, 1, 1 }) -- the top right corner moves like the top left one
   shape:SetVerticesDirty()
   local triangle = find(clone.transform, "LeanPolygon")
+  local at, colour = triangle.anchoredPosition, triangle:GetComponent(CS.Lean.Gui.LeanPolygon).color
+  -- the copy keeps none of the play button's children: its triangle, the modifiers shown over it
+  for i = 0, clone.transform.childCount - 1 do UE.Object.Destroy(clone.transform:GetChild(i).gameObject) end
   local icon = UE.GameObject("phigrospp-icon"):AddComponent(UE.UI.Image)
   icon.transform:SetParent(clone.transform, false)
-  icon.transform.anchoredPosition, icon.transform.sizeDelta = triangle.anchoredPosition, { 84, 84 }
-  icon.sprite, icon.raycastTarget = sprite, false
-  icon.color = triangle:GetComponent(CS.Lean.Gui.LeanPolygon).color
-  UE.Object.Destroy(triangle.gameObject)
+  icon.transform.anchoredPosition, icon.transform.sizeDelta = at, { 84, 84 }
+  icon.sprite, icon.raycastTarget, icon.color = sprite, false, colour
   return clone
 end
 
 local Page = {}
 Page.__index = Page
 
--- a copy of a part of the song list (see PARTS and BUTTONS) where it is on the song list
+-- a copy of a part of the song list (see PARTS and BUTTONS) where it is on the song list, as the game made it: without
+-- what Phigros++ put in it (kit.barButton's button, the modifiers over Play)
 function Page:part(name)
-  if BUTTONS[name] then return copy(find(self.buttons.root, BUTTONS[name]), self.buttons) end
-  local part = copy(find(self.content.root, PARTS[name]), self.content)
-  local added = part.transform:Find(BAR) -- the bar is copied as the game made it, without kit.barButton's
-  if added then UE.Object.Destroy(added.gameObject) end
+  local part = BUTTONS[name] and copy(find(self.buttons.root, BUTTONS[name]), self.buttons)
+    or copy(find(self.content.root, PARTS[name]), self.content)
+  for i = 0, part.transform.childCount - 1 do
+    local child = part.transform:GetChild(i)
+    if child.name:find("^phigrospp%-") then UE.Object.Destroy(child.gameObject) end
+  end
   return part
 end
 

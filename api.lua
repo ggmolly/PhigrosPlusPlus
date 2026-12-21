@@ -105,6 +105,7 @@ used most.
 | `update` | every frame | |
 | `load`, `unload` | the mods loaded, they're about to reload | |
 | `scene` | the game changes screen, and once after load | its name: `"ChapterSelector"`, `"SongSelector"`, `"Level"`... |
+| `songs` | a song screen opened, after its `scene`: the song list, or chapter 8's own. `ui.switch` and `ui.sideButton` go there | a `SongScreen` |
 | `setting` | the player changed a setting | its label and value |
 | `song` | a song starts | the `Chart` |
 | `chart` | a song's Chart as the game loaded and mirrored it, before it's laid out: what it's given then is what plays | the game's Chart |
@@ -121,7 +122,7 @@ used most.
 | anything else | `phigrospp.emit` was called with it, for mods talking to each other | what it was given |
 ]=]
 
----@alias Event "update"|"load"|"unload"|"scene"|"setting"|"song"|"chart"|"hit"|"pause"|"resume"|"leave"|"finish"|"jump"|"restart"|"replays"|"best"|"link"|"room"|string
+---@alias Event "update"|"load"|"unload"|"scene"|"songs"|"setting"|"song"|"chart"|"hit"|"pause"|"resume"|"leave"|"finish"|"jump"|"restart"|"replays"|"best"|"link"|"room"|string
 
 ---Runs the function each time the event happens.
 ---```lua
@@ -135,6 +136,7 @@ used most.
 ---@param event Event
 ---@param fn function
 ---@overload fun(event: "scene", fn: fun(name: string))
+---@overload fun(event: "songs", fn: fun(screen: SongScreen))
 ---@overload fun(event: "setting", fn: fun(label: string, value: any))
 ---@overload fun(event: "song", fn: fun(chart: Chart))
 ---@overload fun(event: "hit", fn: fun(hit: Hit))
@@ -679,11 +681,13 @@ function ui.icon(name) end
 ---@return GameObject
 function ui.clone(button, offset, fn) end
 
----A copy of a play button `slot` slots left of it, showing a sprite.
+---A copy of a play button left of it, showing a sprite. The copies line up in the order of their `slot`, closing up
+---the slots no button took (chapter 8's screen has no replays button). It fades in and out with the play button.
 ---```lua
----local selector = CS.UnityEngine.Object.FindObjectOfType(CS.SongSelectorControl)
----local bot = ui.sideButton(selector.startButton, 2, ui.icon("eye"), function() toast("Autoplay") end)
----bot:SetActive(false) -- a GameObject
+---on("songs", function(screen)
+---  local bot = ui.sideButton(screen.play, 2, ui.icon("eye"), function() toast("Autoplay") end)
+---  bot:SetActive(false) -- a GameObject
+---end)
 ---```
 ---@param play Unity
 ---@param slot integer
@@ -703,14 +707,12 @@ function ui.sideButton(play, slot, sprite, fn) end
 ---@param fn fun()
 function ui.barButton(icon, label, fn) end
 
----A switch like the song list's Mirror one, after it and those already there: lit while `lit` says so, `fn` runs on
+---A switch like a song screen's Mirror one, after it and those already there: lit while `lit` says so, `fn` runs on
 ---a tap. `label` is its text, or a function giving it each frame. One that would reach the buttons left of Play
 ---starts a line under Mirror.
 ---```lua
 ---local practice = setting("Practice", false)
----on("scene", function(name)
----  if name == "SongSelector" then ui.switch("Practice", practice, function() practice(not practice()) end) end
----end)
+---on("songs", function() ui.switch("Practice", practice, function() practice(not practice()) end) end)
 ---```
 ---@param label string|fun(): string
 ---@param lit fun(): boolean
@@ -1445,6 +1447,11 @@ function phigrospp.replay.takeover() end
 
 -- # Playing
 
+---A screen to pick a song on: the song list, or chapter 8's own.
+---@class SongScreen
+---@field play Unity # its Play button
+---@field locked fun(): boolean # whether the song picked is locked, which Play can't start
+
 ---A song's chart as it starts.
 ---@class Chart
 ---@field id string
@@ -1851,7 +1858,8 @@ function phigrospp.unlocked(id, difficulty) end
 ---@param seed? integer
 function phigrospp.play(id, difficulty, mods, seed) end
 
----The chart picked on the song list, nothing elsewhere or while the list is empty.
+---The chart picked on a song screen, nothing elsewhere, while the song list is empty or while chapter 8's shows no
+---song.
 ---```lua
 ---local id, difficulty = phigrospp.selected()
 ---if id then print(id, difficulty) end --> Glaciaxion.SunsetRay.0	IN

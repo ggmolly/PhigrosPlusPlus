@@ -843,12 +843,14 @@ hook(START, "<Start>g__UpdateRecord|18", {
   end,
 })
 
--- back to the song list (or a scene, directly: Loading follows GameInformation.nextScene, which a challenge run's exits
--- need) without a result screen. ProgressControl.Update acts on a level break once the level is over
+-- back to the song screen (or a scene, directly: Loading follows GameInformation.nextScene, which a challenge run's
+-- exits need) without a result screen. ProgressControl.Update acts on a level break once the level is over
 function phigrospp.leave(scene)
   setJudging(true)
   level.judgeControl.stopJudge = true
-  if not scene then CS.GameInformation.nextScene = "SongSelector" end
+  if not scene and CS.GameInformation.nextScene ~= "Chapter8SelectMusic" then
+    CS.GameInformation.nextScene = "SongSelector"
+  end
   level.progressControl:LevelBreak(scene or "Loading")
   level.levelInformation.levelOver = true
 end
@@ -883,9 +885,14 @@ hook(CS.SongSelector, "NormalStart", { before = function() phigrospp.modifiers.s
 hook(CS.SongSelector, "GameStart", { before = function() watchNext, armed = armed, nil end })
 
 on("scene", function(name)
-  if name ~= "SongSelector" then return end
+  if name ~= "SongSelector" and name ~= "Chapter8SelectMusic" then return end
   watchNext = nil
   unprotect()
+  -- chapter 8's Play plays the picks too, caught as a tap: hooking it would need ios players to patch the game again
+  if name == "Chapter8SelectMusic" then
+    phigrospp.click(UE.Object.FindObjectOfType(CS.Chapter8SelectMusicControl).playButton,
+      function() phigrospp.modifiers.start() end)
+  end
 end)
 
 -- a link to a replay of phigros.tools (phigrospp://replay/<sha256>) watches it, on a chart the player has unlocked
