@@ -66,12 +66,18 @@ function phigrospp.launch(package, extras)
   return true
 end
 
--- the highest rate picked in android's settings, 0 when there's none
+-- the highest rate picked in android's settings, 0 when there's none. newer androids (pixels) write infinity for the
+-- screen's fastest, which setFrameRate throws on
 local function peakRate()
   local System = JNI.FindClass("android/provider/Settings$System")
   local getFloat = JNI.GetStaticMethodID(System, "getFloat", "(Landroid/content/ContentResolver;Ljava/lang/String;F)F")
   local resolver = call(activity(), "getContentResolver", "()Landroid/content/ContentResolver;")
-  return JNI.CallStaticFloatMethod(System, getFloat, { { l = resolver }, jstring("peak_refresh_rate"), { f = 0 } })
+  local peak = JNI.CallStaticFloatMethod(System, getFloat, { { l = resolver }, jstring("peak_refresh_rate"), { f = 0 } })
+  if peak < math.huge then return peak end
+  local rates = call(call(activity(), "getDisplay", "()Landroid/view/Display;"), "getSupportedRefreshRates", "()[F")
+  local fastest = 0
+  for i = 0, JNI.GetArrayLength(rates) - 1 do fastest = math.max(fastest, JNI.GetFloatArrayElement(rates, i)) end
+  return fastest
 end
 
 local rate, focused
