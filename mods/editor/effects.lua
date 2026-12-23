@@ -72,7 +72,7 @@ local function glsl(ed, name)
   local source = CS.System.IO.File.Exists(path) and phigrospp.read(path) or TEMPLATE
   local yes, typed = kit.confirm({ title = name, input = "GLSL", value = source, lines = true, yes = "Save" })
   if not yes then return end
-  if #typed > SHADER then return toast("A shader file can be 64 KB at most") end
+  if #typed > SHADER then return nil, toast("A shader file can be 64 KB at most") end
   P.write(ed.doc.id, name, typed)
   ed.commit("Edit " .. name, function(d) return editor.putFile(d, name, P.hash(typed), #typed, "text/plain") end)
   return name

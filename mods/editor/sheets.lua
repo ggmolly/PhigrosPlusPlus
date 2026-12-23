@@ -141,10 +141,10 @@ end
 -- a file picked on the device put in the project under its own name: its name, nil when none was
 function Sh.addFile(ed, ...)
   local data, name = phigrospp.pick(...)
-  if not data then return name and toast(name) end
+  if not data then return nil, name and toast(name) end
   name = name:match("[^/]+$")
-  if not P.safe(name) then return toast(name .. " is a name the project keeps for itself") end
-  if #data > P.MUSIC then return toast("A file of the project can be 8 MB at most") end
+  if not P.safe(name) then return nil, toast(name .. " is a name the project keeps for itself") end
+  if #data > P.MUSIC then return nil, toast("A file of the project can be 8 MB at most") end
   P.write(ed.doc.id, name, data)
   ed.commit("Add " .. name, function(d) return editor.putFile(d, name, P.hash(data), #data, P.mime(name)) end)
   return name
