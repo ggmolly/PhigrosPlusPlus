@@ -430,8 +430,8 @@ Pages over the song list are made of copies of its own parts, so they look and m
 
 ---@class PageList
 ---@field count integer
----@field row fun(row: Unity, i: integer) # sets a SongListItem
----@field selected? fun(row: Unity, i: integer) # sets the middle one's songName, artist, level and levelText
+---@field row fun(row: Unity, i: integer) # sets a SongListItem, its lock is off
+---@field selected? fun(row: Unity, i: integer) # sets the middle one's songName, artist, level, levelText and locked
 ---@field select? fun(i: integer) # runs when it changes
 
 ---A page sliding over the song list.

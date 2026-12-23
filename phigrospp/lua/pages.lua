@@ -11,6 +11,8 @@ local PARTS = {
   down = "downSideMask", selected = "StartInfos/SelectedSong", cover = "StartInfos/SongsCover",
 }
 local BUTTONS = { back = "Back", play = "Play" }
+-- what the record panel shows of an unlocked song
+local UNLOCKED = { RecordInfo = true, SelectedLevel = true, UnlockInfo = false, ShopInfo = false }
 -- the list: rows step down and left along the song list's slant, the selected one is a bigger row between the halves
 local STEP, SLANT = 100, 26.8
 local UP, DOWN = { -796.5, 128.9 }, { -809.0, 84.9 } -- where the selected row's copies sit, hidden by the masks
@@ -318,13 +320,19 @@ local Page = {}
 Page.__index = Page
 
 -- a copy of a part of the song list (see PARTS and BUTTONS) where it is on the song list, as the game made it: without
--- what Phigros++ put in it (kit.barButton's button, the modifiers over Play)
+-- what Phigros++ put in it (kit.barButton's button, the modifiers over Play), and as for an unlocked song when the
+-- selected one is locked
 function Page:part(name)
   local part = BUTTONS[name] and copy(find(self.buttons.root, BUTTONS[name]), self.buttons)
     or copy(find(self.content.root, PARTS[name]), self.content)
   for i = 0, part.transform.childCount - 1 do
     local child = part.transform:GetChild(i)
     if child.name:find("^phigrospp%-") then UE.Object.Destroy(child.gameObject) end
+  end
+  if name == "play" then part:GetComponent(UE.UI.Button).interactable = true end
+  if name == "info" then
+    for child, shown in pairs(UNLOCKED) do find(part.transform, child).gameObject:SetActive(shown) end
+    graded(part) -- only grades what is shown, which the record wasn't on a locked song
   end
   return part
 end
@@ -373,8 +381,9 @@ local function fillRows(l)
 end
 
 -- the song list's list: { count =, row = function(row, i), selected = function(selected, i), select = function(i) }.
--- row sets a SongListItem's songName, difficulty and rating, selected the middle row's songName, artist, level and
--- levelText (its box), select runs when the middle row changes. called again, it shows a new order or count
+-- row sets a SongListItem's songName, difficulty, rating and locked, selected the middle row's songName, artist, level,
+-- levelText (its box) and locked, both unlocked unless set. select runs when the middle row changes. called again, it
+-- shows a new order or count
 function Page:list(options)
   local l = self.listed
   if not l then
@@ -387,8 +396,8 @@ function Page:list(options)
     local selected = self:part("selected").transform
     local function text(path) return find(selected, path):GetComponent(UE.UI.Text) end
     l.selected = { songName = text("SongName"), artist = text("Artist"), level = text("Level/Difficulty"),
-      levelText = text("Level/LevelText") }
-    find(selected, "Level/Locked").gameObject:SetActive(false)
+      levelText = text("Level/LevelText"), locked = find(selected, "Level/Locked").gameObject }
+    l.selected.locked:SetActive(false)
     self.listed = l
   end
   l.options, l.shown = options, nil

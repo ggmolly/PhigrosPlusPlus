@@ -172,8 +172,10 @@ local function recordOf(best, s, level)
   return r.s > 0 and { score = r.s, accuracy = r.a, fc = r.c == 1 } or nil
 end
 
+local selector, chip
+
 -- the page: the songs listed as the song list does, the picked one's cover, its levels and the player's record on the
--- level picked, and Play
+-- level picked, and Play. a level the player hasn't unlocked shows locked as on the song list
 local function open()
   local shown, best = {}, {}
   for _, id in ipairs(list) do
@@ -185,18 +187,13 @@ local function open()
   local page = ui.page()
   page:part("shadows")
   page:part("background")
-  -- one cover of the stack is kept, showing the picked song
-  local stack, kept = page:part("cover").transform, nil
-  for i = stack.childCount - 1, 0, -1 do
-    local child = stack:GetChild(i)
-    if not kept and child.gameObject.activeSelf and child.sizeDelta.y > 0 then
-      kept = child
-    else
-      UE.Object.Destroy(child.gameObject)
-    end
-  end
-  kept.anchoredPosition, kept.sizeDelta = { 0, 0 }, stack.sizeDelta
-  local art = kept:GetComponentInChildren(il2cpp.typeof(CS.AddressableImageLoaderWithLowResPreview), true)
+  -- one cover showing the picked song and its lock, instead of the stack's
+  local stack = page:part("cover").transform
+  for i = stack.childCount - 1, 0, -1 do UE.Object.Destroy(stack:GetChild(i).gameObject) end
+  local cover = UE.Object.Instantiate(selector.songCoverPrefab, stack, false).transform
+  cover.anchoredPosition, cover.sizeDelta = { 0, 0 }, stack.sizeDelta
+  local art = cover:GetComponentInChildren(il2cpp.typeof(CS.AddressableImageLoaderWithLowResPreview), true)
+  local lock = UE.Object.Instantiate(selector.lockMaskPrefab, cover, false)
   local info = page:part("info").transform
   for _, name in ipairs({ "UnlockInfo", "ShopInfo", "Mirror", "RecordInfo/ChallengeMode" }) do
     UE.Object.Destroy(find(info, name).gameObject)
@@ -211,10 +208,25 @@ local function open()
   local rating = find(normal, "Ratings")
   page:back()
 
+  -- the game is asked once per level, as every row shows it each time a level is picked
+  local locks = {}
+  local function locked(s)
+    local key = s.id .. picked[s.id]
+    if locks[key] == nil then locks[key] = not phigrospp.unlocked(s.id, picked[s.id]) end
+    return locks[key]
+  end
+
   local current, options
+  local play = page:play(function()
+    page:close()
+    phigrospp.play(current.id, picked[current.id], phigrospp.modifiers.pick())
+  end):GetComponent(UE.UI.Button)
   local function show(s)
     current = s
     local level, levels = picked[s.id], levelsOf(s)
+    lock:SetActive(locked(s))
+    normal.gameObject:SetActive(not locked(s))
+    play.interactable = not locked(s)
     local step = STEP[#levels]
     bar.sizeDelta = { 116 + step * (#levels - 1), bar.sizeDelta.y }
     for i, slot in ipairs(SLOTS) do
@@ -236,8 +248,7 @@ local function open()
     score.text, acc.text = ("%07d"):format(r and r.score or 0), ("%.2f%%"):format(r and r.accuracy or 0)
     rating.gameObject:SetActive(r ~= nil)
     if r then rating:GetComponent(CS.RatingDisplayController):SetRatingWithScore(r.score, r.fc) end
-    local cover = s.charts[level].cover and level or s.cover or ""
-    art.Code = CS.IdBuilder.BuildCoverImageId(s.id, cover)
+    art.Code = CS.IdBuilder.BuildCoverImageId(s.id, s.charts[level].cover and level or s.cover or "")
   end
   for i, slot in ipairs(SLOTS) do
     phigrospp.click(find(bar, slot):GetComponent(UE.UI.Button), function()
@@ -246,33 +257,28 @@ local function open()
       page:list(options) -- the rows show the level picked
     end)
   end
-  page:play(function()
-    local level = picked[current.id]
-    if not phigrospp.unlocked(current.id, level) then return toast(("%s %s is locked"):format(current.name, level)) end
-    page:close()
-    phigrospp.play(current.id, level, phigrospp.modifiers.pick())
-  end)
   options = {
     count = #shown,
     row = function(item, i)
       local s = shown[i]
       picked[s.id] = picked[s.id] or defaultLevel(s)
       local r = recordOf(best, s, picked[s.id])
-      item.songName.text, item.difficulty.text = s.name, levelNumber(s, picked[s.id])
-      item.ratingDisplayController.gameObject:SetActive(r ~= nil)
+      item.songName.text, item.difficulty.text = s.name, locked(s) and "" or levelNumber(s, picked[s.id])
+      item.locked:SetActive(locked(s))
+      item.ratingDisplayController.gameObject:SetActive(r ~= nil and not locked(s))
       if r then item:SetRatingWithScore(r.score, r.fc) end
     end,
     selected = function(item, i)
       local s = shown[i]
       item.songName.text, item.artist.text = s.name, s.composer
-      item.level.text, item.levelText.text = levelNumber(s, picked[s.id]), picked[s.id]
+      item.level.text = locked(s) and "" or levelNumber(s, picked[s.id])
+      item.levelText.text = locked(s) and "" or picked[s.id]
+      item.locked:SetActive(locked(s))
     end,
     select = function(i) show(shown[i]) end,
   }
   page:list(options)
 end
-
-local selector, chip
 
 on("scene", function(name)
   selector, chip = nil, nil
