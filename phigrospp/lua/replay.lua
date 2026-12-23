@@ -640,11 +640,17 @@ on("song", function(chart)
   end
 end)
 
+local pausing -- the song was paused since the last frame
+
 -- runs at the end of every frame, after the game's updates
 on("update", function()
   if not mode then return end
   local progress = control
-  if not progress.isPlaying then return end
+  -- the game still judges the frame its pause button is tapped in, with that tap. the song moved in it, which it
+  -- doesn't when the app going away pauses it
+  local last = mode == "record" and pausing and progress.nowTime ~= rec:time()
+  pausing = nil
+  if not progress.isPlaying and not last then return end
   if mode == "record" then
     clock = clock or audio.audioSource
     rec:push(progress.nowTime, Time.deltaTime, readTouches(NONE), Time.unscaledDeltaTime, Time.timeScale,
@@ -719,7 +725,9 @@ end)
 -- nothing is recorded while paused, the replay knows when it was
 for kind, name in ipairs({ "pause", "resume" }) do
   on(name, function()
-    if mode == "record" then rec:event(kind, math.floor(now() * 1e6 + 0.5)) end
+    if mode ~= "record" then return end
+    rec:event(kind, math.floor(now() * 1e6 + 0.5))
+    pausing = kind == 1
   end)
 end
 
