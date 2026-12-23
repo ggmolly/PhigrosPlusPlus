@@ -740,9 +740,10 @@ function ui.shortcut(icon, fn) end
 ---@return Page
 function ui.page() end
 
----The game's popup. From a button's function or a coroutine, it waits for the game's loading screen to go, then for
----the choice, and returns true for yes. From anywhere else (`on("update")`, a socket's message...), it waits for a menu
----without a popup, one after the other, and gives the choice to `done`. The song list is off under it.
+---The game's popup. From a button's function or a coroutine, it waits for the game's loading screen and a popup with a
+---`progress` to go, then for the choice, and returns true for yes. From anywhere else (`on("update")`, a socket's
+---message...), it waits for a menu without a popup, one after the other, and gives the choice to `done`. The song list is
+---off under it.
 ---```lua
 ---if ui.confirm({ title = "Delete replay", message = "...", yes = "Delete", danger = true }) then end
 ---on("room", function(room)

@@ -612,20 +612,23 @@ phigrospp.ui = {
   -- for the card under the grid { icon =, colour =, label =, note =, text = } (no = false only, it's where no would
   -- be), input = a text box's placeholder, its text returned after the choice (value = its text to start from),
   -- progress = a function returning how much is done (0 to 1) and the message, a bar redrawn every frame }. called
-  -- from a coroutine (a button's function is one), it waits for the loading screen to go and returns whether yes was
-  -- picked. called from anywhere else, it waits for a menu without another dialog, then runs options.done(yes, input)
-  -- if given
+  -- from a coroutine (a button's function is one), it waits for the loading screen and a dialog with a progress to go
+  -- and returns whether yes was picked. called from anywhere else, it waits for a menu without another dialog, then
+  -- runs options.done(yes, input) if given
   confirm = function(options)
     local waiting, main = coroutine.running()
     if main then
       asked[#asked + 1] = options
       return
     end
-    while CS.Loading.IsActive do phigrospp.wait(function(back) after(0, back) end) end
+    -- what a progress shows closes the last dialog opened once it ends: one opened over it would take its answer
+    while CS.Loading.IsActive or dialogs[1] and dialogs[#dialogs].progress do
+      phigrospp.wait(function(back) after(0, back) end)
+    end
     local prefab = UE.Resources.FindObjectsOfTypeAll(il2cpp.typeof(CS.ConfirmationPopup))[0]
     assert(prefab, "the game's confirmation popup isn't loaded")
     local go = UE.Object.Instantiate(prefab.gameObject)
-    local dialog = { transform = go.transform }
+    local dialog = { transform = go.transform, progress = options.progress }
     UE.Object.Destroy(go:GetComponent(CS.ConfirmationPopup))
     local canvas = phigrospp.find(go.transform, "ContentCanvas")
     local c = canvas:GetComponent(UE.Canvas)

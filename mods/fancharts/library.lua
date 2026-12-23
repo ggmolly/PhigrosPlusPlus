@@ -83,13 +83,14 @@ function L.download(e, done)
     for i, url in ipairs(pieces) do
       at = i
       local status, body = phigrospp.wait(function(back) request = phigrospp.fetch("GET", url, nil, back, 0) end)
+      request = nil -- disposed once it answered
       if job.cancelled then return end
       if status ~= 200 then return done(("%s answered %d"):format(source.name, status)) end
       bodies[i] = body
     end
     -- the conversion holds the game until it's done (seconds for the largest charts): the dialog says so first.
     -- a timer set now may still run this frame, the one it sets runs the next, after the dialog drew
-    request, converting = nil, true
+    converting = true
     phigrospp.wait(function(back) after(0, function() after(0, back) end) end)
     local ok, files = pcall(build, source, e, bodies)
     if job.cancelled then return end
