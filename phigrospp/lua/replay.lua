@@ -46,6 +46,7 @@ local playback, serving, touching, hooks, simulating, enabled, cross, unjudged -
 local followed -- the stream of another player's play being followed: { player =, header =, frames =, over = }
 
 local function folder(id, difficulty) return ("%s/%s.%s"):format(DIR, id, difficulty) end
+local function place(id, difficulty, date) return ("%s/%d.pigeon"):format(folder(id, difficulty), date) end
 
 -- the result fields a replay keeps and compares when it's watched (accuracy is kept too, as an f32 for showing)
 local RESULT = { "score", "maxcombo", "perfect", "good", "bad", "miss", "early", "late" }
@@ -424,6 +425,8 @@ phigrospp.replay = {
     end
     return list
   end,
+  -- whether the device has the player's replay of that date, or had it until they deleted it
+  known = function(id, difficulty, date) return IO.File.Exists(place(id, difficulty, date)) end,
   -- done(path) once a replay of phigros.tools is on the device, done(nil, why) when it can't be watched
   download = function(sha256, done)
     local path = ("%s/%s.pigeon"):format(ONLINE, sha256)
@@ -461,8 +464,11 @@ phigrospp.replay = {
     followed.header = h
     phigrospp.play(h.id, h.difficulty, h.mods, h.seed)
   end,
-  delete = function(path)
-    assert(os.remove(path))
+  -- an empty file takes its place, so the copy phigros.tools has of it isn't listed again
+  delete = function(id, difficulty, date)
+    local path = place(id, difficulty, date)
+    IO.Directory.CreateDirectory(folder(id, difficulty))
+    phigrospp.write(path, "")
     phigrospp.emit("replays", path)
   end,
   -- the best entry of a list() for each set of modifiers its replays rank with, by their bits. Hard Rock
@@ -813,8 +819,7 @@ on("finish", function(result)
   end
   if not record() then return end
   local h = header(result)
-  local dir = folder(chart.id, chart.difficulty)
-  IO.Directory.CreateDirectory(dir)
+  IO.Directory.CreateDirectory(folder(chart.id, chart.difficulty))
   -- the best the player had on the chart with these modifiers, which is only what their replays say. so is their
   -- best on a fan chart, among the replays of the same file of it
   local had = phigrospp.replay.list(chart.id, chart.difficulty)
@@ -824,7 +829,7 @@ on("finish", function(result)
     local score = phigrospp.modifiers.ranked(r.header.mods) == 0 and r.header.hash == h.hash and r.header.score
     beaten = beaten or score and (score > h.score or score == h.score and not sharp)
   end
-  local path, data = ("%s/%d.pigeon"):format(dir, h.date), rec:encode(h)
+  local path, data = place(chart.id, chart.difficulty, h.date), rec:encode(h)
   phigrospp.write(path, data)
   print(("replay: %s, %d frames, %d bytes"):format(path, rec:count(), #data))
   phigrospp.emit("replays", path)

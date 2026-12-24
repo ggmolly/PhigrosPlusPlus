@@ -41,27 +41,43 @@ local function sorted(list)
   return list
 end
 
+-- a play phigros.tools tells of, its replay not on the device yet
+local function told(play, player, mine)
+  return { header = { date = play.date // 1000, score = play.score, accuracy = play.accuracy, mods = play.mods },
+    fc = play.fc, player = player, mine = mine, sha = play.replay, modded = modifiers.ranked(play.mods) ~= 0 }
+end
+
+-- the player's own replays phigros.tools has and the device doesn't, as after installing the game again
+local function lost(id, difficulty)
+  local me, list = phigrospp.tag(), {}
+  if not me then return list end
+  local source = phigrospp.charts.source(id, difficulty)
+  local status, body = phigrospp.signed("POST", "/api/replays/mine",
+    phigrospp.json.encode(source and { file = source.hash } or { id = id, level = difficulty }))
+  if status ~= 200 then return list end
+  for _, play in ipairs(phigrospp.json.decode(body)) do
+    if not replay.known(id, difficulty, play.date // 1000) then list[#list + 1] = told(play, me, true) end
+  end
+  return list
+end
+
 -- the chart's top 50 with a verified replay on phigros.tools, played with modifiers or without, and not the player's
--- own (those are on the device). done(entries, reached). a fan chart's leaderboard may hold plays of another file of
--- it, which this one's notes can't replay
-local function online(id, difficulty, with, done)
+-- own (lost() has them). returns the entries and whether phigros.tools was reached. a fan chart's leaderboard may hold
+-- plays of another file of it, which this one's notes can't replay
+local function online(id, difficulty, with)
   local source = phigrospp.charts.source(id, difficulty)
   local song = id:gsub("%.0$", ""):gsub("[^%w%.%-_]", function(c) return ("%%%02X"):format(c:byte()) end)
   local board = with and "mods" or "verified"
   local url = source and ("/api/fancharts/%s%s"):format(source.hash, with and "?mods=1" or "")
     or ("/api/charts/%s/%s?%s=1"):format(song, difficulty, board)
-  phigrospp.request("GET", url, nil, function(status, body)
-    if status ~= 200 then return done({}, false) end
-    local list, me = {}, phigrospp.tag()
-    for _, play in ipairs(phigrospp.json.decode(body).plays) do
-      local player = ("%s#%04d"):format(play.player.name, play.player.number)
-      if player ~= me and (not source or play.file == source.hash) then
-        list[#list + 1] = { header = { date = play.date // 1000, score = play.score, accuracy = play.accuracy,
-          mods = play.mods }, fc = play.fc, player = player, sha = play.replay, modded = with }
-      end
-    end
-    done(list, true)
-  end)
+  local status, body = phigrospp.request("GET", url)
+  if status ~= 200 then return {}, false end
+  local list, me = {}, phigrospp.tag()
+  for _, play in ipairs(phigrospp.json.decode(body).plays) do
+    local player = ("%s#%04d"):format(play.player.name, play.player.number)
+    if player ~= me and (not source or play.file == source.hash) then list[#list + 1] = told(play, player) end
+  end
+  return list, true
 end
 
 -- the record panel under the cover shows the replay's result, the result screen's numbers go under it (those of
@@ -92,7 +108,7 @@ end
 -- the page closed, or the song list left
 local function gone(s) return s.page.closing or not il2cpp.alive(s.own) end
 
--- another player's replay downloads when its row is chosen, one at a time: the row chosen meanwhile goes next
+-- a replay of phigros.tools downloads when its row is chosen, one at a time: the row chosen meanwhile goes next
 local function download(s)
   local entry = s.selected
   if s.downloading or entry.path or entry.failed then return end
@@ -105,7 +121,10 @@ local function download(s)
       entry.failed = why
     end
     if gone(s) then return end
-    if s.selected == entry then result(s, entry) end
+    if s.selected == entry then
+      result(s, entry)
+      s.buttons()
+    end
     download(s)
   end)
 end
@@ -209,11 +228,11 @@ local function infoPanel(page, s)
 end
 
 -- the page over the song list with entries { header =, fc =, player =, path = (once on the device), mine = true for
--- the player's, sha = for another player's }. returns its state, entries added later show with s.refill()
+-- the player's, sha = for one of phigros.tools }. returns its state, entries added later show with s.refill()
 local function show(id, difficulty, entries, with)
   modded = with
   local page = kit.page()
-  local s = { stats = {}, page = page, entries = entries, asked = { [with] = true } }
+  local s = { stats = {}, page = page, entries = entries, with = with, asked = { [with] = true } }
   local shown -- the entries listed, sorted
   local levelY -- where the game puts the selected row's level, the grade replacing it moves up from there when it's φ
   local bin, own -- the bin and the actions, shown for the player's replays
@@ -240,10 +259,14 @@ local function show(id, difficulty, entries, with)
     select = function(i)
       s.selected = shown[i]
       result(s, s.selected)
-      for _, button in ipairs(own) do button:SetActive(s.selected.mine == true) end
+      s.buttons()
       download(s)
     end,
   }
+  -- they take a whole header, which one of phigros.tools has once downloaded
+  function s.buttons()
+    for _, button in ipairs(own) do button:SetActive(s.selected.mine == true and s.selected.path ~= nil) end
+  end
   -- with none of the player's replays, or only theirs, the checkbox would change nothing
   function s.refill()
     local mine, all = 0, 0
@@ -273,11 +296,12 @@ local function show(id, difficulty, entries, with)
     end
     if s.asked[to] then return turn() end
     s.asked[to] = true
-    online(id, difficulty, to, function(list)
+    coroutine.wrap(function()
+      local list = online(id, difficulty, to)
       if gone(s) then return end
       table.move(list, 1, #list, #entries + 1, entries)
       turn()
-    end)
+    end)()
   end
 
   page:part("shadows")
@@ -309,7 +333,7 @@ local function show(id, difficulty, entries, with)
     if not kit.confirm({ title = "Delete replay", yes = "Delete", danger = true,
       message = ("The replay of %s, %07d, can't be brought back."):format(os.date("%Y-%m-%d %H:%M", h.date), total(h)) })
     then return end
-    replay.delete(entry.path)
+    replay.delete(id, difficulty, h.date)
     for i, e in ipairs(entries) do
       if e == entry then table.remove(entries, i) end
     end
@@ -327,38 +351,45 @@ local function show(id, difficulty, entries, with)
   return s
 end
 
--- the player's replays show at once, the others join when phigros.tools answers. with none of the player's, the page
--- waits for the answer. it opens on the plays without modifiers, unless there are only ones with
+-- the replays on the device show at once, then join the player's others and the top 50 as phigros.tools answers. with
+-- none on the device, the page waits for them. it opens on the plays without modifiers, unless there are only ones with
 local function open(id, difficulty)
-  local entries, with = {}, true
+  local s
+  local function add(list)
+    if #list == 0 then return end
+    if s then
+      if gone(s) then return end
+      table.move(list, 1, #list, #s.entries + 1, s.entries)
+      return s.refill()
+    end
+    -- the song list was left meanwhile, or its song starts
+    if not selector or kit.paging() or selector.onStart then return end
+    local with = true
+    for _, entry in ipairs(list) do with = with and entry.modded end
+    loading = false
+    s = show(id, difficulty, list, with)
+  end
+  local entries = {}
   for _, r in ipairs(replay.list(id, difficulty)) do
     entries[#entries + 1] = { header = r.header, fc = r.header.bad + r.header.miss == 0, player = phigrospp.tag(),
       path = r.path, mine = true, modded = modifiers.ranked(r.header.mods) ~= 0 }
-    with = with and entries[#entries].modded
   end
-  with = with and #entries > 0
-  local s = #entries > 0 and show(id, difficulty, entries, with)
+  add(entries)
   -- phigros.tools only keeps replays of the game's own charts and of fan charts
   if phigrospp.charts.custom(id) and not phigrospp.charts.source(id, difficulty) then
     return s or toast("No replays of this chart yet")
   end
   loading = not s
-  local function ask(board)
-    online(id, difficulty, board, function(list, reached)
-      if s then
-        if gone(s) then return end
-        table.move(list, 1, #list, #entries + 1, entries)
-        return s.refill()
-      end
-      if reached and #list == 0 and not board and selector then return ask(true) end
-      loading = false
-      -- the song list was left meanwhile, or its song starts
-      if not selector or kit.paging() or selector.onStart then return end
-      if #list > 0 then return show(id, difficulty, list, board) end
-      toast(reached and "No replays of this chart yet" or "phigros.tools can't be reached")
-    end)
-  end
-  ask(with)
+  coroutine.wrap(function()
+    add(lost(id, difficulty))
+    local list, reached = online(id, difficulty, s ~= nil and s.with)
+    if reached and #list == 0 and not s and selector then list, reached = online(id, difficulty, true) end
+    add(list)
+    if s then return end
+    loading = false
+    if #list > 0 or not selector or kit.paging() or selector.onStart then return end
+    toast(reached and "No replays of this chart yet" or "phigros.tools can't be reached")
+  end)()
 end
 
 on("scene", function(name)
