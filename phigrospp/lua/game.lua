@@ -416,7 +416,12 @@ end
 local function unscore()
   for _, field in ipairs(SCORE) do scorer[field] = fresh[field] end
   scorer._noteCodes:Clear()
-  if scorer.comboBlocked then scorer:UnblockCombo() end -- Petrichor's blocks lock the combo when touched
+  -- chapter 9's story hides the combo (Ametrine) or freezes the score (Petrichor)
+  if scorer.comboBlocked or scorer.scoreFrozen then
+    scorer.scoreFrozen = false
+    scorer.score.gameObject:SetActive(true)
+    scorer:UnblockCombo()
+  end
 end
 
 -- the song played again from t in place, the notes from there unjudged and nothing scored. the game then waits before
@@ -447,10 +452,16 @@ local function anew(t)
   emit("restart")
 end
 
--- puts the song being played back at its start in place
+-- puts the song being played back at its start in place, but a play chapter 9's story locked: what locked it only
+-- forgets when the level loads again
 function phigrospp.restart()
   if nonstop or over and not replaying() then return false end
   if stage.progressControl._inChallengeMode and not replaying() then return restartRun() end
+  if (scorer.comboBlocked or scorer.scoreFrozen) and not replaying() then
+    stage.progressControl.pauseBar:SetActive(false) -- open, mods/restart.lua takes this for its Retry
+    CS.UnityEngine.SceneManagement.SceneManager.LoadScene("Level")
+    return true
+  end
   anew(0)
   return true
 end

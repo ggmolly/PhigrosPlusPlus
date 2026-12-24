@@ -1551,7 +1551,8 @@ function replaying() end
 function phigrospp.jump(t, to, from) end
 
 ---Puts the song being played back at its start in place, every note unjudged and nothing scored, the music waiting
----like a fresh start. In Challenge Mode the run starts again from its first song instead. Returns whether it could:
+---like a fresh start. In Challenge Mode the run starts again from its first song instead, and once chapter 9's story
+---froze the score or hid the combo the level loads again (`leave` then `song`, no `restart`). Returns whether it could:
 ---not while `phigrospp.pausing()` is false, once the song reached its end (its result screen is coming) nor in the
 ---chapter 9 secret challenge, which the game never retries.
 ---```lua
