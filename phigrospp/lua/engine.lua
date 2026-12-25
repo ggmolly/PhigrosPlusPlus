@@ -767,10 +767,11 @@ phigrospp.ui = {
     local co, main = coroutine.running()
     assert(not main, "phigrospp.ui.ask waits for the player: call it from a button's function or a coroutine")
     local number = type(value) == "number"
-    local keyboard = UE.TouchScreenKeyboard.Open(tostring(value or ""), number and 2 or 0, not number, false, false,
-      false, hint, 0) -- NumbersAndPunctuation, no length limit
+    local text = number and ("%.14g"):format(value) or value or ""
+    local keyboard = UE.TouchScreenKeyboard.Open(text, number and 2 or 0, not number, false, false, false, hint, 0)
+    -- 2 is NumbersAndPunctuation, the last 0 no length limit
     asking = { co = co, keyboard = keyboard }
-    local text = coroutine.yield()
+    text = coroutine.yield()
     if number then return tonumber(text) end
     return text
   end,

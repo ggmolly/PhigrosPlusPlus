@@ -7,6 +7,7 @@ local UE = CS.UnityEngine
 local kit = phigrospp.ui
 local editor, Pair, P = phigrospp.editor, require("pair"), require("projects")
 local W, Sh, Fx, Ev = require("widgets"), require("sheets"), require("effects"), require("events")
+local check = require("check")
 local TPB, tempo, secOf, tickOf, snap, gridOf = editor.TPB, editor.tempo, editor.secOf, editor.tickOf, editor.snap,
   editor.gridOf
 
@@ -95,22 +96,25 @@ local function stage()
 end
 
 -- the stage gets lines baked again: the ones a step changed, one a frame, or all of them when what each line's bake
--- reads of the project changed (the lines, the bpm list, the offset). a chart with extras (Phira's features) is laid
--- out whole with them, as they're about the whole chart
+-- reads of the project changed (the lines, the bpm list). a chart with extras (Phira's features) is laid out whole
+-- with them, as they're about the whole chart. the offset moves without any of it
 local function shapeOf(doc)
-  local parts = { doc.offset, editor.baseBpm(doc) }
+  local parts = { editor.baseBpm(doc) }
   for _, b in ipairs(doc.bpm) do parts[#parts + 1] = b.beat .. ":" .. b.bpm end
   for _, line in ipairs(doc.lines) do parts[#parts + 1] = line.id end
   return table.concat(parts, " ")
 end
 
 local function rechart()
+  if ed.offset ~= ed.doc.offset then
+    ed.offset = ed.doc.offset
+    phigrospp.offset(ed.offset)
+  end
   if ed.s.busy() or next(ed.stale) == nil then return end
-  local doc, shape = ed.doc, shapeOf(ed.doc)
+  local doc = ed.doc
   local json, extras = phigrospp.phc(editor.phc(doc))
-  -- a new shape, or a document replaced (no shape), bakes every line
-  if extras or ed.extras or shape ~= ed.shape then
-    ed.shape, ed.stale, ed.extras = shape, {}, extras
+  if extras or ed.extras or ed.stale.root then
+    ed.shape, ed.stale, ed.extras = shapeOf(doc), {}, extras
     return phigrospp.rechart(json, nil, extras, ed.folder)
   end
   local id = next(ed.stale)
@@ -347,7 +351,7 @@ end
 -- the menu of the top bar
 local function menu()
   local chosen = Sh.pick("Editor", { { "Tempo", Sh.tempo }, { "Stage", Sh.stage }, { "Effects and videos", Fx.open },
-    { "History", Sh.history }, { "Export a .pez", "export" } })
+    { "History", Sh.history }, { "Check", check }, { "Export a .pez", "export" } })
   if chosen == "export" then
     ed.flush()
     return toast(("%s is in the exports folder of phigros++"):format(P.exportPez(ed.doc)))
@@ -814,6 +818,8 @@ function S.open(o, left, e)
   local function changed(dirty)
     ed.version = ed.version + 1
     for id in pairs(dirty) do ed.stale[id] = true end
+    -- the document's root, which its effects and stage make stale too, stands for every line
+    if shapeOf(ed.doc) ~= ed.shape then ed.stale.root = true end
     -- the browser deleted the last line under a finger
     if not ed.s.line and ed.gesture then
       ed.gesture = nil
@@ -840,7 +846,8 @@ function S.open(o, left, e)
   ed = { o = o, doc = doc, stale = {}, shape = shapeOf(doc), t = 0, length = 0, divisor = 4, zoom = 300,
     tool = "Pointer", above = true, left = left, version = 0, mode = "notes", layer = 0, xgrid = 2, fingers = {},
     history = { at = 0 }, link = e.link, flush = e.flush, changed = changed, heard = heard,
-    folder = P.dir(doc.id):sub(1, -2), commit = commit, tick = playhead, step = step, marks = tempo(doc.bpm) }
+    folder = P.dir(doc.id):sub(1, -2), commit = commit, tick = playhead, step = step, marks = tempo(doc.bpm),
+    song = clock, toggle = play }
   ed.s = editor.session(doc, changed, heard)
   build()
   -- a linked stage takes the playback as it is, an unlinked one starts paused at 0
@@ -867,13 +874,13 @@ function S.remote(ops) ed.s.remote(ops) end
 function S.replace(doc)
   ed.doc = doc
   ed.s = editor.session(doc, ed.changed, ed.heard)
-  ed.shape, ed.stale, ed.history = nil, { [""] = true }, { at = 0 }
+  ed.stale, ed.history = { root = true }, { at = 0 }
   ed.version = ed.version + 1
 end
 
 -- a file of the project came through the link: the stage shows it once laid out again
 function S.filed()
-  if ed then ed.shape, ed.stale[""] = nil, true end
+  if ed then ed.stale.root = true end
 end
 
 on("leave", function()

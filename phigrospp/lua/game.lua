@@ -606,6 +606,14 @@ local function relines(count)
   end
 end
 
+-- the chart's offset, the seconds of music before its time 0, changed under the song being played
+function phigrospp.offset(seconds)
+  local progress, info, moved = stage.progressControl, stage.levelInformation, seconds - stage.chart.offset
+  stage.chart.offset, info.offset = seconds, info.offset + moved
+  -- the game copies the level's offset once its song is loaded, _offset is -100 until then
+  if progress._offset ~= -100 then progress._offset = progress._offset + moved end
+end
+
 -- the level as the game lays out a chart: SetInformation rewrites it for the screen in place, so the json is read
 -- again. a line alone is laid out behind empty ones, its notes coded for its index, and the sorted notes are rebuilt.
 -- given a folder, the whole chart's extras are drawn again from `extras` (none when nil)
@@ -623,8 +631,10 @@ function phigrospp.rechart(json, index, extras, folder)
     for _ = 1, index do list:Add(empty) end
     list:Add(line)
   else
-    stage.chart = CS.Chart()
-    UE.JsonUtility.FromJsonOverwrite(json, stage.chart)
+    local new = CS.Chart()
+    UE.JsonUtility.FromJsonOverwrite(json, new)
+    phigrospp.offset(new.offset)
+    stage.chart = new
     if folder then phigrospp.extras(stage.chart, extras, folder) end
     if mirror then stage.chart:Mirror() end
     list = stage.chart.judgeLineList

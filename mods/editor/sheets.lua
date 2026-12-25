@@ -25,16 +25,17 @@ end
 
 function Sh.easeName(n) return n == 0 and "Bezier" or editor.EASES[n] or tostring(n) end
 
--- a popup of `options` ({ label, value }) in columns: the value of the one tapped, nil when the player backs out
-function Sh.pick(title, options, columns)
+-- a popup of `options` ({ label, value }) in columns, under a message if given: the value of the one tapped, nil when
+-- the player backs out
+function Sh.pick(title, options, columns, message)
   local cells = {}
   for i, o in ipairs(options) do
     cells[i] = { label = o[1], colour = kit.colours.white,
       tap = function() kit.close(o[2]) end,
       on = function() return o.now == true end, note = o.note and function() return o.note end }
   end
-  return kit.confirm({ title = title, yes = false, grid = { columns = columns or math.min(#cells, 3), height = 110,
-    cells = cells } }) or nil
+  return kit.confirm({ title = title, message = message, yes = false,
+    grid = { columns = columns or math.min(#cells, 3), height = 110, cells = cells } }) or nil
 end
 
 local function shown(f, v)
@@ -78,7 +79,7 @@ function Sh.form(title, fields)
     if f.key then values[f.key] = f.value end
     cells[i] = { label = f.label,
       colour = f.colour or kit.colours.white, on = function() return false end,
-      note = function() return f.key and shown(f, values[f.key]) or f.note and f.note() or "" end,
+      note = f.key and function() return shown(f, values[f.key]) end or f.note,
       tap = function()
         if not f.key then return f.tap() end
         local v = values[f.key]
@@ -254,16 +255,73 @@ function Sh.stage(ed)
   end)
 end
 
+local TAP_GAP = 2 -- seconds without a tap after which the next one starts over
+
+-- the bpm of the player's taps along the song, given to the point the playhead is in
+local function tapTempo(ed)
+  local taps, found = {}, nil
+  local function point()
+    local tick, last = editor.tickOf(ed.marks, ed.song.now()), ed.doc.bpm[1]
+    for _, b in ipairs(ed.doc.bpm) do
+      if b.beat <= tick then last = b end
+    end
+    return last
+  end
+  local function reset() taps, found = {}, nil end
+  Sh.form("Tap along with the music", {
+    { label = "Tap", colour = kit.colours.green, note = function()
+      return found and ("%.2f BPM"):format(found) or #taps > 0 and ("%d more"):format(4 - #taps) or "on each beat"
+    end, tap = function()
+      if not ed.song.playing() then ed.toggle() end
+      local at = now() * 1000
+      if #taps > 0 and at - taps[#taps] > TAP_GAP * 1000 then reset() end
+      taps[#taps + 1] = at
+      -- a slowed song is tapped slower
+      local bpm = editor.tapBpm(taps)
+      found = bpm and editor.round(bpm / ed.song.rate() * 100) / 100
+    end },
+    { label = "Use it", note = function()
+      local b = point()
+      return ("for %g BPM, beat %g"):format(b.bpm, b.beat / TPB)
+    end, tap = function()
+      if not found then return end
+      local id, bpm = point().id, found
+      ed.commit("Change a BPM", function(d) return editor.setBpm(d, id, bpm, "beat") end)
+      reset()
+    end },
+    { label = "Start over", tap = reset },
+  })
+end
+
+-- the offset typed or nudged, each tap a step heard at once while the song plays
+local function offset(ed)
+  local function set(ms)
+    ed.commit("Change the offset", function(d) return editor.setOffset(d, editor.round(ms * 1000) / 1e6) end)
+  end
+  local function nudge(ms)
+    return { label = ("%+d ms"):format(ms), tap = function() set(ed.doc.offset * 1000 + ms) end }
+  end
+  Sh.form("Offset", {
+    { label = "Offset", note = function() return ("%g ms"):format(ed.doc.offset * 1000) end, tap = function()
+      local ms = kit.ask("Offset in ms", ed.doc.offset * 1000)
+      if ms then set(ms) end
+    end },
+    nudge(-5), nudge(-1),
+    { label = "Song", note = function() return ed.song.playing() and "playing" or "paused" end, tap = ed.toggle },
+    nudge(5), nudge(1),
+  })
+end
+
 -- the bpm list and the offset: a point changes, moves to the playhead or goes, the notes keeping their beats
 function Sh.tempo(ed)
   local doc, options = ed.doc, {}
   for i, b in ipairs(doc.bpm) do options[i] = { ("%g BPM"):format(b.bpm), b, note = ("beat %g"):format(b.beat / TPB) } end
-  options[#options + 1] = { "New BPM at the playhead", "add" }
-  options[#options + 1] = { "Offset", "offset", note = ("%g s"):format(doc.offset) }
+  options[#options + 1] = { "New BPM here", "add" }
+  options[#options + 1] = { "Tap the tempo", tapTempo }
+  options[#options + 1] = { "Offset", offset, note = ("%g ms"):format(doc.offset * 1000) }
   local chosen = Sh.pick("Tempo", options)
-  if chosen == "offset" then
-    local offset = kit.ask("Offset in seconds", doc.offset)
-    if offset then ed.commit("Change the offset", function(d) return editor.setOffset(d, offset) end) end
+  if chosen == tapTempo or chosen == offset then
+    chosen(ed)
   elseif chosen == "add" then
     local tick = ed.tick()
     if not editor.bpmFits(doc, tick) then return toast("A BPM change can't go there") end

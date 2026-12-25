@@ -152,7 +152,7 @@ local function change(doc, ops)
   refresh()
 end
 
--- a project's title, credits and level, each tile asking for its value
+-- a project's title, credits and level, each tile asking for its value, and the difficulty its notes are rated at
 local function details(doc)
   doc = current(doc)
   local m, cells = {}, {}
@@ -172,6 +172,13 @@ local function details(doc)
         local value = kit.ask(label, m[key])
         if value then m[key] = value end
       end }
+  end
+  -- a project still waiting for its tempo from the browser can't be rated, and one without notes is rated 0
+  local guess = doc.bpm[1] and editor.round(editor.difficulty(doc) * 10) / 10 or 0
+  if guess > 0 then
+    cells[#cells + 1] = { icon = kit.icon("check"), label = "Use the estimate", colour = C.white,
+      on = function() return m.difficulty == guess end, note = function() return ("About %.1f"):format(guess) end,
+      tap = function() m.difficulty = guess end }
   end
   kit.confirm({ title = "Details", yes = "Done", no = false, grid = { columns = 3, height = 190, cells = cells } })
   local ops = {}

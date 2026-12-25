@@ -1598,6 +1598,14 @@ function phigrospp.speed(x) end
 ---@param folder? string
 function phigrospp.rechart(json, index, extras, folder) end
 
+---Changes the offset of the chart being played, the seconds of music before its time 0, heard at once: the music goes
+---on and the notes move against it.
+---```lua
+---phigrospp.offset(0.415)
+---```
+---@param seconds number
+function phigrospp.offset(seconds) end
+
 ---Holds the song being played at `t` seconds for an editor: paused without the pause menu, touches not judged, the
 ---notes from `t` on shown with the holds running then, and no end. Given a rate, time runs from `t` at that speed and
 ---every note is hit Perfect as it comes, with the music unless `silent`, until the music's end where it stands again.
