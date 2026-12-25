@@ -1,6 +1,7 @@
--- the friends' screen, over the menus: the player's friends and the requests, those online first with what they play.
--- its top bar goes to the rooms and adds a friend, the bottom right says how the player shows to them (invisible or
--- not, their plays watched or not). S.open(pick) shows the friends alone, to pick one
+-- the friends' screen, over the menus: the challenges received, then the player's friends and the requests, those
+-- online first with what they play. its top bar goes to the rooms and adds a friend, the bottom right says how the
+-- player shows to them (invisible or not, their plays watched or not). S.open(pick) shows the friends alone, to pick
+-- one
 
 local kit = phigrospp.ui
 local SLOPE = CS.SettingItemsManager.InverseSlope -- the game's slant: sideways per unit of height
@@ -25,6 +26,7 @@ return function(F)
 
   -- what a row says on its right
   local function state(f)
+    if f.challenge then return "Beat " .. F.asks(f.challenge), GOLD end
     if f.state == "incoming" then return "Wants to be your friend", GOLD end
     if f.state == "outgoing" then return "Request sent", DIM end
     if not f.online then return "Offline", DIM end
@@ -51,6 +53,14 @@ return function(F)
     local chosen = kit.choose(("%s#%04d"):format(f.player.name, f.player.number), choices)
     if chosen == F.watch or chosen == F.join then return chosen(f) end
     if chosen then chosen(id) end
+  end
+
+  -- a challenge received is played, or its replay watched
+  local function answer(m)
+    local chosen = kit.choose(("%s#%04d"):format(m.player.name, m.player.number), {
+      { icon = "play", label = "Play", colour = GREEN, value = F.accept },
+      { icon = "eye", label = "Watch", colour = GREEN, value = F.watchReplay } })
+    if chosen then chosen(m) end
   end
 
   local function draw()
@@ -86,13 +96,17 @@ return function(F)
     end
     if not tag then return end
     local list, keys = {}, { tostring(F.connected()) .. tostring(F.refused()) }
-    for _, f in ipairs(F.friends or {}) do
-      if not picking or f.state == "friend" then list[#list + 1] = f end
+    for _, m in ipairs(not picking and F.challenges or {}) do
+      list[#list + 1] = { player = m.player, challenge = m }
+      keys[#keys + 1] = ("%s %s %s %s"):format(m.replay, m.player.id, m.player.name, m.player.avatar)
     end
-    for i, f in ipairs(list) do
-      local playing = f.playing or {}
-      keys[i + 1] = ("%s %s %s %s %s %s %s %s"):format(f.player.id, f.player.name, f.player.avatar, f.state, f.online,
-        playing.play, f.watch, f.room and f.room.name)
+    for _, f in ipairs(F.friends or {}) do
+      if not picking or f.state == "friend" then
+        local playing = f.playing or {}
+        list[#list + 1] = f
+        keys[#keys + 1] = ("%s %s %s %s %s %s %s %s"):format(f.player.id, f.player.name, f.player.avatar, f.state,
+          f.online, playing.play, f.watch, f.room and f.room.name)
+      end
     end
     part("list", table.concat(keys, "\n"), function(root)
       if #list == 0 then
@@ -103,15 +117,17 @@ return function(F)
       end
       local rows = kit.list(root, "phigrospp-friends-list", { 0, 180 }, { width, TOP - 264 }, math.floor(width * 0.7))
       for i, f in ipairs(list) do
-        local y, lit = (i - 1) * STEP, f.online or f.state == "incoming"
+        local y, lit = (i - 1) * STEP, f.online or f.state == "incoming" or f.challenge
         local shape = kit.bar(rows.rows, "phigrospp-friends-row", { -y * SLOPE, -y }, { rows.width, ROW }, FAINT)
         local avatar = kit.avatar(shape.transform, "phigrospp-friends-avatar", { 40, ROW / 2 }, 64, f.player.avatar)
         if not lit then avatar.color = DIM end
         local name = text(shape.transform, { 128, ROW / 2 }, 40, f.player.name, lit and WHITE or DIM)
-        text(shape.transform, { 138 + name.preferredWidth, ROW / 2 }, 30, ("#%04d"):format(f.player.number), DIM)
+        local left = 138 + name.preferredWidth
+        left = left + text(shape.transform, { left, ROW / 2 }, 30, ("#%04d"):format(f.player.number), DIM).preferredWidth
         local says, colour = state(f)
-        text(shape.transform, { rows.width - 48, ROW / 2 }, 30, says, colour, 5, { 1, 0.5 }, rows.width * 0.5) -- MiddleRight
+        text(shape.transform, { rows.width - 48, ROW / 2 }, 30, says, colour, 5, { 1, 0.5 }, rows.width - left - 80) -- MiddleRight
         V.tappable(shape, function()
+          if f.challenge then return answer(f.challenge) end
           if not picking then return tapped(f) end
           picking.done(f)
           S.close()
@@ -136,6 +152,7 @@ return function(F)
     open, picking = true, pick
     phigrospp.emit("friends")
     F.wake()
+    if not pick and phigrospp.tag() then F.receive() end
     S.refresh()
   end
 

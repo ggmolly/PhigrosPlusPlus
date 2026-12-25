@@ -14,8 +14,8 @@ local ERRORS = {
   self = { "You can't add yourself", "Type a friend's name and number instead." },
   full = { "Your friends list is full", "It takes 200 friends and requests, remove some first." },
   slow = { "Not so fast", "You asked for a lot in a short time, try again in a minute." },
-  unsent = { "This replay isn't on phigros.tools", "A challenge is a replay phigros.tools verified. A new one is "
-    .. "sent right after its play while Sync uploads replays: try again in a moment." },
+  unsent = { "This replay isn't on phigros.tools", "A challenge is a replay phigros.tools verified: try again in a "
+    .. "moment." },
   unverified = { "This replay wasn't verified", "phigros.tools judged its touches to another result than the one "
     .. "recorded, so it can't be a challenge." },
 }
@@ -33,7 +33,8 @@ local rivals = setting(RIVALRY, "Everyone", { "Everyone", "Friends only", "None"
 
 -- friends: the player's friends and requests as the server last sent them, nil until it did. each is { player =,
 -- state = "friend", "incoming" or "outgoing", online =, playing = { id =, level =, play = }, watch = whether their play
--- can be watched, room = { id =, name = } of the room without a password they sit in }
+-- can be watched, room = { id =, name = } of the room without a password they sit in }. challenges: those received and
+-- still open, as the friends' screen last asked for them
 local F = { invisible = invisible, spectating = spectating }
 local screen
 local socket, refused
@@ -44,7 +45,7 @@ local watching
 local inRoom -- a room streams its plays itself, and its matches come before a friend's play
 local told = {} -- when each news of each player was last told
 local accepted -- the challenge the player started: { id =, level =, mods =, seed = }
-local challenges = {} -- those heard outside of a menu, told in the next one, where their toast can be tapped
+local untold = {} -- the challenges heard outside of a menu, told in the next one, where their toast can be tapped
 
 local function send(message) socket.send(message) end
 
@@ -207,43 +208,71 @@ local function named(m)
   return chart and chart.id or m.song, chart and chart.name or m.title or m.song
 end
 
+-- watches the replay of a player the server names with its chart
+local function watchReplay(m)
+  if blocked(named(m), m.level, m.file) then return end
+  screen.close()
+  phigrospp.replay.download(m.replay, function(path, why)
+    if not path then return toast(why) end
+    phigrospp.replay.watch(path, ("%s#%04d"):format(m.player.name, m.player.number))
+  end)
+end
+
 -- a player passed the player's best on a chart: the toast watches their replay
 function heard.beaten(m)
-  local id, name = named(m)
-  tell(m.player, "beaten", ("beat your %07d on %s %s"):format(m.was, name, m.level), 10, function()
-    if blocked(id, m.level, m.file) then return end
-    screen.close()
-    phigrospp.replay.download(m.replay, function(path, why)
-      if not path then return toast(why) end
-      phigrospp.replay.watch(path, ("%s#%04d"):format(m.player.name, m.player.number))
-    end)
+  local _, name = named(m)
+  tell(m.player, "beaten", ("beat your %07d on %s %s"):format(m.was, name, m.level), 10,
+    function() watchReplay(m) end)
+end
+
+-- the result a challenge asks to beat, and its chart: "0987654 on the IN of Song", whose end a row may cut
+local function asks(m)
+  local _, name = named(m)
+  return ("%07d on the %s of %s"):format(phigrospp.modifiers.total(m.score, m.mods), m.level, name)
+end
+
+-- plays the chart of a challenge with its modifiers and seed
+local function accept(m)
+  if inRoom then
+    return toast("Leave your room to play this challenge, it waits at the top of your friends' screen")
+  end
+  local id = named(m)
+  if not phigrospp.charts.get(id, m.level, m.file) then
+    return not m.file and toast("You don't have this chart unlocked, so the challenge can't be played")
+  end
+  screen.close()
+  accepted = { id = id, level = m.level, mods = m.mods, seed = m.seed }
+  phigrospp.play(id, m.level, m.mods, m.seed)
+end
+
+-- asks phigros.tools for the challenges received, which the friends' screen shows once they come
+local function receive()
+  phigrospp.signed("POST", "/api/challenges", "", function(code, body)
+    if code ~= 200 then return end
+    F.challenges = {}
+    for _, m in ipairs(phigrospp.json.decode(body)) do
+      if not m.sent then F.challenges[#F.challenges + 1] = m end
+    end
+    screen.refresh()
   end)
 end
 
 -- 1234567 as 1,234,567
 local function thousands(n) return (tostring(n):reverse():gsub("(%d%d%d)", "%1,"):reverse():gsub("^,", "")) end
 
--- a friend challenges the player to beat their replay: the toast plays its chart with its modifiers and seed
+-- a friend challenges the player to beat their replay: the toast plays it, as its row of the friends' screen does
 function heard.challenge(m)
   if not MENUS[scene()] then
-    challenges[#challenges + 1] = m
+    untold[#untold + 1] = m
     return
   end
-  local id, name = named(m)
-  local score = phigrospp.modifiers.total(m.score, m.mods)
-  tell(m.player, "challenge", ("challenges you: %07d on %s %s"):format(score, name, m.level), 10, function()
-    if inRoom then return toast("Leave your room to play a challenge") end
-    if not phigrospp.charts.get(id, m.level, m.file) then
-      return not m.file and toast("You don't have this chart unlocked, so the challenge can't be played")
-    end
-    screen.close()
-    accepted = { id = id, level = m.level, mods = m.mods, seed = m.seed }
-    phigrospp.play(id, m.level, m.mods, m.seed)
-  end)
+  if screen.showing() then receive() end
+  tell(m.player, "challenge", "challenges you: " .. asks(m), 10, function() accept(m) end)
 end
 
 -- a challenge was settled by the verified play of the one challenged
 function heard.settled(m)
+  if screen.showing() then receive() end
   local _, name = named(m)
   local on = ("%s %s"):format(name, m.level)
   local margin = m.result - m.score
@@ -273,7 +302,7 @@ end
 
 -- the socket follows the profile, the friends heard go with it
 socket = phigrospp.channel("/api/friends", DOMAIN, heard, function(moved)
-  if moved then F.friends = nil else screen.refresh() end
+  if moved then F.friends, F.challenges = nil, nil else screen.refresh() end
 end, true)
 
 -- the player's own plays: a replay watched isn't one, nor a friend's play
@@ -299,8 +328,8 @@ on("scene", function(name)
   if watching and watching.started and MENUS[name] then watch(nil) end
   if accepted and accepted.started and MENUS[name] then accepted = nil end
   if not MENUS[name] then return end
-  local queued = challenges
-  challenges = {}
+  local queued = untold
+  untold = {}
   for _, m in ipairs(queued) do heard.challenge(m) end
 end)
 
@@ -313,8 +342,29 @@ on("replays", function(path)
   end
 end)
 
--- a friend picked on the friends' screen is challenged to beat a replay of the player's (its header)
-local function challenge(h)
+-- why phigros.tools didn't take a replay
+local function refusal(code)
+  if code == 0 or code >= 500 then return "phigros.tools can't be reached, try again in a moment" end
+  if code == 403 then return "phigros.tools doesn't take your replays for now, so it can't be a challenge" end
+  return "phigros.tools refused this replay, so it can't be a challenge"
+end
+
+-- sends a replay of the player's (its path and header) to phigros.tools, after its chart when that's what it lacks
+-- (424, a `boards` chapter's), then runs done. one it has already changes nothing
+local function upload(path, h, done)
+  phigrospp.signed("POST", "/api/replays", phigrospp.replayfile.sign(phigrospp.read(path)), function(code)
+    if code == 200 then return done() end
+    local source = code == 424 and phigrospp.charts.source(h.id, h.difficulty)
+    if not (source and source.hash == h.hash) then return toast(refusal(code)) end
+    phigrospp.charts.publish(h.id, h.difficulty, function(sent)
+      if sent == 200 then upload(path, h, done) else toast(refusal(sent)) end
+    end)
+  end)
+end
+
+-- a friend picked on the friends' screen is challenged to beat a replay of the player's: its header, with its path or
+-- its sha when phigros.tools has it already
+local function challenge(h, entry)
   -- a fan chart's replay is on phigros.tools when it ranks without modifiers
   local file = h.hash ~= "" and h.hash or nil
   if file and phigrospp.modifiers.ranked(h.mods) ~= 0 then
@@ -325,30 +375,28 @@ local function challenge(h)
   end
   if not phigrospp.tag() then return toast("Challenges need a phigros.tools profile, turn on Sync in the settings") end
   screen.open({ title = "Challenge a friend", done = function(f)
-    send({ t = "challenge", player = f.player.id, song = h.id, level = h.difficulty, mods = h.mods, score = h.score,
-      file = file })
-    toast(("%s#%04d is challenged to beat your %07d"):format(f.player.name, f.player.number,
-      phigrospp.modifiers.total(h.score, h.mods)), { avatar = f.player.avatar })
+    local function ask()
+      send({ t = "challenge", player = f.player.id, song = h.id, level = h.difficulty, mods = h.mods, score = h.score,
+        file = file })
+      toast(("%s#%04d is challenged to beat your %07d"):format(f.player.name, f.player.number,
+        phigrospp.modifiers.total(h.score, h.mods)), { avatar = f.player.avatar })
+    end
+    if entry.sha then ask() else upload(entry.path, h, ask) end
   end })
 end
 
 phigrospp.replay.action("trophy", challenge)
 
--- the result screen of a play whose replay goes to phigros.tools offers it as a challenge, right of its retry button
+-- the result screen of a play whose replay goes to phigros.tools offers it as a challenge
 local offered -- that replay's path, until the result screen shows
+local shown -- the last one offered: a challenge's play is told best twice
 local function offer()
-  local over = offered and scene() == "LevelOver" and UE.Object.FindObjectOfType(CS.LevelOverControl)
-  if not over then return end
+  if not offered or offered == shown or scene() ~= "LevelOver" then return end
   local path = offered
-  offered = nil
-  local retry = over.retryButton:GetComponent(UE.RectTransform)
-  if retry:Find("phigrospp-challenge") then return end -- a challenge's play is told best twice
-  local high = retry.rect.m_Height
-  local plate = ui.bar(retry, "phigrospp-challenge", { retry.rect.m_Width + 24, high }, { 420, high }, ui.colours.faint)
-  local label = ui.text(plate.transform, "Text", over.songsName.font, { 210, high / 2 }, { 0, 0 }, 34, 4,
-    { 0.5, 0.5 }) -- MiddleCenter
-  label.text = "Challenge a friend"
-  ui.tappable(plate, function() challenge(phigrospp.replayfile.header(phigrospp.read(path))) end)
+  shown = path
+  ui.resultButton("Challenge a friend", function()
+    challenge(phigrospp.replayfile.header(phigrospp.read(path)), { path = path })
+  end)
 end
 
 -- a custom chart's best isn't one to challenge a friend on, unless it's a fan chart's. it comes on the result screen,
@@ -407,6 +455,9 @@ function F.join(f)
   screen.close()
   phigrospp.emit("link", "phigrospp://room/" .. f.room.id)
 end
+
+-- a challenge of F.challenges: what it asks to beat, playing it and watching its replay. F.receive asks for them again
+F.asks, F.accept, F.watchReplay, F.receive = asks, accept, watchReplay, receive
 
 -- turns one of the player's two switches (F.invisible, F.spectating) the other way
 function F.flip(switch)
