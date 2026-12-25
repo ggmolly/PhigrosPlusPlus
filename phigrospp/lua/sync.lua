@@ -511,6 +511,8 @@ local function describe(summary)
   return ("RKS %.2f, %d charts cleared"):format(summary.RankingScore, cleared)
 end
 
+local later -- a new device said Not now: it's asked again at the next launch
+
 -- the save the player uploaded from another device, offered once their profile is restored, or (fromSite) the one they
 -- sent from phigros.tools. loading it replaces this device's, so the player sees what goes before choosing. when
 -- this device's save is another profile's, the profile brings its own over or signs out. returns whether nothing of
@@ -542,10 +544,12 @@ local function offerSave(fromSite)
   local incoming = ("the save you %s on %s"):format(fromSite and "sent from phigros.tools" or "uploaded",
     os.date("%Y-%m-%d", math.tointeger(tonumber(files.updated)) // 1000))
     .. (there and (" (%s)"):format(describe(there)) or "")
-  -- declining the save of the profile lets this device's replace it there, declining one sent from the site drops it
-  local declined = fromSite and "Keeping this device's drops it." or "Keeping this device's replaces the one on "
-    .. "phigros.tools instead."
   local fresh = here.RankingScore == 0
+  -- declining one sent from the site drops it. declining the profile's lets this device's replace it there, except on a
+  -- new device, whose save isn't worth it: the offer stays
+  local declined = fromSite and "Keeping this device's drops it."
+    or fresh and "Nothing of this device's save is uploaded until you choose. You're asked again at the next launch."
+    or "Keeping this device's replaces the one on phigros.tools instead."
   local load = ui.confirm(foreign and {
     title = "Bring your save over?", yes = "Bring it over", no = "Sign out",
     message = ("This device's save (%s) belongs to %s, %s can't sync it. Bring over %s, or sign out.")
@@ -558,6 +562,10 @@ local function offerSave(fromSite)
     message = ("This device's save (%s) is replaced by %s, records, unlocks and settings included. %s")
       :format(describe(here), incoming, declined),
   })
+  if not load and fresh and not foreign and not fromSite then
+    later = true
+    return true
+  end
   if fromSite then phigrospp.signed("DELETE", "/api/offer", "") else IO.File.Delete(OFFER) end
   if not load then return foreign and signOut("You kept this device's save") end
   learn(files.typed)
@@ -577,7 +585,7 @@ end
 -- screen. without one, the first time there each launch takes back the player's bests phigros.tools has
 local offering, exchanged
 on("scene", function(scene)
-  if offering or scene ~= "ChapterSelector" or not sync() or not profile or barred() then return end
+  if offering or later or scene ~= "ChapterSelector" or not sync() or not profile or barred() then return end
   local restored = IO.File.Exists(OFFER)
   if not restored and not siteOffer then
     if exchanged or not canUpload() then return end
