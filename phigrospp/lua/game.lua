@@ -66,10 +66,12 @@ function phigrospp.unlocked(id, difficulty)
   if not song(id) or not song(id).charts[difficulty] then return false end
   local GI = CS.GameInformation.main
   local levels = GI:GetSongInformation(id).levels
-  local _, kind, charts = GI:CheckSongUnlock(id, 0, nil, false, nil) -- what the song list asks: -1 is unlocked
-  for i = 0, #levels - 1 do
+  -- what the song list asks: -1 is unlocked, and its charts are the levels it lists, without Legacy
+  local _, kind, charts = GI:CheckSongUnlock(id, 0, nil, false, nil)
+  for i = 0, #charts - 1 do
     if levels[i] == difficulty then return kind == -1 and charts[i] end
   end
+  return false
 end
 
 -- the chart phigrospp.play starts once the song list of its chapter is there: { id, difficulty, mods, seed, loading }
