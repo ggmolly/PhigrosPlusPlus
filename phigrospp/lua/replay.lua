@@ -678,6 +678,12 @@ on("update", function()
     end
     p.countdown = nil
   end
+  -- a custom song's music can still be decoding once the frames before it are passed, none would be judged until then
+  if p.cursor == p.first - 1 and audio.CurrentStatus ~= 0 then
+    p.live = false
+    setJudging(true)
+    return offer(still(p.frames[math.max(p.cursor, 1)]))
+  end
   if p.starved and not p.target and (#p.frames - p.cursor >= p.rate * DELAY or p.stream.over) then
     p.starved = false
     music(p)
