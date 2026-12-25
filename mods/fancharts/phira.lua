@@ -17,30 +17,33 @@ end
 local function credit(text) return text and text ~= "" and text or "Unknown" end
 
 -- a chart as Phira lists it, as every site's are known here. its level is free text ("IN Lv.15"): one the game
--- doesn't have is played as SP
+-- doesn't have is played as SP, and its difficulty a float32 (16.700003), taken as it's shown
 function R.entry(c)
   local id, level = ("%d"):format(c.id), c.level:match("^%a+")
   level = level and LEVELS[level:upper()] and level:upper() or "SP"
   local division = "regular"
   for _, tag in ipairs(c.tags) do division = DIVISIONS[tag] and tag or division end
   return { site = R.site, id = id, key = "phira-" .. id, raw = c, title = credit(c.name), artist = credit(c.composer),
-    illustrator = credit(c.illustrator), charter = credit(c.charter), level = level, difficulty = c.difficulty,
-    version = c.chartUpdated, rating = c.rating or 0, date = c.created, thumbnail = c.illustration .. ".thumbnail",
-    webp = true, division = division }
+    illustrator = credit(c.illustrator), charter = credit(c.charter), level = level,
+    difficulty = tonumber(("%g"):format(c.difficulty)), version = c.chartUpdated, rating = c.rating or 0,
+    date = c.created, thumbnail = c.illustration .. ".thumbnail", webp = true, division = division }
 end
 
 -- a page (from 1) of the charts of a division Phira's own app lists (reviewed, not rated badly), from a coroutine:
--- its entries and whether more follow, nothing when Phira can't be reached
+-- its entries, whether more follow and how many pages there are, nothing when Phira can't be reached. its search
+-- looks into titles and charters alike
 function R.page(f, page)
   local q = { "page=" .. page, "pageNum=30", "order=" .. ORDERS[f.sort], "reviewed=true", "division=" .. f.division,
     "rating=0.3,1" }
   if f.ranked then q[#q + 1] = "type=0" end
-  if f.title ~= "" then q[#q + 1] = "search=" .. encode(f.title) end
+  local text = f.title ~= "" and f.title or f.charter
+  if text ~= "" then q[#q + 1] = "search=" .. encode(text) end
   local status, body = phigrospp.fetch("GET", API .. "/chart?" .. table.concat(q, "&"))
   if status ~= 200 then return nil end
   local answer, entries = json.decode(body), {}
   for i, c in ipairs(answer.results) do entries[i] = R.entry(c) end
-  return entries, page * 30 < answer.count
+  local pages = math.ceil(answer.count / 30)
+  return entries, page < pages, pages
 end
 
 -- the chart of an id as Phira lists it, from a coroutine: nothing when it has none or can't be reached

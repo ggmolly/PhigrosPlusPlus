@@ -212,24 +212,34 @@ local function row(l, chart)
 end
 
 -- the next rows of the list, unless the filters changed meanwhile. a site that can't be reached is told once, the
--- other's charts are listed all the same
-local function load(l)
-  local mine, y = asked, #l.rows * STEP
+-- other's charts are listed all the same. a search that stopped goes further once its last row is tapped
+local function load(l, further)
+  local y = #l.rows * STEP
   l.loading = true
   -- in the middle while the list is empty, under its last row after
   local spinner = #l.rows == 0
     and kit.spinner(l.message.transform.parent, "phigrospp-fancharts-spinner", { V.width / 2, V.height / 2 }, 96)
-    or kit.spinner(l.list.rows, "phigrospp-fancharts-spinner", { (l.list.width - y * SLOPE) / 2, -y - ROW / 2 }, 64)
+    or kit.spinner(l.list.rows, "phigrospp-fancharts-spinner",
+      { (l.list.width - ROW * SLOPE) / 2 - y * SLOPE, -y - ROW / 2 }, 64)
   l.list.content.sizeDelta = { 0, y + STEP + 32 }
   coroutine.wrap(function()
-    local charts = l.feed.next()
-    if mine ~= asked or not il2cpp.alive(l.list.transform) then return end
+    local charts = l.feed.next(further)
+    if not l.live() then return end
     UE.Object.Destroy(spinner.gameObject)
     l.loading = false
     for _, chart in ipairs(charts) do row(l, chart) end
-    l.list.content.sizeDelta = { 0, #l.rows * STEP + 32 }
+    local bottom, stopped = #l.rows * STEP, not l.feed.more and l.feed.stopped
+    l.list.content.sizeDelta = { 0, bottom + (stopped and STEP or 0) + 32 }
+    if stopped then
+      local keep = V.plate(l.list.rows, { -bottom * SLOPE, -bottom }, { l.list.width, ROW }, C.faint, 32,
+        ("The search stopped after %d charts, tap to keep searching"):format(stopped))
+      V.tappable(keep, function()
+        UE.Object.Destroy(keep.gameObject)
+        load(l, true)
+      end)
+    end
     local down = l.feed.down[1] and table.concat(l.feed.down, " and ") .. " can't be reached"
-    local empty = #l.rows == 0 and not l.feed.more
+    local empty = #l.rows == 0 and not l.feed.more and not stopped
     l.message.text = empty and (down or "No chart matches these filters") or ""
     if down and not empty and #l.feed.down > l.told then toast(down) end
     l.told = #l.feed.down
@@ -327,7 +337,9 @@ function browse()
   V.show("browse")
   top()
   V.part("list", asked, function(root)
-    local l = { rows = {}, feed = S.search(filters, have), told = 0 }
+    local l, mine = { rows = {}, told = 0 }, asked
+    function l.live() return mine == asked and il2cpp.alive(l.list.transform) end
+    l.feed = S.search(filters, have, l.live)
     l.list = kit.list(root, "phigrospp-fancharts-list", { 0, 30 }, { V.width, V.top - 114 }, math.floor(V.width * 0.7))
     l.message = V.text(root, { V.width / 2, V.height / 2 }, 44, "", C.dim, 4, { 0.5, 0.5 }) -- MiddleCenter
     shown = l

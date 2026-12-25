@@ -12,7 +12,9 @@ S.SHOWS = { "All", "Downloaded", "Not downloaded" }
 S.LEVELS = { "EZ", "HD", "IN", "AT", "SP" }
 S.DIVISIONS = { "Regular", "Troll", "Plain", "Visual" } -- Phira's, every PhiZone chart is a regular one
 local ROWS = 20 -- given at a time
-local PAGES, FILLS = 4, 5 -- a site's pages read at a time for rows, and how many times in a row for none
+-- a site's pages read at a time for rows, how many times in a row for none before the search stops, and the pages
+-- tried at once to find where a range of difficulty starts
+local PAGES, FILLS, PROBES = 4, 5, 6
 
 -- whether a comes before b in a sort: both sites date in UTC to the second, the same way
 local BEFORE = {
@@ -66,15 +68,20 @@ local function known()
 end
 
 -- a search with the filters: next() gives its next rows from a coroutine, `more` says whether others may follow
--- and `down` names the sites that couldn't be reached. have is what the library has
-function S.search(filters, have)
+-- and `down` names the sites that couldn't be reached. `stopped` is how many charts were read when too many in a row
+-- had nothing to show, next(true) then reads further. have is what the library has, a search live() is false for
+-- asks the sites for nothing more
+function S.search(filters, have, live)
   local sort, wanted = S.SORTS[filters.sort][2], S.SOURCES[filters.source]:lower()
-  -- the sites are asked for a sort and a division by their names
-  local f = setmetatable({ sort = sort, division = S.DIVISIONS[filters.division]:lower() }, { __index = filters })
+  -- a copy, the player may change the filters while the sites are read, which know a sort and a division by their names
+  local f, levels = {}, {}
+  for key, value in pairs(filters) do f[key] = value end
+  for level in pairs(filters.levels) do levels[level] = true end
+  f.levels, f.sort, f.division = levels, sort, S.DIVISIONS[filters.division]:lower()
   local feed, streams = { more = true, down = {} }, {}
   for site, source in pairs(L.SITES) do
     if f.show ~= 2 and (wanted == "both" or wanted == site) then
-      streams[#streams + 1] = { source = source, rows = {}, page = 0, more = true, empty = 0 }
+      streams[#streams + 1] = { source = source, rows = {}, page = 0, more = true, empty = 0, read = 0 }
     end
   end
   -- the downloaded charts need no site
@@ -86,40 +93,81 @@ function S.search(filters, have)
   end
   table.sort(mine, BEFORE[sort] or BEFORE.newest)
 
+  -- where the range of difficulty starts and ends in a sort by it
+  local start, stop
+  if sort == "easiest" then start, stop = f.min, f.max elseif sort == "hardest" then start, stop = f.max, f.min end
+  local function early(entries)
+    return start and entries[1] and BEFORE[sort](entries[#entries], { difficulty = start })
+  end
+  local function late(entries) return stop and entries[1] and BEFORE[sort]({ difficulty = stop }, entries[#entries]) end
+
+  -- the last page before the range, between a page known to be before it (low) and one known not to be (high).
+  -- nothing when the site can't be reached
+  local function seek(source, low, high)
+    local lost
+    while high - low > 1 and not lost do
+      local probes, step = {}, math.ceil((high - low) / (PROBES + 1))
+      for page = low + step, high - 1, step do
+        probes[#probes + 1] = function()
+          local entries = source.page(f, page)
+          if not entries then lost = true
+          elseif early(entries) then low = math.max(low, page)
+          else high = math.min(high, page) end
+        end
+      end
+      together(probes)
+    end
+    return not lost and low or nil
+  end
+
   -- reads a site until it gives rows, a few pages at most: its filters may let few of its charts through
   local function fill(s)
     local copies = #streams == 2 and s.source.site == "phira" and known()
     for _ = 1, PAGES do
-      local entries, more = s.source.page(f, s.page + 1)
-      if not entries then
+      if not live() then
+        s.more = false
+        return
+      end
+      local page = s.page + 1
+      local entries, more, pages = s.source.page(f, page)
+      if pages and early(entries) then
+        page = seek(s.source, page, pages + 1)
+        more = page and page < pages
+      end
+      if not entries or not page then
         s.more, feed.down[#feed.down + 1] = false, s.source.name
         return
       end
-      s.page, s.more = s.page + 1, more
+      s.page, s.more, s.read = page, more and not late(entries), s.read + #entries
       for _, e in ipairs(entries) do
-        if (not s.source.loose or fits(e, f)) and (f.show ~= 3 or not have[e.key]) and not (copies and copies[twin(e)]) then
+        if (not s.source.loose or fits(e, f)) and (f.show ~= 3 or not have[e.key])
+          and not (copies and copies[twin(e)]) then
           s.rows[#s.rows + 1] = e
         end
       end
       if s.rows[1] or not s.more then break end
     end
     s.empty = s.rows[1] and 0 or s.empty + 1
-    if s.empty == FILLS then s.more = false end
   end
 
-  -- the next row comes from the site whose first one sorts first, so each has rows or nothing left before it's picked
-  function feed.next()
+  -- the next row comes from the site whose first one sorts first, so each has rows or nothing left before it's picked.
+  -- rows already there are given before a site is read again: a rare filter shows them as they're found
+  function feed.next(further)
     local rows = table.move(mine, 1, #mine, 1, {})
     mine = {}
+    for _, s in ipairs(further and streams or {}) do s.empty = 0 end
     repeat
       local reading, best = {}, nil
       for _, s in ipairs(streams) do
-        if not s.rows[1] and s.more then reading[#reading + 1] = function() fill(s) end end
+        if not s.rows[1] and s.more and s.empty < FILLS then reading[#reading + 1] = function() fill(s) end end
       end
+      if rows[1] and reading[1] then break end
       together(reading)
-      feed.more = false
+      feed.more, feed.stopped = false, nil
       for _, s in ipairs(streams) do
-        feed.more = feed.more or s.more or s.rows[1] ~= nil
+        local tired = s.more and s.empty == FILLS
+        feed.more = feed.more or s.more and not tired or s.rows[1] ~= nil
+        if tired then feed.stopped = (feed.stopped or 0) + s.read end
         if s.rows[1] and (not best or BEFORE[sort](s.rows[1], best.rows[1])) then best = s end
       end
       if best then rows[#rows + 1] = table.remove(best.rows, 1) end
