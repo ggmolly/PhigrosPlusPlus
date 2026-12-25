@@ -157,15 +157,42 @@ hook(CS.SongSelector, "NormalStart", {
 })
 on("scene", function() randomized = false end)
 
--- a link to a chart (phigrospp://play/<song id, without .0 for the game's songs>/<level>?mods=<bits>&seed=<n>) plays
--- it with those modifiers, on a chart the player has unlocked
+-- the scenes the game opens with (SplashScene3 is its title): the last link followed during them waits in `opened`
+local OPENING = { BootScene = true, SplashScene3 = true, TurnToScene = true }
+local opened
+on("scene", function(name)
+  if OPENING[name] or not opened then return end
+  local go = opened
+  opened = nil
+  go()
+end)
+
+-- whether the player can play the chart a link names, and the very file (a source's hash) when it gives one: they're
+-- offered to download a fan chart they lack, and told why not otherwise. from a coroutine
+function phigrospp.linked(id, difficulty, hash)
+  if not scene() or OPENING[scene()] then phigrospp.wait(function(back) opened = back end) end
+  local here = song(id)
+  if hash then here = phigrospp.charts.get(id, difficulty, hash) end
+  if here and phigrospp.unlocked(id, difficulty) then return true end
+  if here then
+    toast("This chart isn't unlocked in your game")
+  elseif not (hash and (id:find("^phira%-") or id:find("^phizone%-"))) then -- Fan charts tells why itself
+    toast("Your game doesn't have this chart, or has another version of it")
+  end
+  return false
+end
+
+-- a link to a chart (phigrospp://play/<song id, without .0 for the game's songs>/<level>?mods=<bits>&seed=<n>, with
+-- &file=<sha512> for a fan chart) plays it with those modifiers, on a chart the player has unlocked
 on("link", function(url)
   local id, difficulty = url:match("^phigrospp://play/([^/?]+)/(%u%u)")
   if not id then return end
   id = id:gsub("%%(%x%x)", function(hex) return string.char(tonumber(hex, 16)) end)
-  if not song(id) then id = id .. ".0" end
-  if not phigrospp.unlocked(id, difficulty) then return toast("This chart isn't unlocked in your game") end
-  phigrospp.play(id, difficulty, tonumber(url:match("[?&]mods=(%d+)")), tonumber(url:match("[?&]seed=(%d+)")))
+  if song(id .. ".0") then id = id .. ".0" end
+  coroutine.wrap(function()
+    if not phigrospp.linked(id, difficulty, url:match("[?&]file=(%x+)")) then return end
+    phigrospp.play(id, difficulty, tonumber(url:match("[?&]mods=(%d+)")), tonumber(url:match("[?&]seed=(%d+)")))
+  end)()
 end)
 
 -- a value of the game's save as SaveManagement.LoadString reads it, without the rewrite LoadString makes of a value

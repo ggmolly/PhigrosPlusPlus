@@ -908,14 +908,13 @@ on("scene", function(name)
   end
 end)
 
--- a link to a replay of phigros.tools (phigrospp://replay/<sha256>) watches it, on a chart the player has unlocked
+-- a link to a replay of phigros.tools (phigrospp://replay/<sha256>) watches it, on the chart file it was played on
 on("link", function(url)
   local sha = url:match("^phigrospp://replay/(%x+)")
   if not sha then return end
-  phigrospp.replay.download(sha, function(path, why)
+  phigrospp.replay.download(sha, coroutine.wrap(function(path, why)
     if not path then return toast(why) end
     local h = file.header(phigrospp.read(path))
-    if not phigrospp.unlocked(h.id, h.difficulty) then return toast("This chart isn't unlocked in your game") end
-    phigrospp.replay.watch(path)
-  end)
+    if phigrospp.linked(h.id, h.difficulty, h.hash ~= "" and h.hash or nil) then phigrospp.replay.watch(path) end
+  end))
 end)

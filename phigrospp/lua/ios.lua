@@ -25,6 +25,16 @@ function phigrospp.feature() return false end
 -- other apps can't be opened by name on ios
 function phigrospp.launch() return false end
 
+-- on("link") hears of a link as on android, once engine.lua gave every(). an app patched before links has no opened()
+if phigrospp.opened then
+  on("load", function()
+    every(0.5, function()
+      local link = phigrospp.opened()
+      if link then phigrospp.emit("link", link) end
+    end)
+  end)
+end
+
 -- unity paces the frames itself on ios (CADisableMinimumFrameDurationOnPhone, set by scripts/ipa.ts, unlocks 120 Hz)
 function phigrospp.frameRate() end
 

@@ -19,6 +19,12 @@ extern fn SecItemCopyMatching(query: ?*anyopaque, result: *?*anyopaque) c_int;
 extern fn SecItemAdd(attributes: ?*anyopaque, result: ?*?*anyopaque) c_int;
 extern fn arc4random_buf(buffer: [*]u8, size: usize) void;
 extern fn CFRelease(object: ?*anyopaque) void;
+extern fn CFStringCreateWithCString(allocator: ?*anyopaque, text: [*:0]const u8, encoding: u32) ?*anyopaque;
+extern fn CFStringGetCString(string: ?*anyopaque, buffer: [*]u8, size: isize, encoding: u32) u8;
+extern fn CFURLGetString(url: ?*anyopaque) ?*anyopaque;
+extern fn CFDictionaryGetValue(dictionary: ?*anyopaque, key: ?*anyopaque) ?*anyopaque;
+extern fn CFNotificationCenterGetLocalCenter() ?*anyopaque;
+extern fn CFNotificationCenterAddObserver(center: ?*anyopaque, observer: ?*anyopaque, callback: *const fn (?*anyopaque, ?*anyopaque, ?*anyopaque, ?*anyopaque, ?*anyopaque) callconv(.c) void, name: ?*anyopaque, object: ?*anyopaque, suspension: isize) void;
 extern const kSecClass: ?*anyopaque;
 extern const kSecClassGenericPassword: ?*anyopaque;
 extern const kSecAttrService: ?*anyopaque;
@@ -36,6 +42,8 @@ const open_log = @import("root").open_log;
 
 const CS_OPS_STATUS = 0;
 const CS_DEBUGGED = 0x10000000;
+// CFString.h
+const kCFStringEncodingUTF8 = 0x08000100;
 // sys/sysctl.h, mach/vm_statistics.h, mach/vm_prot.h and stdio.h of the ios sdk
 const CTL_KERN = 1;
 const KERN_PROC = 14;
@@ -192,9 +200,29 @@ pub fn flush_code() void {
     std.c.free(table);
 }
 
+var link: [1024]u8 = undefined;
+var linked = false;
+
+// TapTap's and discord's links come through the same notification
+fn on_open_url(_: ?*anyopaque, key: ?*anyopaque, _: ?*anyopaque, _: ?*anyopaque, info: ?*anyopaque) callconv(.c) void {
+    var url: [link.len]u8 = undefined;
+    if (CFStringGetCString(CFURLGetString(CFDictionaryGetValue(info, key)), &url, url.len, kCFStringEncodingUTF8) == 0 or
+        !std.mem.startsWith(u8, &url, "phigrospp://")) return;
+    link = url;
+    linked = true;
+}
+
+// unity posts it on the main thread, before its first frame when the link starts the game: long before lua runs
+fn watch_links() void {
+    const name = CFStringCreateWithCString(null, "kUnityOnOpenURL", kCFStringEncodingUTF8);
+    const key = CFStringCreateWithCString(null, "url", kCFStringEncodingUTF8);
+    CFNotificationCenterAddObserver(CFNotificationCenterGetLocalCenter(), key, &on_open_url, name, null, 0);
+}
+
 pub fn boot_platform(root: [*]u8, size: usize) void {
     _ = snprintf(root, size, "%s/Documents/phigros++", std.c.getenv("HOME"));
     open_log(@ptrCast(root));
+    watch_links();
     var flags: u32 = 0;
     _ = csops(std.c.getpid(), CS_OPS_STATUS, &flags, @sizeOf(u32));
     attached = traced();
@@ -215,6 +243,14 @@ fn l_thermal(L: ?*State) callconv(.c) c_int {
     const info = send(*const fn (?*anyopaque, ?*anyopaque) callconv(.c) ?*anyopaque)(objc_getClass("NSProcessInfo"), sel_registerName("processInfo"));
     const state = send(*const fn (?*anyopaque, ?*anyopaque) callconv(.c) c_long)(info, sel_registerName("thermalState"));
     c.lua_pushinteger(L, android[@intCast(state & 3)]);
+    return 1;
+}
+
+// opened() -> the phigrospp:// link the app was opened with or brought back by, given once
+fn l_opened(L: ?*State) callconv(.c) c_int {
+    if (!linked) return 0;
+    linked = false;
+    _ = c.lua_pushstring(L, &link);
     return 1;
 }
 
@@ -292,6 +328,8 @@ pub fn open_platform(L: ?*State) void {
     swizzle_present();
     c.lua_pushcclosure(L, l_thermal, 0);
     c.lua_setfield(L, -2, "thermal");
+    c.lua_pushcclosure(L, l_opened, 0);
+    c.lua_setfield(L, -2, "opened");
     c.lua_pushcclosure(L, l_refresh_rate, 0);
     c.lua_setfield(L, -2, "refreshRate");
     c.lua_pushcclosure(L, l_webp, 0);
