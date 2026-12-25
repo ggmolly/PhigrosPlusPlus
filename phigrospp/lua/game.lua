@@ -110,6 +110,10 @@ function phigrospp.play(id, difficulty, mods, seed)
   CS.GameInformation.nextScene = "SongSelector"
   if scene() == "SongSelector" and CS.GameInformation.nowChapterCode == chapter and listed(id) then return end
   starting.loading = true
+  -- the game's own exits destroy the level's background, which would stay behind every later level
+  local main = CS.GameInformation.main
+  if il2cpp.alive(main.background) then CS.UnityEngine.Object.Destroy(main.background) end
+  main.background = nil
   CS.GameInformation.nowChapterCode = chapter
   CS.UnityEngine.SceneManagement.SceneManager.LoadScene("SongSelector")
 end
@@ -135,9 +139,9 @@ on("update", function()
         -- the start screen shows the list's texts, which the list writes for the song it scrolled to
         selector.songName.text, selector.artist.text = info.songsName, info.composer
         selector.illustratorText.text = info.illustrator
-        selector:SetLevel(level)
+        selector:SetLevel(level) -- sorts a list by difficulty again, nowSong follows the song
         phigrospp.modifiers.start(wanted)
-        return selector:GameStart(i, level)
+        return selector:GameStart(selector.nowSong, level)
       end
     end
   end
