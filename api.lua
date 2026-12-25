@@ -707,6 +707,17 @@ function ui.sideButton(play, slot, sprite, fn) end
 ---@param fn fun()
 function ui.barButton(icon, label, fn) end
 
+---A slanted button of the result screen, right of its retry one and of those already there: asked for once the
+---"LevelOver" scene is told. It hides with the retry button.
+---```lua
+---on("scene", function(name)
+---  if name == "LevelOver" then ui.resultButton("Again", function() toast("Again") end) end
+---end)
+---```
+---@param label string
+---@param fn fun()
+function ui.resultButton(label, fn) end
+
 ---A switch like a song screen's Mirror one, after it and those already there: lit while `lit` says so, `fn` runs on
 ---a tap. `label` is its text, or a function giving it each frame. One that would reach the buttons left of Play
 ---starts a line under Mirror.
@@ -1368,14 +1379,15 @@ function phigrospp.replay.list(id, difficulty) end
 function phigrospp.replay.bests(list) end
 
 ---A button of the replays' page (the clock next to the song list's Play), left of its bin, shown for the player's
----own replays: the function gets the chosen one's header.
+---own replays: the function gets the chosen one's header, then its `path` on the device and its `sha`, the sha256
+---phigros.tools has it under when it was downloaded from there.
 ---```lua
 ---phigrospp.replay.action("send", function(header)
 ---  toast(("%s %s: %07d"):format(header.id, header.difficulty, header.score))
 ---end)
 ---```
 ---@param icon Icon
----@param fn fun(header: table)
+---@param fn fun(header: table, entry: { path: string, sha?: string })
 function phigrospp.replay.action(icon, fn) end
 
 ---The frames of the song being played after the first `from`, as a replay of their own with their pauses, and how many

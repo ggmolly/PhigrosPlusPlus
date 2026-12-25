@@ -2,7 +2,8 @@
 -- the player's replays and the chart's top 50 on phigros.tools where the songs are (date, time, accuracy and grade)
 -- and the chosen one's result on the right. its play button watches the replay, the bin left of it deletes one of the
 -- player's, the buttons mods add (phigrospp.replay.action) go left of it. checkboxes in the top bar show only the
--- player's, or the plays with modifiers: those have their own top 50, by the total their modifiers give
+-- player's, or the plays with modifiers: those have their own top 50, by the total their modifiers give. the result
+-- screen of a play has a button watching its replay
 
 local UE = CS.UnityEngine
 local replay, kit, find, modifiers = phigrospp.replay, phigrospp.ui, phigrospp.find, phigrospp.modifiers
@@ -14,6 +15,7 @@ local JUDGEMENTS = { { "perfect", "Perfect" }, { "good", "Good" }, { "bad", "Bad
 local BUTTONS = { { "EZ", "maxcombo", "Max Combo" }, { "HD", "early", "Early" }, { "IN", "late", "Late" } }
 local BUTTON_WIDTH = 125 -- room for 4 digits (a difficulty button holds 2) that still leaves the score its place
 local PHI_LIFT = 0.2 -- φ hangs below the line in the game's font, onto the difficulty under it
+local RESULT_GAP, RESULT_PAD = 24, 36 -- between the result screen's buttons, and around their texts
 
 local selector, clock, loading
 local locked, playable -- the song list's lock, and whether the clock shows
@@ -24,7 +26,7 @@ local chart = phigrospp.selected
 
 local actions = {} -- what mods do with the player's own replays: { icon =, fn = }
 
--- a button of the replays' page for the player's own replays, left of its bin: fn(header) gets the chosen one's
+-- a button of the replays' page for the player's own replays, left of its bin: fn(header, entry) gets the chosen one's
 function replay.action(icon, fn) actions[#actions + 1] = { icon = icon, fn = fn } end
 
 -- what a play counts for: its score, times what its modifiers give
@@ -344,7 +346,9 @@ local function show(id, difficulty, entries, with)
   find(bin.transform, "phigrospp-icon"):GetComponent(UE.UI.Image).color = { 1, 1, 1, 1 }
   own = { bin }
   for i, action in ipairs(actions) do
-    own[i + 1] = kit.sideButton(play, i + 1, kit.icon(action.icon), function() action.fn(s.selected.header) end)
+    own[i + 1] = kit.sideButton(play, i + 1, kit.icon(action.icon), function()
+      action.fn(s.selected.header, s.selected)
+    end)
   end
   judgements(cover, selector.songName.font, s.stats)
   s.refill()
@@ -392,9 +396,52 @@ local function open(id, difficulty)
   end)()
 end
 
+local beside -- where the last button of the result screen ends, right of its retry one
+
+-- a slanted button of the result screen, right of its retry one and of those already there: it hides with retry
+function kit.resultButton(label, fn)
+  local over = UE.Object.FindObjectOfType(CS.LevelOverControl)
+  local retry = over.retryButton:GetComponent(UE.RectTransform)
+  local high = retry.rect.m_Height
+  local left = (beside or retry.rect.m_Width) + RESULT_GAP
+  local shape = kit.bar(retry, "phigrospp-result-button", { left, high }, { 0, high }, kit.colours.faint)
+  local text = kit.text(shape.transform, "Text", over.songsName.font, { 0, 0 }, { 0, 0 }, 30, 4, -- MiddleCenter
+    { 0.5, 0.5 })
+  text.text = label
+  local wide = text.preferredWidth + 2 * RESULT_PAD
+  shape.transform.sizeDelta = { wide, high }
+  text.transform.anchoredPosition = { (wide - high * CS.SettingItemsManager.InverseSlope) / 2, high / 2 }
+  beside = left + wide
+  kit.tappable(shape, fn)
+end
+
+local inRoom
+on("room", function(room) inRoom = room ~= nil end)
+
+local recorded -- the replay of the play that just ended, until its result screen shows
+on("replays", function(path)
+  if playing() then recorded = path end -- a replay deleted from the page is told too
+end)
+
+local function watchPlay(path)
+  local over = UE.Object.FindObjectOfType(CS.LevelOverControl)
+  if over._unlockBossSong or over.petrichorEnteredBaselineChallenge then
+    return toast("The story goes on from the arrow of this screen, the replay waits in the song list")
+  end
+  replay.watch(path, phigrospp.tag())
+end
+
 on("scene", function(name)
-  selector, clock, loading, playable = nil, nil, false, nil
+  selector, clock, loading, playable, beside = nil, nil, false, nil, nil
   if name == "SongSelector" then selector = UE.Object.FindObjectOfType(CS.SongSelector) end
+  local path = name == "LevelOver" and not inRoom and recorded
+  recorded = nil
+  if not path then return end
+  local h = phigrospp.replayfile.header(phigrospp.read(path))
+  -- the tutorial and the story's own plays aren't in a song list yet
+  if h.challenge == 0 and phigrospp.unlocked(h.id, h.difficulty) then
+    kit.resultButton("Watch replay", function() watchPlay(path) end)
+  end
 end)
 
 on("update", function()
