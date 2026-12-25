@@ -299,8 +299,9 @@ function now() end
 ---@field tap? fun() # runs when tapped, as a button's function does
 
 ---A message at the bottom left of the screen, for 4 seconds unless told: three show at once, the next ones wait their
----turn. Never over a song: one made meanwhile shows once it's left. One saying what another on screen or waiting says
----isn't made, whatever its icon. A tap dismisses a toast, and so does the function it returns.
+---turn. Never over a song, unless `phigrospp.preview` holds it: one made meanwhile shows once it's left. One saying
+---what another on screen or waiting says isn't made, whatever its icon. A tap dismisses a toast, and so does the
+---function it returns.
 ---```lua
 ---toast("Saved")
 ---toast("Saved", 8)

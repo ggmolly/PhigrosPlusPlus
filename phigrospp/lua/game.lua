@@ -806,6 +806,9 @@ function phigrospp.time()
   return progress.nowTime, (clip and clip.length or progress._audioLength) - progress._offset, running
 end
 
+-- whether an editor holds the song being played
+function phigrospp.previewing() return preview ~= nil end
+
 function phigrospp.preview(t, rate, silent)
   if t == nil then return phigrospp.time() end
   local progress = stage.progressControl

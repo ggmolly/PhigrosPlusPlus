@@ -1,9 +1,9 @@
 -- toast(message, options): a message at the bottom left of the screen in any scene, slanted like the game's bars. it
 -- slides in, stays `seconds` (4 when not given, 10 at most) and slides out, or goes as soon as it's tapped. three show
--- at once, the newest on top, the next ones wait their turn. none shows over a song: they wait for it to end. one
--- saying what another on screen or waiting already says isn't made. options is the seconds, or { seconds =, icon = one of
--- phigrospp.ui.icon's or avatar = a player's (the game's key of it), tap = what a tap runs }. returns a function
--- dismissing it
+-- at once, the newest on top, the next ones wait their turn. none shows over a song, unless an editor holds it: they
+-- wait for it to end. one saying what another on screen or waiting already says isn't made. options is the seconds, or
+-- { seconds =, icon = one of phigrospp.ui.icon's or avatar = a player's (the game's key of it), tap = what a tap runs }.
+-- returns a function dismissing it
 
 local UE = CS.UnityEngine
 local kit = phigrospp.ui
@@ -96,7 +96,7 @@ end
 on("update", function()
   if #waiting + #shown == 0 or not ready() then return end
   -- a song has the screen to itself: the toasts on it go as it starts, the others wait until it's left
-  local song, staying = playing() ~= nil, 0
+  local song, staying = playing() ~= nil and not phigrospp.previewing(), 0
   for _, t in ipairs(shown) do
     if song then leave(t) end
     staying = staying + (t.leaving and 0 or 1)
