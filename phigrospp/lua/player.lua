@@ -1,12 +1,13 @@
--- the replay player: a seek bar and restart, -5 s, play/pause, +5 s, speed and judgement colours buttons over a shade
--- at the bottom. it reads the real touches, the game only sees the recorded ones. a tap shows it, another one away from
--- it hides it, and it hides by itself 3 s after the last touch unless paused
+-- the replay player: a seek bar and restart, -5 s, play/pause, +5 s, speed, judgement colours and next mistake buttons
+-- over a shade at the bottom. it reads the real touches, the game only sees the recorded ones. a tap shows it, another
+-- one away from it hides it, and it hides by itself 3 s after the last touch unless paused
 
 local UE = CS.UnityEngine
 local Input, Screen = UE.Input, UE.Screen
 local replay = phigrospp.replay
 local SPEEDS = { 0.25, 0.5, 1, 2, 4, 16 }
 local SHOWN_FOR, JUMP = 3, 5 -- seconds
+local LEAD = 1 -- seconds a stop is before its mistake, and those between two mistakes under which they share one
 
 local kit = phigrospp.ui
 local rect, icon = kit.rect, kit.icon
@@ -56,6 +57,22 @@ local function frameAt(t)
   return low
 end
 
+-- the frames the next mistake button stops at, in order: before the bads and misses, or the goods without any.
+-- seeking marks a note again a frame off, so the marks aren't always sorted
+local function mistakes()
+  local times, goods, stops = {}, {}, {}
+  for _, m in ipairs(replay.marks()) do
+    local list = m.judgement == "good" and goods or times
+    list[#list + 1] = m.t
+  end
+  if #times == 0 then times = goods end
+  table.sort(times)
+  for i, t in ipairs(times) do
+    if i == 1 or t - times[i - 1] > LEAD then stops[#stops + 1] = frameAt(t - LEAD) end
+  end
+  return stops
+end
+
 -- text in the score's font
 local function label(parent, name, pos, size, fontSize, alignment, pivot)
   return kit.text(parent, name, kit.scoreFont(), pos, size, fontSize, alignment, pivot)
@@ -79,7 +96,8 @@ local function build()
     { 0, 0.5 }) -- MiddleLeft
   mark.text = title()
   local go = overlay("phigrospp-player")
-  local p = { group = go:AddComponent(UE.CanvasGroup), go = go, mark = mark.gameObject, buttons = {}, alpha = 0 }
+  local p = { group = go:AddComponent(UE.CanvasGroup), go = go, mark = mark.gameObject, buttons = {}, alpha = 0,
+    stops = mistakes() }
   p.group.alpha = 0
   local parent = go.transform
 
@@ -99,7 +117,7 @@ local function build()
   for _, m in ipairs(marks[replay.state().path] or {}) do p.addMark(m) end
 
   local size, gap, rowY = 72 * u, 150 * u, 120 * u
-  local names = { "skip-back", "rewind", "play", "fast-forward", "speed", "judgements" }
+  local names = { "skip-back", "rewind", "play", "fast-forward", "speed", "judgements", p.stops[1] and "skip-forward" }
   local count = #names + #extras
   for i = 1, count do
     local name, extra = names[i], extras[i - #names]
@@ -123,6 +141,12 @@ local function press(name)
   if name == "skip-back" then return replay.seek(1) end
   if name == "rewind" then return replay.seek(frameAt(now - JUMP)) end
   if name == "fast-forward" then return replay.seek(frameAt(now + JUMP)) end
+  if name == "skip-forward" then
+    for _, frame in ipairs(ui.stops) do
+      if frame > (state.target or state.cursor) then return replay.seek(frame) end
+    end
+    return replay.seek(ui.stops[1])
+  end
   if name == "judgements" then
     coloured(not coloured())
     ui.buttons[6].image.sprite = icon(eye())
@@ -137,6 +161,9 @@ local function seekFraction(x)
   local bar = ui.bar
   return math.max(0, math.min(1, (x - bar.x) / bar.width))
 end
+
+-- paused, the player stays until a tap hides it
+local function show() shownUntil = replay.state().paused and math.huge or now() + SHOWN_FOR end
 
 -- a touch starting on the bar drags the seek, which happens when it's lifted. while hidden a tap only shows the player,
 -- while shown a tap away from it hides it
@@ -153,7 +180,7 @@ local function handle(touch)
   end
   if phase ~= 0 then return end -- Began
   local visible = now() < shownUntil
-  shownUntil = now() + SHOWN_FOR
+  show()
   if not visible then return end
   local bar = ui.bar
   if math.abs(y - bar.y) < bar.reach and x > bar.x - bar.reach and x < bar.x + bar.width + bar.reach then
@@ -163,9 +190,7 @@ local function handle(touch)
   for _, button in ipairs(ui.buttons) do
     if math.abs(x - button.x) < button.reach and math.abs(y - button.y) < button.reach then
       if button.press then button.press() else press(button.name) end
-      -- paused, the player stays until a tap hides it
-      if button.name == "play" and replay.state().paused then shownUntil = math.huge end
-      return
+      return show()
     end
   end
   shownUntil = 0
