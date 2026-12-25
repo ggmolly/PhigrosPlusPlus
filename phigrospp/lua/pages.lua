@@ -84,6 +84,7 @@ end
 -- a switch like the song list's Mirror one, after it and those already there, moving and hiding with them. its
 -- label is a text or a function giving it, it's lit while lit() says so, and tap runs when it's tapped
 function kit.switch(label, lit, tap)
+  if not screen then error("ui.switch: only a song screen has switches, ask for them in on(\"songs\")", 2) end
   local text = type(label) == "function" and label or function() return label end
   wanted[#wanted + 1] = { label = text, lit = lit, tap = tap, frame = UE.Time.frameCount }
 end

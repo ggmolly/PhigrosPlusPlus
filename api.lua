@@ -721,7 +721,7 @@ function ui.resultButton(label, fn) end
 
 ---A switch like a song screen's Mirror one, after it and those already there: lit while `lit` says so, `fn` runs on
 ---a tap. `label` is its text, or a function giving it each frame. One that would reach the buttons left of Play
----starts a line under Mirror.
+---starts a line under Mirror. Only a song screen has them: asked for on another one, it's an error.
 ---```lua
 ---local practice = setting("Practice", false)
 ---on("songs", function() ui.switch("Practice", practice, function() practice(not practice()) end) end)
