@@ -39,6 +39,7 @@ local mp = { chat = {} }
 local screen
 local socket, tries = nil, 0
 local entering -- the id of the room being joined (it may ask a password), true while one is made
+local tried -- whether the last join came with a password
 local checked -- the chart, and the level picked, this game last said it has or not
 local match -- the match being played: { at =, started =, done =, sent = the score last sent, frames = those sent }
 -- the player of the match this spectator watches: { id =, parts = those heard, started = once their play shows }
@@ -62,6 +63,8 @@ local function connect()
   local s
   -- the server keeps a player's place for a while: the connection is made again, a few times, unless it hung up
   s = phigrospp.channel("/api/room", DOMAIN, heard, function()
+    -- a join sent before the drop may be lost, one asked since still waits to be sent
+    if tries == 0 then entering = nil end
     tries = tries + 1
     if mp.room and tries <= TRIES then
       return after(RETRY, function()
@@ -78,12 +81,17 @@ end
 -- makes or joins a room, which takes a profile
 local function enter(message)
   if not phigrospp.tag() then return say(NO_PROFILE) end
-  entering = message.room or true
+  entering, tried = message.room or true, message.password ~= ""
   connect()
   send(message)
 end
 
-local function join(id, password) enter({ t = "join", room = id, password = password or "" }) end
+local function join(id, password) enter({ t = "join", room = id, password = password }) end
+
+-- a tap on a room or its link, once until the server answers
+local function visit(id)
+  if not entering then join(id, "") end
+end
 
 -- what was said while the connection was down went just before
 function heard.welcome(m)
@@ -118,9 +126,11 @@ function heard.room(m)
     if not entering then hang() end
     return screen.refresh()
   end
+  -- the room left for another may still come before it
+  if entering == true or entering == room.id then entering = nil end
   -- a room just entered takes the screen from the friends
   if not was or was.id ~= room.id then
-    mp.chat, checked, entering = {}, nil, nil
+    mp.chat, checked = {}, nil
     friends.close()
   end
   -- each game says whether it has a chart at the level its player picked, once
@@ -179,11 +189,12 @@ function heard.error(m)
     return
   end
   local id = entering
-  ui.confirm({ title = "This room has a password", input = "Password", yes = "Join", done = function(ok, typed)
-    if ok then return join(id, typed) end
-    entering = nil
-    if not mp.room then hang() end
-  end })
+  ui.confirm({ title = "This room has a password", message = tried and "That's not the room's password." or nil,
+    input = "Password", yes = "Join", done = function(ok, typed)
+      entering = nil
+      if ok then return join(id, typed) end
+      if not mp.room then hang() end
+    end })
 end
 
 -- a song list's Play adds the chart to the room's queue instead of starting it, until the room starts it for
@@ -332,13 +343,13 @@ end)
 -- a link to a room (phigrospp://room/<id>) joins it
 on("link", function(url)
   local id = url:match("^phigrospp://room/(%w+)")
-  if id then join(id:upper()) end
+  if id then visit(id:upper()) end
 end)
 
 -- shown: whether the room's screen has its place, in a menu while no match is played. a menu's scene is still the
 -- active one in the frame its objects die leaving it (its class is named as the scene)
-screen = require("screen")(mp, { send = send, enter = enter, join = join, follow = follow, seat = seat, friends = friends,
-  shown = function()
+screen = require("screen")(mp, { send = send, enter = enter, join = visit, follow = follow, seat = seat,
+  friends = friends, shown = function()
     return MENUS[scene()] and UE.Object.FindObjectOfType(CS[scene()]) and not match
       and (not spectating or mp.waiting) and not friends.showing()
   end })

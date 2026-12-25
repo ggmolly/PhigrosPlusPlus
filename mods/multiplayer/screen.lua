@@ -52,7 +52,7 @@ return function(mp, room)
     if not named then return end
     local made, password = kit.confirm({ title = "Protect it with a password?", input = "Password", yes = "Create",
       message = "Leave it empty for a room anyone can join, whose matches show on phigros.tools. With a password "
-        .. "only the players who have it join, and its matches stay between them." })
+        .. "only the players who have it and invited friends join, and its matches stay between them." })
     if made then room.enter({ t = "create", name = name, password = password }) end
   end
 
