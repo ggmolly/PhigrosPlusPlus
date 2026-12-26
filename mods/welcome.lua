@@ -1,5 +1,6 @@
 -- an empty save (no RKS) is welcomed once a launch with the ways this device has to bring the player's own over, until
--- a play gives it some RKS or the player has a profile, whose save sync.lua offers
+-- a play gives it some RKS or the player has a profile, whose save sync.lua offers. a button of the Profile page shows
+-- the same ways whatever the save
 
 local ui, UE = phigrospp.ui, CS.UnityEngine
 local C = ui.colours
@@ -16,8 +17,8 @@ local function copy()
   local script = ("test -f %s && cp %s %s && chown $(stat -c %%u:%%g %s) %s && chmod 660 %s && chcon $(stat -c %%C %s) %s"
     .. " && am force-stop %s"):format(GAME, GAME, to, dir, to, to, dir, to, app)
   if not ui.confirm({ title = "Copy your save from Phigros?", yes = "Copy my save",
-        message = "Records, unlocks and settings are copied with root access, and Phigros itself is left as it is. "
-          .. "Phigros++ closes once it's done, open it again." }) then
+        message = "Records, unlocks and settings are copied with root access and replace those of Phigros++. Phigros "
+          .. "itself is left as it is. Phigros++ closes once it's done, open it again." }) then
     return
   end
   io.popen(("su -c '%s'"):format(script)):close()
@@ -41,24 +42,33 @@ local function tile(icon, label, note, colour, fn)
     on = function() return false end, note = function() return note end }
 end
 
-local function welcome()
-  local cells = {
-    tile("users", "Sign in", "With my profile", C.white, phigrospp.signIn),
-    tile("pencil", "Rebuild my save", "On phigros.tools", C.white),
-  }
+local function choose(title, no, message)
+  local rebuild = tile("pencil", "Rebuild my save", "On phigros.tools", C.white)
   -- the popup stays under the browser: the rebuilt save comes by signing in
-  cells[2].tap = function() UE.Application.OpenURL(phigrospp.site .. "/start") end
+  rebuild.tap = function() UE.Application.OpenURL(phigrospp.site .. "/start") end
+  local cells = { rebuild }
+  if not phigrospp.tag() then
+    table.insert(cells, 1, tile("users", "Sign in", "With my profile", C.white, phigrospp.signIn))
+  end
   if IOS then
     table.insert(cells, 1, tile("badge-check", "Use TapTap", "From its cloud", C.green, taptap))
   elseif io.popen("command -v su"):read("l") then
     table.insert(cells, 1, tile("badge-check", "Copy my save", "With root access", C.green, copy))
   end
-  local chosen = ui.confirm({ title = "Welcome to Phigros++", yes = false, no = "Start fresh",
-    message = "Phigros++ is an app of its own, so it starts with an empty save. If you already played Phigros, bring "
-      .. "yours over:",
+  local chosen = ui.confirm({ title = title, yes = false, no = no, message = message,
     grid = { columns = #cells, height = 190, cells = cells } })
   if chosen then chosen() end
 end
+
+local function welcome()
+  choose("Welcome to Phigros++", "Start fresh", "Phigros++ is an app of its own, so it starts with an empty save. If "
+    .. "you already played Phigros, bring yours over:")
+end
+
+button("Bring my save over", function()
+  choose("Bring your save over", "Cancel", "Phigros++ is an app of its own, with a save of its own. If you already "
+    .. "played Phigros, bring yours over:")
+end, { tab = "Profile" })
 
 local seen
 on("scene", function(name)
