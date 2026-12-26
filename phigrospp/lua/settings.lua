@@ -802,16 +802,34 @@ on("update", function()
   end
 end)
 
--- opens a tab of ours on the settings screen, which is open
-function phigrospp.openTab(name)
-  if PAGES[name] then return added.screen:ChangeTab(PAGES[name].index) end
+local function indexOf(name)
+  if PAGES[name] then return PAGES[name].index end
   for _, t in ipairs(added.tabs) do
-    if t.name == name then added.screen:ChangeTab(t.index) end
+    if t.name == name then return t.index end
   end
 end
 
+local wanted -- the tab the settings screen opens on
+
+-- opens a tab of ours, from the settings screen or the chapter screen
+function phigrospp.openTab(name)
+  if added then
+    local index = indexOf(name)
+    if index then added.screen:ChangeTab(index) end
+    return
+  end
+  wanted = name
+  UE.Object.FindObjectOfType(CS.ChapterSelector):Setting()
+end
+
 -- the settings screen builds its own tabs in Start, ours go after them
-hook(CS.Setting, "Start", { after = inject })
+hook(CS.Setting, "Start", { after = function(screen)
+  inject(screen)
+  if not wanted then return end
+  added.reopen, wanted = indexOf(wanted), nil
+  -- the bar's highlight jumps there two frames later, over the tab changed meanwhile
+  screen.sliderController.defaultTarget = screen.tabAnimators[added.reopen].transform
+end })
 
 -- or right away when mods load while it's open, back on the tab that was open before the reload
 on("load", function()
@@ -819,9 +837,7 @@ on("load", function()
   values[REOPEN] = nil
   if not screen then return end
   inject(screen)
-  for _, t in ipairs(added.tabs) do
-    if t.name == reopen then added.reopen = t.index end
-  end
+  if reopen then added.reopen = indexOf(reopen) end
 end)
 
 on("unload", function()

@@ -655,6 +655,7 @@ function signIn()
   end
   restored(body, code)
 end
+phigrospp.signIn = signIn
 
 -- a code for another device to join this profile: a browser opens it right away, a phone types it
 local function invite()
