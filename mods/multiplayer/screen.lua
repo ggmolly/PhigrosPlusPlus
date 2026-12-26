@@ -1,5 +1,5 @@
 -- the rooms' screen, over the menus: the open rooms, then the one the player is in. its players are on the left (the
--- host under a crown, what each plays the chart with, who's ready, spectators grayed, the scores of the match played),
+-- host under a crown, what each plays the chart with, who's ready, spectators grayed, the accuracies of the match),
 -- its chart on the right over the ones queued after it, the chat under the players
 
 local UE = CS.UnityEngine
@@ -205,15 +205,15 @@ return function(mp, room)
     end
   end
 
-  -- what a player's row says on its right: their score while a match is played, else their place in the last one
+  -- what a player's row says on its right: their accuracy while a match is played, else their place in the last one
   local function state(r, p)
     if p.watching then return "Spectating", DIM end
     if r.playing and (p.playing or p.score > 0) then
-      return ("%07d"):format(M.total(p.score, p.mods)), p.playing and WHITE or DIM
+      return ("%.2f%%"):format(p.accuracy), p.playing and WHITE or DIM
     end
     if r.chart and not p.able then return "No chart", RED end
     for _, play in ipairs(r.last and r.last.plays or {}) do
-      if play.player.id == p.player.id then return ("#%d  %07d"):format(play.rank, play.total), DIM end
+      if play.player.id == p.player.id then return ("#%d  %.2f%%"):format(play.rank, play.accuracy), DIM end
     end
     return "", DIM
   end

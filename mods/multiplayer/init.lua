@@ -41,7 +41,7 @@ local socket, tries = nil, 0
 local entering -- the id of the room being joined (it may ask a password), true while one is made
 local tried -- whether the last join came with a password
 local checked -- the chart, and the level picked, this game last said it has or not
-local match -- the match being played: { at =, started =, done =, sent = the score last sent, frames = those sent }
+local match -- the match being played: { at =, started =, done =, sent = notes judged as last sent, frames = those sent }
 -- the player of the match this spectator watches: { id =, parts = those heard, started = once their play shows }
 local spectating
 local function say(why) ui.confirm({ title = why[1], message = why[2], yes = "OK", no = false }) end
@@ -243,27 +243,32 @@ end
 
 local board -- the room's scores over the song: its texts, best first
 
--- a play's place in the room, as the site ranks matches: the RKS curve over its score (as a percentage) on its chart's
--- constant, times its modifiers' multiplier. a fan chart has no constant, its plays compare scores
-local function weight(level, score, total)
-  local chart = LEVELS[level] and song(mp.room.chart.id).charts[level]
-  local percent = score / 1e4
-  if not chart or percent < 70 then return 0 end
-  return chart.constant * math.min(1, (percent - 55) / 45) ^ 2 * total / score
+-- what a play's accuracy is worth on the game's charts, a fan chart has no constant
+local function rks(level, accuracy)
+  local chart = not mp.room.chart.file and song(mp.room.chart.id).charts[level]
+  if not chart or accuracy < 70 then return 0 end
+  return chart.constant * ((accuracy - 55) / 45) ^ 2
 end
 
+-- best first as the site ranks matches (byRank in its src/rooms.ts): by RKS, then by accuracy, both times the
+-- modifiers' multiplier, then by score
 local function ranked()
   local list, mine = {}, stats()
   for _, p in ipairs(mp.room.players) do
     local own = p.player.id == mp.me.id
     local live = own and match and not match.done
     if p.playing or p.score > 0 or live then
-      local score = live and mine.score or p.score
-      local total = M.total(score, p.mods)
-      list[#list + 1] = { name = p.player.name, score = total, own = own, weight = weight(p.level, score, total) }
+      local play = live and mine or p
+      local num, den = phigrospp.rules.ratio(p.mods)
+      list[#list + 1] = { name = p.player.name, own = own, accuracy = play.accuracy, score = M.total(play.score, p.mods),
+        rks = rks(p.level, play.accuracy) * num / den, worth = play.accuracy * num / den }
     end
   end
-  table.sort(list, function(a, b) return a.weight > b.weight or a.weight == b.weight and a.score > b.score end)
+  table.sort(list, function(a, b)
+    if a.rks ~= b.rks then return a.rks > b.rks end
+    if a.worth ~= b.worth then return a.worth > b.worth end
+    return a.score > b.score
+  end)
   return list
 end
 
@@ -307,9 +312,10 @@ every(0.5, function()
   if match and not match.done then
     stream()
     local s = stats()
+    local judged = s.perfect + s.good + s.bad + s.miss -- a miss changes the accuracy, not the score
     -- a score the connection can't take now is dropped, the next one says more
-    if socket.ready() and s.score ~= match.sent then
-      match.sent = s.score
+    if socket.ready() and judged ~= match.sent then
+      match.sent = judged
       send({ t = "score", score = s.score, accuracy = s.accuracy, combo = s.combo })
     end
   end
@@ -317,7 +323,7 @@ every(0.5, function()
   local list = ranked()
   for i, row in ipairs(board) do
     local p = list[i]
-    row.text = p and ("%d  %07d  %s"):format(i, p.score, p.name) or ""
+    row.text = p and ("%d  %.2f%%  %07d  %s"):format(i, p.accuracy, p.score, p.name) or ""
     row.color = { 1, 1, 1, p and p.own and 1 or 0.6 }
   end
 end)
