@@ -1,9 +1,10 @@
--- the Phigros++ version on the title screen's bottom left and next to the game's version in the settings, and a
--- "++" on the Phigros logo of both
+-- the Phigros++ version on the title screen's bottom left and next to the game's version in the settings, a "++" on the
+-- Phigros logo of both, and our Discord server over the game's in the settings
 
 local UE = CS.UnityEngine
 local LABEL = "Phigros++ " .. phigrospp.version
 local PINK, GLOW = { 1, 0.89, 0.95, 1 }, { 1, 0.31, 0.66, 0.07 }
+local DISCORD, LINE = "https://discord.gg/SY377cGuAn", 60 -- the height of a line of the settings' contacts
 
 local label, looking
 
@@ -65,11 +66,15 @@ end
 on("scene", function(name)
   if looking then looking() end
   if name == "Setting" then
-    local version = UE.Object.FindObjectOfType(CS.Setting).versionText
+    local screen = UE.Object.FindObjectOfType(CS.Setting)
+    local version = screen.versionText
     -- a reload finds the text as the previous run left it, maybe with another version after an update
     version.text = ("%s (%s)"):format((version.text:gsub(" %(Phigros%+%+ [^)]*%)$", "")), LABEL)
     version.horizontalOverflow = 1 -- Overflow, the game's box only fits its own version
     plusPlus(version.transform.parent.parent:Find("Logo"), version.font)
+    local discord = phigrospp.ui.clone(phigrospp.find(screen.frameAnimators[2].transform, "Contacts/Discord"),
+      { LINE * CS.SettingItemsManager.InverseSlope, LINE }, function() UE.Application.OpenURL(DISCORD) end)
+    phigrospp.find(discord.transform, "Text"):GetComponent(UE.UI.Text).text = "Phigros++ Discord"
   elseif name == "SplashScene" then
     -- the title screen's version and logo show up once the splash logos are over
     looking = every(0.5, function()
