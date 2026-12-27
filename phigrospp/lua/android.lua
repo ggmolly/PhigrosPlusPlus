@@ -149,6 +149,35 @@ function phigrospp.tool()
   end
 end
 
+-- TapTap's app only logs in the games it knows, so its sdk is told to look for the global one's app: it finds none and
+-- logs in on a page inside phigros++ (as on ios), with the chinese hosts the game's cloud needs
+local CHINESE = {
+  ["https://www.taptapauth.com"] = "https://accounts.taptap.cn",
+  ["https://accounts.tapapis.com"] = "https://accounts.tapapis.cn",
+  ["https://open.tapapis.com"] = "https://open.tapapis.cn",
+}
+
+-- on each scene, since the game starting its sdk sets the region again
+on("scene", function()
+  JNI.PushLocalFrame(24)
+  local Config, Region = JNI.FindClass("com/taptap/sdk/TapLoginInnerConfig"), JNI.FindClass("com/taptap/sdk/RegionType")
+  local kind = "Lcom/taptap/sdk/RegionType;"
+  local function region(name) return JNI.GetStaticObjectField(Region, JNI.GetStaticFieldID(Region, name, kind)) end
+  local current = JNI.CallStaticObjectMethod(Config, JNI.GetStaticMethodID(Config, "getRegionType", "()" .. kind), {})
+  if JNI.IsSameObject(current, region("CN")) then
+    local Hosts = JNI.FindClass("com/tds/common/net/util/HostReplaceUtil")
+    local hosts = JNI.CallStaticObjectMethod(Hosts,
+      JNI.GetStaticMethodID(Hosts, "getInstance", "()Lcom/tds/common/net/util/HostReplaceUtil;"), {})
+    for global, chinese in pairs(CHINESE) do
+      call(hosts, "addReplacedHostPair", "(Ljava/lang/String;Ljava/lang/String;)V", { jstring(global), jstring(chinese) },
+        "Void")
+    end
+    JNI.CallStaticVoidMethod(Config, JNI.GetStaticMethodID(Config, "setRegionType", "(" .. kind .. ")V"),
+      { { l = region("IO") } })
+  end
+  JNI.PopLocalFrame(0)
+end)
+
 -- the app's own folder, which no other app can read on any android: for secrets (the phigros.tools key)
 function phigrospp.private()
   local dir = call(activity(), "getFilesDir", "()Ljava/io/File;")

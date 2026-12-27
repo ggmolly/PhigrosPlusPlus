@@ -5,6 +5,7 @@
 local ui, UE = phigrospp.ui, CS.UnityEngine
 local C = ui.colours
 local IOS = phigrospp.platform == "ios"
+local TAPTAP = phigrospp.game ~= "4.0.1.2" -- synced with TapTap's global cloud, which closed
 local GAME = "/data/data/com.PigeonGames.Phigros/shared_prefs/com.PigeonGames.Phigros.v2.playerprefs.xml"
 
 -- on a rooted device the PlayerPrefs file of Phigros is copied as root over Phigros++'s own, then the app is killed,
@@ -27,11 +28,12 @@ local function copy()
     message = "Root access was refused, or Phigros has no save on this device." })
 end
 
--- TapTap's cloud only answers the game on ios
 local function taptap()
   if ui.confirm({ title = "Bring your save over with TapTap", yes = "Open Profile", no = "Not now",
-        message = "1. In Phigros, open Settings, then Profile. Log in with TapTap and tap Sync Now.\n"
-          .. "2. In Phigros++, log in on the same page with the same account, tap Sync Now and choose Cloud Save." }) then
+        message = "1. Update Phigros, open its Settings, then Profile. Log in with TapTap and tap Sync Now.\n"
+          .. "2. In Phigros++, log in on the same page with the same account, tap Sync Now and choose Cloud Save.\n"
+          .. "It takes a Chinese TapTap account (taptap.cn), made from your phone number on the login page, which is in "
+          .. "Chinese. Global accounts no longer work." }) then
     phigrospp.openTab("Profile")
   end
 end
@@ -45,14 +47,16 @@ end
 local function choose(title, no, message)
   local rebuild = tile("pencil", "Rebuild my save", "On phigros.tools", C.white)
   -- the popup stays under the browser: the rebuilt save comes by signing in
-  rebuild.tap = function() UE.Application.OpenURL(phigrospp.site .. "/start") end
+  rebuild.tap = function() UE.Application.OpenURL(phigrospp.site .. "/rebuild") end
   local cells = { rebuild }
   if not phigrospp.tag() then
     table.insert(cells, 1, tile("users", "Sign in", "With my profile", C.white, phigrospp.signIn))
   end
-  if IOS then
-    table.insert(cells, 1, tile("badge-check", "Use TapTap", "From its cloud", C.green, taptap))
-  elseif io.popen("command -v su"):read("l") then
+  local rooted = not IOS and io.popen("command -v su"):read("l")
+  if TAPTAP then
+    table.insert(cells, 1, tile("cloud", "Use TapTap", "From its cloud", rooted and C.white or C.green, taptap))
+  end
+  if rooted then
     table.insert(cells, 1, tile("badge-check", "Copy my save", "With root access", C.green, copy))
   end
   local chosen = ui.confirm({ title = title, yes = false, no = no, message = message,
