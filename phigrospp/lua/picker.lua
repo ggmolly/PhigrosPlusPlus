@@ -44,9 +44,10 @@ local function sorted(list)
 end
 
 -- a play phigros.tools tells of, its replay not on the device yet
-local function told(play, player, mine)
+local function told(play, player, mine, roles)
   return { header = { date = play.date // 1000, score = play.score, accuracy = play.accuracy, mods = play.mods },
-    fc = play.fc, player = player, mine = mine, sha = play.replay, modded = modifiers.ranked(play.mods) ~= 0 }
+    fc = play.fc, player = player, mine = mine, roles = roles, sha = play.replay,
+    modded = modifiers.ranked(play.mods) ~= 0 }
 end
 
 -- the player's own replays phigros.tools has and the device doesn't, as after installing the game again
@@ -77,7 +78,9 @@ local function online(id, difficulty, with)
   local list, me = {}, phigrospp.tag()
   for _, play in ipairs(phigrospp.json.decode(body).plays) do
     local player = ("%s#%04d"):format(play.player.name, play.player.number)
-    if player ~= me and (not source or play.file == source.hash) then list[#list + 1] = told(play, player) end
+    if player ~= me and (not source or play.file == source.hash) then
+      list[#list + 1] = told(play, player, nil, play.player.roles)
+    end
   end
   return list, true
 end
@@ -252,6 +255,10 @@ local function show(id, difficulty, entries, with)
       if entry.player then table.insert(about, 1, entry.player) end
       if h.mods ~= 0 then about[#about + 1] = modifiers.names(h.mods) end
       row.artist.text = table.concat(about, "  ·  ")
+      if s.roles then UE.Object.Destroy(s.roles.gameObject) end
+      local line = row.artist.transform
+      s.roles = kit.roles(line, "phigrospp-roles", row.artist.font,
+        { row.artist.preferredWidth + 20, line.rect.m_Height / 2 }, 34, entry.roles)
       local rank = grade(h.score, entry.fc)
       row.level.text, row.levelText.text = rank, difficulty
       local t = row.level.transform

@@ -24,12 +24,13 @@ local QUIET = { request = math.huge, friend = 0, presence = 60, invite = 30, bea
 local KEPT = { settled = true } -- told once the song ends instead of dropped: phigros.tools kept it for the player
 
 local INVISIBLE, SPECTATING = "Appear invisible to my friends", "Allow my friends to spectate me"
-local invisible, spectating = setting(INVISIBLE, false), setting(SPECTATING, true)
-local notify = setting("Tell me when a friend comes online or leaves", true)
+local FRIENDS = { category = "Friends" }
+local invisible, spectating = setting(INVISIBLE, false, FRIENDS), setting(SPECTATING, true, FRIENDS)
+local notify = setting("Tell me when a friend comes online or leaves", true, FRIENDS)
 -- whose replays passing the player's best on a chart they hear of, as the server knows them
 local RIVALS = { Everyone = "everyone", ["Friends only"] = "friends", None = "none" }
 local RIVALRY = "Tell me when someone beats my best"
-local rivals = setting(RIVALRY, "Everyone", { "Everyone", "Friends only", "None" })
+local rivals = setting(RIVALRY, "Everyone", { "Everyone", "Friends only", "None", category = "Friends" })
 
 -- friends: the player's friends and requests as the server last sent them, nil until it did. each is { player =,
 -- state = "friend", "incoming" or "outgoing", online =, playing = { id =, level =, play = }, watch = whether their play
@@ -122,6 +123,7 @@ function heard.points(m) phigrospp.emit("points", m.points, m.rank, true) end
 function heard.welcome(m)
   refused = nil
   F.me = m.player
+  phigrospp.emit("me", m.player)
   status()
   if m.points then phigrospp.emit("points", m.points, m.rank, false) end -- servers before points send none
   -- a play the server forgot since it was told lost its first frames: it's told again without any

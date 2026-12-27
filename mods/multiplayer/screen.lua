@@ -279,6 +279,8 @@ return function(mp, room)
         if p.watching then avatar.color = DIM end
         local name = text(shape.transform, { 132, ROW / 2 }, 34, p.player.name, p.watching and DIM or WHITE)
         text(shape.transform, { 142 + name.preferredWidth, ROW / 2 }, 26, ("#%04d"):format(p.player.number), DIM)
+        -- over the name: the level and the modifiers take what's left of the row
+        kit.roles(shape.transform, "phigrospp-room-roles", name.font, { 136, ROW - 4 }, 20, p.player.roles)
         if p.ready then icon(shape.transform, { column - 64, ROW / 2 }, 38, "check", GREEN) end
         states[p.player.id] = text(shape.transform, { column - 84, ROW / 2 }, 30, "", DIM, 5, { 1, 0.5 }) -- MiddleRight
         -- what they play the chart with, before what their row says

@@ -15,7 +15,7 @@ local TYPED = phigrospp.private() .. "/save-typed"
 local TAB = "Profile" -- the game's Profile page, under its cloud save login
 local identity, json, ui = phigrospp.identity, phigrospp.json, phigrospp.ui
 
-local sync = setting("Sync to phigros.tools", false, { tab = TAB })
+local sync = setting("Sync to phigros.tools", false, { tab = TAB, hint = "Your profile, leaderboards and friends" })
 local uploadSave, uploadReplays, uploadPlays, mobileData, unlisted -- the player's toggles, made with the tab's rows
 local chunk = loadfile(PROFILE, "t", {})
 -- { id =, name =, number = (as the server has them), intro = the self-introduction the game last showed, siteIntro =
@@ -707,9 +707,12 @@ end
 -- the profile's frame, kept from its Start (or found once when mods load while it's open): looking for it every
 -- frame would cost during songs too. what was added to it lives as long as it does
 local frame
-local function keep(self) frame, number, share = self, nil, nil end
+local roles, tags -- the player's roles on phigros.tools, and their tags on the frame
+local function keep(self) frame, number, share, tags = self, nil, nil, nil end
 hook(CS.StatsFrameController, "Start", { after = keep })
 on("load", function() keep(UE.Object.FindObjectOfType(CS.StatsFrameController)) end)
+-- the friends socket (mods/friends) says who the player is
+on("me", function(player) roles = player.roles end)
 
 on("update", function()
   if not frame then return end
@@ -729,6 +732,14 @@ on("update", function()
   elseif number then
     UE.Object.Destroy(number.gameObject)
     number = nil
+  end
+  if stats and roles and not tags then
+    -- over the name's bar, whose top is 6 under the game's PlayerBar's
+    local bar = stats.playerName.transform.parent
+    tags = ui.roles(bar, "phigrospp:roles", stats.rks.font, { 240, bar.rect.m_Height + 12 }, 36, roles)
+  elseif tags and not stats then
+    UE.Object.Destroy(tags.gameObject)
+    tags = nil
   end
   if stats and not share then
     local original = stats.editButton.transform
@@ -752,7 +763,7 @@ uploadPlays = setting("Upload play stats", true, { tab = TAB, shown = joined })
 -- only on a device with a mobile network, a tablet on wi-fi has nothing to choose
 local cellular = phigrospp.platform == "ios" or phigrospp.feature("android.hardware.telephony")
 mobileData = setting("Upload over mobile data", true, { tab = TAB, shown = function() return joined() and cellular end })
-unlisted = setting("Unlisted profile", false, { tab = TAB, shown = joined })
+unlisted = setting("Unlisted profile", false, { tab = TAB, shown = joined, hint = "Left out of the leaderboards" })
 
 -- turned on, the save goes right away
 on("setting", function(label, value)

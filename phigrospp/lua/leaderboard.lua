@@ -48,6 +48,36 @@ function kit.avatar(parent, name, pos, size, key)
   return image
 end
 
+-- the roles phigros.tools gives players, in the order their tags show: { role =, label =, colour = }. the site says
+-- how they look, a new one needs no release of ours
+local design = {}
+phigrospp.request("GET", "/api/roles", nil, function(status, body)
+  if status ~= 200 then return end
+  design = phigrospp.json.decode(body)
+  for _, role in ipairs(design) do role.colour = kit.colour(role.colour) end
+end)
+
+-- a player's role tags from the middle of their left side, `size` high. returns what holds them, nil without any,
+-- and how wide they are
+function kit.roles(parent, name, face, pos, size, roles)
+  local held, x, group = {}, 0, nil
+  for _, role in ipairs(roles or {}) do held[role] = true end
+  for _, role in ipairs(design) do
+    if held[role.role] then
+      group = group or kit.group(parent, name)
+      x = x + (x > 0 and size * 0.3 or 0)
+      local shape = kit.bar(group, role.role, { x, size / 2 }, { 0, size }, role.colour)
+      local label = kit.text(shape.transform, "label", face, { 0, size / 2 }, { 0, 0 }, size * 0.7, 4, { 0.5, 0.5 }) -- MiddleCenter
+      label.supportRichText, label.text = false, role.label
+      local wide = label.preferredWidth + size
+      shape.transform.sizeDelta, label.transform.anchoredPosition = { wide, size }, { (wide - size * SLOPE) / 2, size / 2 }
+      x = x + wide
+    end
+  end
+  if group then group.anchoredPosition = pos end
+  return group, x
+end
+
 local function row(s, entry)
   local player = entry.player
   local mine = ("%s#%04d"):format(player.name, player.number) == phigrospp.tag()
@@ -63,7 +93,10 @@ local function row(s, entry)
   text(100, 40, 5, { 1, 0.5 }, tostring(entry.rank), ink) -- MiddleRight
   kit.avatar(shape.transform, "phigrospp-leaderboard-avatar", { 124, ROW / 2 }, 64, player.avatar)
   local name = text(212, 40, 3, { 0, 0.5 }, player.name, ink) -- MiddleLeft
-  text(220 + name.preferredWidth, 32, 3, { 0, 0.5 }, ("#%04d"):format(player.number), mine and { 0, 0, 0, 0.5 } or DIM)
+  local number = text(220 + name.preferredWidth, 32, 3, { 0, 0.5 }, ("#%04d"):format(player.number),
+    mine and { 0, 0, 0, 0.5 } or DIM)
+  kit.roles(shape.transform, "phigrospp-leaderboard-roles", font,
+    { 244 + name.preferredWidth + number.preferredWidth, ROW / 2 }, 34, player.roles)
   text(s.list.width - 48, 40, 5, { 1, 0.5 }, points and ("%.0f"):format(entry.points) or ("%.2f"):format(entry.rks), ink)
   kit.tappable(shape, function()
     UE.Application.OpenURL(("%s/players/%s"):format(phigrospp.site, player.id))

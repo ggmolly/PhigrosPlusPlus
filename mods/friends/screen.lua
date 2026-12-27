@@ -124,6 +124,9 @@ return function(F)
         local name = text(shape.transform, { 128, ROW / 2 }, 40, f.player.name, lit and WHITE or DIM)
         local left = 138 + name.preferredWidth
         left = left + text(shape.transform, { left, ROW / 2 }, 30, ("#%04d"):format(f.player.number), DIM).preferredWidth
+        local _, wide = kit.roles(shape.transform, "phigrospp-friends-roles", name.font, { left + 24, ROW / 2 }, 34,
+          f.player.roles)
+        left = left + 24 + wide
         local says, colour = state(f)
         text(shape.transform, { rows.width - 48, ROW / 2 }, 30, says, colour, 5, { 1, 0.5 }, rows.width - left - 80) -- MiddleRight
         V.tappable(shape, function()
