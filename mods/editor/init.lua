@@ -7,8 +7,7 @@ local kit = phigrospp.ui
 local P, screen, editor = require("projects"), require("screen"), phigrospp.editor
 local Pair, newLink = require("pair"), require("link")
 local C = kit.colours
-local SLOPE = CS.SettingItemsManager.InverseSlope
-local ROW, STEP = 96, 112
+local ROW = 96
 local LEVELS = { "EZ", "HD", "IN", "AT", "SP" }
 local SAVE_AFTER = 3 -- seconds after the open project's last change
 
@@ -280,29 +279,23 @@ local function top()
   V.part("top", paired, drawTop)
 end
 
+local function row(root, doc, width)
+  local m = doc.meta
+  kit.cover(root, "phigrospp-editor-cover", { 0, ROW }, { 180, ROW }, P.song(doc.id), m.level)
+  V.text(root, { 200, ROW / 2 + 14 }, 38, m.title ~= "" and m.title or "Untitled", C.white, 3, nil, width - 480)
+  V.text(root, { 200, ROW / 2 - 24 }, 26, m.composer, C.dim, 3, nil, width - 480)
+  V.plate(root, { width - 230, ROW / 2 + 20 }, { 140, 40 }, C[m.level] or C.AT, 24,
+    ("%s %g"):format(m.level, m.difficulty))
+end
+
 function draw()
   -- the socket opens with the editor, and stays for the pair to come back after a reload
   link = link or newLink(host, "/api/editor")
   V.show("list")
   top()
   V.part("list", #list, function(root)
-    if #list == 0 then
-      return V.text(root, { V.width / 2, V.height / 2 }, 44, "Make a chart for any song file with New chart", C.dim, 4,
-        { 0.5, 0.5 }) -- MiddleCenter
-    end
-    local rows = kit.list(root, "phigrospp-editor-list", { 0, 120 }, { V.width, V.top - 204 }, math.floor(V.width * 0.7))
-    for i, doc in ipairs(list) do
-      local y, m = (i - 1) * STEP, doc.meta
-      local shape = kit.bar(rows.rows, "phigrospp-editor-row", { -y * SLOPE, -y }, { rows.width, ROW }, C.faint)
-      kit.cover(shape.transform, "phigrospp-editor-cover", { 0, ROW }, { 180, ROW }, P.song(doc.id), m.level)
-      V.text(shape.transform, { 200, ROW / 2 + 14 }, 38, m.title ~= "" and m.title or "Untitled", C.white, 3, nil,
-        rows.width - 480)
-      V.text(shape.transform, { 200, ROW / 2 - 24 }, 26, m.composer, C.dim, 3, nil, rows.width - 480)
-      V.plate(shape.transform, { rows.width - 230, ROW / 2 + 20 }, { 140, 40 }, C[m.level] or C.AT, 24,
-        ("%s %g"):format(m.level, m.difficulty))
-      V.tappable(shape, function() tapped(doc) end)
-    end
-    rows.content.sizeDelta = { 0, #list * STEP + 32 }
+    V.rows(root, { bottom = 120, height = ROW, items = list, row = row, tap = tapped,
+      empty = "Make a chart for any song file with New chart" })
   end)
 end
 

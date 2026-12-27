@@ -88,13 +88,20 @@ function kit.choose(title, choices, done)
     done = done and function(value) done(value or nil) end }) or nil
 end
 
+-- the carousels, rows and chips on screen: frame() runs every frame, until it returns true
+local framed = {}
+on("update", function()
+  for i = #framed, 1, -1 do
+    if not il2cpp.alive(framed[i].transform) or framed[i].frame() then table.remove(framed, i) end
+  end
+end)
+
 local GAP = 24 -- between a carousel's cards
 local PACE = 12 -- how fast its cards settle, more is faster
 local TAP = 12 -- units a finger may move and still tap
 local FLICK = 0.15 -- seconds a lifted finger's speed carries the cards on for
 local SHADE = 0.55 -- how dark a closed card is
 local SLOPE = CS.SettingItemsManager.InverseSlope
-local carousels = {} -- the one on each area, moved every frame
 
 -- slanted cards side by side like the chapters', the one in the middle open and the others narrow: they follow a
 -- finger, settle on one, and a tap opens a card or, on the open one, runs options.tap(i). options.card(root, i) fills
@@ -197,16 +204,136 @@ function kit.carousel(parent, name, pos, size, options)
       end
     end,
   })
-  carousels[#carousels + 1] = carousel
+  framed[#framed + 1] = carousel
   carousel.frame()
   return carousel
 end
 
-on("update", function()
-  for i = #carousels, 1, -1 do
-    if il2cpp.alive(carousels[i].transform) then carousels[i].frame() else table.remove(carousels, i) end
+local BETWEEN, PAD = 16, 16 -- between two rows, and over the first one (kit.list's)
+
+-- a list of slanted rows alike, one per options.items or a page at a time from options.more. what the options are and
+-- what more returns is in api.lua
+function kit.rows(parent, name, font, pos, size, options)
+  local width, high, step = options.width, options.height, options.height + BETWEEN
+  local list = kit.list(parent, name, pos, size, width)
+  local rows = { transform = list.transform }
+  local held = kit.group(list.rows, name .. "-held") -- all that scrolls, made again by a reload
+  local count, follow, told = 0, false, nil
+  local centre = size[2] / 2 - PAD -- of the list, from the top of its first row
+
+  -- the middle of the rows' width, `down` from the top of the first
+  local function middle(down) return { width / 2 - down * SLOPE, -down } end
+
+  local function bar()
+    return kit.bar(held, name .. "-row", { -count * step * SLOPE, -count * step }, { width, high }, FAINT)
   end
-end)
+
+  local function write(at, fontSize, value, colour)
+    local text = kit.text(held, name .. "-text", font, at, { 0, 0 }, fontSize, 4, { 0.5, 0.5 }) -- MiddleCenter
+    text.text, text.color = value, colour
+    return text
+  end
+
+  local function spin()
+    if count == 0 then return kit.spinner(held, name .. "-spinner", middle(centre), 96) end
+    return kit.spinner(held, name .. "-spinner", middle(count * step + high / 2), 64)
+  end
+
+  -- the list is as high as its rows and the one place kept under them, if any
+  local function fit(kept) list.content.sizeDelta = { 0, (count + kept) * step + 2 * PAD } end
+
+  local function add(items)
+    for _, item in ipairs(items) do
+      local shape = bar()
+      count = count + 1
+      options.row(shape.transform, item, width, shape)
+      if options.tap then kit.tappable(shape, function() options.tap(item) end) end
+    end
+    fit(0)
+  end
+
+  local function load(tapped)
+    local mine, spinner = held, spin()
+    follow = false
+    fit(1)
+    coroutine.wrap(function()
+      local items, others, why = options.more(count, tapped)
+      if mine ~= held or not il2cpp.alive(mine) then return end -- reloaded or gone meanwhile
+      UE.Object.Destroy(spinner.gameObject)
+      add(items)
+      follow = others == true
+      if type(others) == "string" then
+        local shape, label = bar(), write(middle(count * step + high / 2), 32, others, WHITE)
+        fit(1)
+        kit.tappable(shape, function()
+          UE.Object.Destroy(shape.gameObject)
+          UE.Object.Destroy(label.gameObject)
+          load(true)
+        end)
+      end
+      if count == 0 and not others then write(middle(centre), 44, why or options.empty, DIM)
+      elseif why and why ~= told then toast(why) end
+      told = why
+    end)()
+  end
+
+  function rows.reload()
+    UE.Object.Destroy(held.gameObject)
+    held, count, told = kit.group(list.rows, name .. "-held"), 0, nil
+    list.content.anchoredPosition = { 0, 0 }
+    load()
+  end
+
+  -- the next ones are asked for a screen of rows before the end
+  function rows.frame()
+    if follow and count * step - list.content.anchoredPosition.y < 2 * size[2] then load() end
+  end
+
+  if options.more then
+    framed[#framed + 1] = rows
+    load()
+  elseif options.items then
+    add(options.items)
+    if count == 0 then write(middle(centre), 44, options.empty, DIM) end
+  else
+    spin()
+  end
+  return rows
+end
+
+local CHIP, CHIP_INK, CHIP_IN = { 0.05, 0.05, 0.07, 0.6 }, { 1, 0.84, 0.5, 1 }, 0.45 -- seconds it drops in for
+
+-- a dark slanted chip dropping in under a text of the player's bar (its RKS), their right ends together, below `row`
+-- others. returns its text. TextAnchor is row * 3 + column
+function kit.chip(under, name, value, row)
+  local size, column, anchored = under.fontSize, under.alignment % 3, under.alignment // 3
+  local label = UE.Object.Instantiate(under, under.transform, false) -- the game's own font and look
+  label.gameObject.name = name .. "-text"
+  label.fontSize, label.alignment, label.raycastTarget = math.floor(size * 0.6 + 0.5), 4, false -- MiddleCenter
+  label.text, label.color = value, CHIP_INK
+  local high = size * 0.8
+  local wide = label.preferredWidth + high
+  local t = kit.bar(under.transform, name, { 0, 0 }, { wide, high }, CHIP).transform
+  t.anchorMin = { column / 2, 1 - anchored / 2 }
+  t.anchorMax = t.anchorMin
+  -- the digits end preferredWidth right of the rect's left, half of it right of its middle, or at its right
+  t.anchoredPosition = { under.preferredWidth * (2 - column) / 2 - wide,
+    -size * (2 - anchored) / 2 - size * 0.15 - high * 1.15 * row }
+  label.transform:SetParent(t, false)
+  label.transform.anchorMin, label.transform.anchorMax, label.transform.pivot = { 0.5, 0.5 }, { 0.5, 0.5 }, { 0.5, 0.5 }
+  label.transform.anchoredPosition, label.transform.sizeDelta = { -high * SLOPE / 2, 0 }, { wide, high }
+  t:SetParent(under.transform.parent.parent, true) -- the bar's last child, over its avatar where they meet
+  local group, start, place = t.gameObject:AddComponent(UE.CanvasGroup), now(), t.anchoredPosition
+  local x, y = place.x, place.y
+  local function frame()
+    local shown = kit.slide(start, CHIP_IN)
+    group.alpha, t.anchoredPosition = shown, { x, y + size * 0.25 * (1 - shown) }
+    return shown == 1
+  end
+  frame()
+  framed[#framed + 1] = { transform = t, frame = frame }
+  return label
+end
 
 function kit.view(name)
   local V = { height = 1080, left = 60, top = 1080 - 66 } -- where the columns start, and the middle of the top bar
@@ -254,6 +381,19 @@ function kit.view(name)
     return kit.checkbox(parent, name .. "-checkbox", font, pos, 36, label, checked, fn)
   end
 
+  function V.player(parent, pos, size, player, ink, above)
+    return kit.player(parent, name .. "-player", font, pos, size, player, ink, above)
+  end
+
+  function V.field(parent, pos, size, options) return kit.field(parent, name .. "-field", font, pos, size, options) end
+
+  -- kit.rows under the top bar, down to options.bottom (30 when left out), as wide as 70% of the screen
+  function V.rows(root, options)
+    local bottom = options.bottom or 30
+    options.width = options.width or math.floor(V.width * 0.7)
+    return kit.rows(root, name .. "-rows", font, { 0, bottom }, { V.width, V.top - 84 - bottom }, options)
+  end
+
   -- the back arrow of the top bar, in a square easier to tap than itself. it covers the menu's own top left button,
   -- which shows through the panel
   function V.back(root, fn)
@@ -285,13 +425,11 @@ function kit.view(name)
     draw(root)
   end
 
-  -- the canvas, made again in each scene, with the font of a text of that scene
+  -- the canvas, made again in each scene
   function V.stage()
     if not il2cpp.alive(canvas) then
       canvas, V.width = kit.screen(name, 32000)
-      local chapters, songs = UE.Object.FindObjectOfType(CS.ChapterSelector), UE.Object.FindObjectOfType(CS.SongSelector)
-      font = chapters and chapters.nowLevel.font or songs and songs.songName.font
-        or UE.Object.FindObjectOfType(CS.LevelOverControl).songsName.font
+      font = kit.menuFont()
     end
     return canvas
   end

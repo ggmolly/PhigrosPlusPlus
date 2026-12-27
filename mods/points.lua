@@ -5,10 +5,8 @@
 
 local UE = CS.UnityEngine
 local ui = phigrospp.ui
--- seconds: the chip's fade in, the count, and the glow fading once it landed
-local FADE, ROLL, GLOW = 0.45, 1.2, 0.6
--- rksgain's chip and gold, with amber for the glow
-local CHIP, GOLD, AMBER = { 0.05, 0.05, 0.07, 0.6 }, { 1, 0.84, 0.5 }, { 1, 0.62, 0.18 }
+local ROLL, GLOW = 1.2, 0.6 -- seconds: the count, and the glow fading once it landed
+local AMBER = { 1, 0.62, 0.18 } -- the glow
 -- a soft blip per step of the count, rising in pitch, and a two-note chime once it lands: { seconds, sample at t }
 local RATE, TICK = 44100, 0.045 -- seconds between two ticks at least, so a fast count doesn't buzz
 local function note(t, hz, decay) return t < 0 and 0 or math.sin(2 * math.pi * hz * t) * math.exp(-t / decay) end
@@ -20,8 +18,8 @@ local clips -- made once they're first needed
 
 local had -- { points =, rank = } as last heard, nil until the server said
 local gained -- the rise heard and not shown yet
--- the result screen's chip while it counts: { bar =, label =, from = the rise, at = when it started, sound = its
--- AudioSource, ticked = the number and time of the last tick, landed = once the chime played }
+-- the result screen's chip while it counts: { label =, ink = its own colour, from = the rise, at = when it started,
+-- sound = its AudioSource, ticked = the number and time of the last tick, landed = once the chime played }
 local shown
 local frame, line -- the settings' profile and the line added under its RKS
 -- the song list's points bar, a twin of its data bar (Money): { money =, bar =, text =, room = the text's width,
@@ -64,47 +62,25 @@ local function easeOut(t)
   return 1 - (1 - t) ^ 3
 end
 
--- a slanted chip right-aligned on the player bar's RKS digits, `row` rows under them (rksgain's is row 0), as wide as
--- text. TextAnchor is row * 3 + column
-local function chip(rank, text, row)
-  local size, column, anchored = rank.fontSize, rank.alignment % 3, rank.alignment // 3
-  local label = UE.Object.Instantiate(rank, rank.transform, false) -- the rank's own font and look
-  label.gameObject.name = "phigrospp-points-text"
-  label.fontSize, label.alignment, label.raycastTarget = math.floor(size * 0.6 + 0.5), 4, false -- MiddleCenter
-  label.text = text
-  local h = size * 0.8
-  local w, lean = label.preferredWidth + h, h * CS.SettingItemsManager.InverseSlope
-  local bar = ui.bar(rank.transform, "phigrospp-points", { 0, 0 }, { w, h }, { 0, 0, 0, 0 })
-  local t = bar.transform
-  t.anchorMin = { column / 2, 1 - anchored / 2 }
-  t.anchorMax = t.anchorMin
-  t.anchoredPosition = { rank.preferredWidth * (2 - column) / 2 - w,
-    -size * (2 - anchored) / 2 - size * 0.15 - h * 1.15 * row }
-  label.transform:SetParent(t, false)
-  label.transform.anchorMin, label.transform.anchorMax, label.transform.pivot = { 0.5, 0.5 }, { 0.5, 0.5 }, { 0.5, 0.5 }
-  label.transform.anchoredPosition, label.transform.sizeDelta = { -lean / 2, 0 }, { w, h }
-  t:SetParent(rank.transform.parent.parent, true) -- the bar's last child, over its avatar where they meet
-  return bar, label
-end
-
 local function roll()
-  local bar, label = chip(UE.Object.FindObjectOfType(CS.PlayerBarControl).rank, rise(gained, gained.points), 1)
+  -- made with the whole rise, so it's wide enough for the count. rksgain's chip is row 0
+  local label = ui.chip(UE.Object.FindObjectOfType(CS.PlayerBarControl).rank, "phigrospp-points",
+    rise(gained, gained.points), 1)
   clips = clips or { tick = clip("tick"), chime = clip("chime") }
   -- as loud as the result screen's music, so muting it mutes them too
-  local sound = bar.gameObject:AddComponent(UE.AudioSource)
+  local sound = label.gameObject:AddComponent(UE.AudioSource)
   sound.playOnAwake, sound.volume = false, UE.Object.FindObjectOfType(CS.LevelOverControl).audioSource.audioSource.volume
-  shown = { bar = bar, label = label, from = gained, at = now(), sound = sound, ticked = { 0, 0 } }
+  shown = { label = label, ink = label.color, from = gained, at = now(), sound = sound, ticked = { 0, 0 } }
   gained = nil
 end
 
--- the chip fades in as the count eases out, then glows amber and cools back to gold
+-- the text warms up to amber as the count eases out, then cools back
 local function draw()
-  local t = now() - shown.at
-  local a, counted = easeOut(t / FADE), easeOut(t / ROLL)
+  local t, ink = now() - shown.at, shown.ink
+  local counted = easeOut(t / ROLL)
   local glow = t < ROLL and counted or 1 - easeOut((t - ROLL) / GLOW)
-  shown.bar.color = { CHIP[1], CHIP[2], CHIP[3], CHIP[4] * a }
-  shown.label.color = { GOLD[1] + (AMBER[1] - GOLD[1]) * glow, GOLD[2] + (AMBER[2] - GOLD[2]) * glow,
-    GOLD[3] + (AMBER[3] - GOLD[3]) * glow, a }
+  shown.label.color = { ink.r + (AMBER[1] - ink.r) * glow, ink.g + (AMBER[2] - ink.g) * glow,
+    ink.b + (AMBER[3] - ink.b) * glow, 1 }
   local points = math.floor(shown.from.points * counted + 0.5)
   shown.label.text = rise(shown.from, points)
   if t < ROLL and points ~= shown.ticked[1] and now() - shown.ticked[2] >= TICK then

@@ -9,7 +9,7 @@ local UE = CS.UnityEngine
 local kit, S, L = phigrospp.ui, require("search"), require("library")
 local C = kit.colours
 local SLOPE = CS.SettingItemsManager.InverseSlope
-local ROW, STEP, MORE = 96, 112, 6 -- a row's height, from a row to the next, rows left when the next page loads
+local ROW = 96 -- a row's height
 local THUMB = 180 -- how wide a row's thumbnail is
 local CODE = "FanCharts"
 local PHIRA = 3 -- in S.SOURCES
@@ -23,8 +23,8 @@ local function defaults()
   return { title = "", charter = "", levels = {}, ranked = false, sort = 1, show = 1, source = 1, division = 1 }
 end
 local filters = defaults()
-local asked = 0 -- goes up as the filters change: a page asked before is dropped
-local shown -- the list on screen: { list =, rows = { { chart =, mark = } }, feed =, loading = }
+local asked = 0 -- goes up as the filters change: the list is made again
+local drawn = {} -- the list's rows: { root =, chart =, width =, mark = }
 local changed -- a chart downloaded or deleted while the browser is over the song list, which can't add it
 local browse
 
@@ -99,21 +99,21 @@ local function current(mine, chart)
 end
 
 -- a check on a downloaded chart, Update when it's not the current one
-local function mark(row, width)
+local function mark(row)
   if row.mark then UE.Object.Destroy(row.mark.gameObject) end
-  row.mark = kit.group(row.shape.transform, "phigrospp-fancharts-mark")
+  row.mark = kit.group(row.root, "phigrospp-fancharts-mark")
   local mine = have[row.chart.key]
   if not mine then return end
   if current(mine, row.chart) then
-    V.icon(row.mark, { width - 300, ROW / 2 }, 48, "check", C.green)
+    V.icon(row.mark, { row.width - 300, ROW / 2 }, 48, "check", C.green)
   else
-    V.plate(row.mark, { width - 400, ROW / 2 + 20 }, { 150, 40 }, C.gold, 24, "Update", C.dark)
+    V.plate(row.mark, { row.width - 400, ROW / 2 + 20 }, { 150, 40 }, C.gold, 24, "Update", C.dark)
   end
 end
 
 local function marks()
-  for _, row in ipairs(shown and shown.rows or {}) do
-    if il2cpp.alive(row.shape) then mark(row, shown.list.width) end
+  for _, row in ipairs(drawn) do
+    if il2cpp.alive(row.root) then mark(row) end
   end
 end
 
@@ -187,53 +187,15 @@ local function tapped(chart)
   if chosen then chosen(chart) end
 end
 
-local function row(l, chart)
-  local y, width = #l.rows * STEP, l.list.width
-  local shape = kit.bar(l.list.rows, "phigrospp-fancharts-row", { -y * SLOPE, -y }, { width, ROW }, C.faint)
-  thumbnail(shape.transform, chart)
-  V.text(shape.transform, { 200, ROW / 2 + 14 }, 38, chart.title, C.white, 3, nil, width - 640)
-  V.text(shape.transform, { 200, ROW / 2 - 24 }, 26, ("%s · %s · %s"):format(chart.artist, chart.charter,
+local function row(root, chart, width)
+  thumbnail(root, chart)
+  V.text(root, { 200, ROW / 2 + 14 }, 38, chart.title, C.white, 3, nil, width - 640)
+  V.text(root, { 200, ROW / 2 - 24 }, 26, ("%s · %s · %s"):format(chart.artist, chart.charter,
     L.SITES[chart.site].name), C.dim, 3, nil, width - 640)
-  V.plate(shape.transform, { width - 230, ROW / 2 + 20 }, { 140, 40 }, C[chart.level] or C.AT, 24, plate(chart))
-  V.tappable(shape, function() tapped(chart) end)
-  local r = { chart = chart, shape = shape }
-  mark(r, width)
-  l.rows[#l.rows + 1] = r
-end
-
--- the next rows of the list, unless the filters changed meanwhile. a site that can't be reached is told once, the
--- other's charts are listed all the same. a search that stopped goes further once its last row is tapped
-local function load(l, further)
-  local y = #l.rows * STEP
-  l.loading = true
-  -- in the middle while the list is empty, under its last row after
-  local spinner = #l.rows == 0
-    and kit.spinner(l.message.transform.parent, "phigrospp-fancharts-spinner", { V.width / 2, V.height / 2 }, 96)
-    or kit.spinner(l.list.rows, "phigrospp-fancharts-spinner",
-      { (l.list.width - ROW * SLOPE) / 2 - y * SLOPE, -y - ROW / 2 }, 64)
-  l.list.content.sizeDelta = { 0, y + STEP + 32 }
-  coroutine.wrap(function()
-    local charts = l.feed.next(further)
-    if not l.live() then return end
-    UE.Object.Destroy(spinner.gameObject)
-    l.loading = false
-    for _, chart in ipairs(charts) do row(l, chart) end
-    local bottom, stopped = #l.rows * STEP, not l.feed.more and l.feed.stopped
-    l.list.content.sizeDelta = { 0, bottom + (stopped and STEP or 0) + 32 }
-    if stopped then
-      local keep = V.plate(l.list.rows, { -bottom * SLOPE, -bottom }, { l.list.width, ROW }, C.faint, 32,
-        ("The search stopped after %d charts, tap to keep searching"):format(stopped))
-      V.tappable(keep, function()
-        UE.Object.Destroy(keep.gameObject)
-        load(l, true)
-      end)
-    end
-    local down = l.feed.down[1] and table.concat(l.feed.down, " and ") .. " can't be reached"
-    local empty = #l.rows == 0 and not l.feed.more and not stopped
-    l.message.text = empty and (down or "No chart matches these filters") or ""
-    if down and not empty and #l.feed.down > l.told then toast(down) end
-    l.told = #l.feed.down
-  end)()
+  V.plate(root, { width - 230, ROW / 2 + 20 }, { 140, 40 }, C[chart.level] or C.AT, 24, plate(chart))
+  local r = { root = root, chart = chart, width = width }
+  mark(r)
+  drawn[#drawn + 1] = r
 end
 
 -- the browser ------------------------------------------------------------------------------------------------------
@@ -327,21 +289,18 @@ function browse()
   V.show("browse")
   top()
   V.part("list", asked, function(root)
-    local l, mine = { rows = {}, told = 0 }, asked
-    function l.live() return mine == asked and il2cpp.alive(l.list.transform) end
-    l.feed = S.search(filters, have, l.live)
-    l.list = kit.list(root, "phigrospp-fancharts-list", { 0, 30 }, { V.width, V.top - 114 }, math.floor(V.width * 0.7))
-    l.message = V.text(root, { V.width / 2, V.height / 2 }, 44, "", C.dim, 4, { 0.5, 0.5 }) -- MiddleCenter
-    shown = l
-    load(l)
+    local mine = asked
+    local feed = S.search(filters, have, function() return mine == asked and il2cpp.alive(root) end)
+    drawn = {}
+    V.rows(root, { height = ROW, empty = "No chart matches these filters", row = row, tap = tapped,
+      more = function(_, further)
+        local charts = feed.next(further)
+        return charts, feed.more or feed.stopped
+          and ("The search stopped after %d charts, tap to keep searching"):format(feed.stopped),
+          feed.down[1] and table.concat(feed.down, " and ") .. " can't be reached"
+      end })
   end)
 end
-
-on("update", function()
-  local l = shown
-  if V.shown() ~= "browse" or not l or l.loading or not l.feed.more then return end
-  if l.list.content.anchoredPosition.y > (#l.rows - MORE) * STEP - l.list.transform.rect.m_Height then load(l) end
-end)
 
 -- the offset (ms) the chart picked in the song list is played with
 local function retime()

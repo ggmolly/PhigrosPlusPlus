@@ -5,7 +5,6 @@
 local UE = CS.UnityEngine
 local kit, M = phigrospp.ui, phigrospp.modifiers
 local chooser = require("modifiers")
-local SLOPE = CS.SettingItemsManager.InverseSlope -- the game's slant: sideways per unit of height
 local ROW, STEP = 68, 78 -- a player's row, and from a row to the next
 local LINES, LINE = 3, 36 -- the chat lines shown, and their height
 local QUEUED = 60 -- from a queued chart's row to the next
@@ -71,25 +70,18 @@ return function(mp, room)
       action(root, { width - 400, TOP + 38 }, 340, "Create a room", create)
     end)
     part("rooms", rooms and rooms.body or tostring(rooms), function(root)
-      local list = rooms and rooms.list or {}
-      if #list == 0 then
-        local why = rooms == nil and "" or rooms and "No room is open, create the first one" or "phigros.tools can't be reached"
-        return text(root, { width / 2, H / 2 }, 44, why, DIM, 4, { 0.5, 0.5 })
-      end
-      local rows = kit.list(root, "phigrospp-rooms", { 0, 30 }, { width, TOP - 114 }, math.floor(width * 0.7))
-      for i, r in ipairs(list) do
-        local y = (i - 1) * 104
-        local shape = kit.bar(rows.rows, "phigrospp-rooms-row", { -y * SLOPE, -y }, { rows.width, 88 }, FAINT)
-        local name = text(shape.transform, { 48, 44 }, 40, r.name)
-        if r.locked then icon(shape.transform, { 64 + name.preferredWidth, 44 }, 34, "lock", DIM) end
-        local chart = r.chart and song(r.chart.id)
-        local named = chart and chart.name or r.chart and r.chart.title
-        local playing = r.playing and "Playing" or named and ("%s  %s"):format(named, r.chart.level) or ""
-        text(shape.transform, { rows.width * 0.45, 44 }, 30, playing, DIM, 3, nil, rows.width * 0.4)
-        text(shape.transform, { rows.width - 48, 44 }, 40, ("%d/8"):format(r.players), WHITE, 5, { 1, 0.5 }) -- MiddleRight
-        tappable(shape, function() room.join(r.id) end)
-      end
-      rows.content.sizeDelta = { 0, #list * 104 + 32 }
+      V.rows(root, { height = 88, items = rooms and rooms.list or rooms == false and {} or nil,
+        empty = rooms and "No room is open, create the first one" or "phigros.tools can't be reached",
+        row = function(row, r, wide)
+          local name = text(row, { 48, 44 }, 40, r.name)
+          if r.locked then icon(row, { 64 + name.preferredWidth, 44 }, 34, "lock", DIM) end
+          local chart = r.chart and song(r.chart.id)
+          local named = chart and chart.name or r.chart and r.chart.title
+          local playing = r.playing and "Playing" or named and ("%s  %s"):format(named, r.chart.level) or ""
+          text(row, { wide * 0.45, 44 }, 30, playing, DIM, 3, nil, wide * 0.4)
+          text(row, { wide - 48, 44 }, 40, ("%d/8"):format(r.players), WHITE, 5, { 1, 0.5 }) -- MiddleRight
+        end,
+        tap = function(r) room.join(r.id) end })
     end)
   end
 
@@ -228,14 +220,7 @@ return function(mp, room)
       action(root, { width - 320, TOP + 38 }, 260, "Invite", invite)
       -- the chat's text box stays as it is while the rest is drawn again. it ends before the host's buttons
       local box = math.min(column - 84, width - 3 * (BUTTON + GAP) - 2 * LEFT - 112)
-      local area = kit.rect(root, "phigrospp-room-input", { LEFT, 120 }, { box, 60 }, { 1, 1, 1, 0.1 })
-      area.raycastTarget = true
-      area.gameObject:AddComponent(UE.UI.RectMask2D)
-      field = area.gameObject:AddComponent(UE.UI.InputField)
-      field.textComponent = text(area.transform, { 20, 30 }, 28, "", WHITE, 3, nil, box - 40)
-      field.lineType, field.characterLimit = 0, 200 -- SingleLine
-      local hint = text(area.transform, { 20, 30 }, 28, "", { 1, 1, 1, 0.4 }, 3, nil, box - 40)
-      hint.text, field.placeholder = "Say something to the room", hint
+      field = V.field(root, { LEFT, 120 }, { box, 60 }, { hint = "Say something to the room", limit = 200, done = say })
       tappable(kit.rect(root, "phigrospp-room-send", { LEFT + box + 12, 120 }, { 60, 60 }, FAINT), say)
       icon(root, { LEFT + box + 22, 120 }, 40, "send")
     end)
@@ -275,12 +260,8 @@ return function(mp, room)
         local shape = kit.bar(root, "phigrospp-room-player", { LEFT + 20, H - 140 - (i - 1) * STEP }, { column, ROW },
           own and { 1, 1, 1, 0.18 } or FAINT)
         if p.player.id == r.host then icon(shape.transform, { 14, ROW / 2 }, 38, "crown", GOLD) end
-        local avatar = kit.avatar(shape.transform, "phigrospp-room-avatar", { 64, ROW / 2 }, 52, p.player.avatar)
-        if p.watching then avatar.color = DIM end
-        local name = text(shape.transform, { 132, ROW / 2 }, 34, p.player.name, p.watching and DIM or WHITE)
-        text(shape.transform, { 142 + name.preferredWidth, ROW / 2 }, 26, ("#%04d"):format(p.player.number), DIM)
-        -- over the name: the level and the modifiers take what's left of the row
-        kit.roles(shape.transform, "phigrospp-room-roles", name.font, { 136, ROW - 4 }, 20, p.player.roles)
+        -- role tags go over the name: the level and the modifiers take what's left of the row
+        V.player(shape.transform, { 64, ROW / 2 }, 52, p.player, p.watching and DIM or WHITE, true)
         if p.ready then icon(shape.transform, { column - 64, ROW / 2 }, 38, "check", GREEN) end
         states[p.player.id] = text(shape.transform, { column - 84, ROW / 2 }, 30, "", DIM, 5, { 1, 0.5 }) -- MiddleRight
         -- what they play the chart with, before what their row says
@@ -516,14 +497,6 @@ return function(mp, room)
       if i > moving.i and i <= moving.to then place = i - 1 elseif i < moving.i and i >= moving.to then place = i + 1 end
       row.t.anchoredPosition = { 16, i == moving.i and -down or -(place - 1) * QUEUED }
     end
-  end)
-
-  -- what the keyboard put in the box is sent, unless it was closed with back
-  local typing
-  on("update", function()
-    local focused = field and il2cpp.alive(field) and field.isFocused
-    if typing and not focused and field and il2cpp.alive(field) and not field.wasCanceled then say() end
-    typing = focused
   end)
 
   return S

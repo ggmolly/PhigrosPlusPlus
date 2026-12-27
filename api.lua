@@ -633,6 +633,50 @@ function View.tappable(shape, fn) end
 ---@return number width
 function View.checkbox(parent, pos, label, checked, fn) end
 
+---A player from the middle of their left side, as `ui.player` draws one. Returns how wide it is, without the tags when
+---they go over the name.
+---```lua
+---local width = view.player(row, { 40, 48 }, 64, { name = "ggmolly", number = 42, avatar = appearance().avatar })
+---view.text(row, { 40 + width + 20, 48 }, 30, "is ready", ui.colours.dim)
+---```
+---@param parent Unity
+---@param pos Vector
+---@param size number # the avatar's, the texts follow it
+---@param player Player
+---@param ink? Colour # the name's, white when left out. The avatar is as see-through as it
+---@param above? boolean # the role tags go over the name, smaller, instead of after the number
+---@return number width
+function View.player(parent, pos, size, player, ink, above) end
+
+---A text box from the middle of its left side, as `ui.field` makes one.
+---```lua
+---local search = view.field(root, { view.left, 900 }, { 600, 76 }, {
+---  hint = "Search a song",
+---  done = function(text) toast("Looking for " .. text) end,
+---})
+---print(search.text) -- what's in it now
+---```
+---@param parent Unity
+---@param pos Vector
+---@param size Vector
+---@param options FieldOptions
+---@return Unity field # a UnityEngine.UI.InputField
+function View.field(parent, pos, size, options) end
+
+---A list of rows alike filling the screen under the top bar, as `ui.rows` makes one.
+---```lua
+---view.rows(root, {
+---  height = 88,
+---  items = songs(),
+---  row = function(row, item) view.text(row, { 60, 44 }, 36, item.name) end,
+---  tap = function(item) toast(item.composer) end,
+---})
+---```
+---@param root Unity
+---@param options RowsOptions
+---@return { transform: Unity, reload: fun() }
+function View.rows(root, options) end
+
 ---The top bar's titles for screens that go together: `pick(title)` runs when another one's is tapped.
 ---```lua
 ---local shown = "Rooms"
@@ -941,6 +985,58 @@ function ui.tappable(shape, fn) end
 ---@return Text text
 function ui.text(parent, name, font, pos, size, fontSize, alignment, pivot) end
 
+---A dark slanted chip with a gold text, dropping in under a text of the game's player bar, their right ends together.
+---Returns its text, to change what it says.
+---```lua
+---on("scene", function(name)
+---  if name ~= "LevelOver" then return end
+---  local bar = CS.UnityEngine.Object.FindObjectOfType(CS.PlayerBarControl)
+---  ui.chip(bar.rank, "my-chip", "3 plays today", 2) -- under the RKS and points chips of Phigros++
+---end)
+---```
+---@param under Text
+---@param name string
+---@param value string
+---@param row integer # how many chips have their place above it, 0 for right under the text
+---@return Text
+function ui.chip(under, name, value, row) end
+
+---@class FieldOptions
+---@field hint string # shown while it's empty
+---@field value? string # its text at first
+---@field size? number # its text's, 28 when left out
+---@field limit? integer # how many characters it takes at most
+---@field wrap? boolean # a long text goes over several lines
+---@field lines? boolean # as `wrap`, and enter starts a new line
+---@field done? fun(text: string) # runs once the keyboard is closed, not with back, as a button's function does
+
+---A text box from the middle of its left side: the keyboard opens when it's tapped. Returns its InputField, whose
+---`text` is what's in it.
+---```lua
+---local field = ui.field(parent, "my-name", font, { 100, 600 }, { 500, 76 }, {
+---  hint = "Your name",
+---  limit = 20,
+---  done = function(text) toast("Hello " .. text) end,
+---})
+---field.text = "Molly"
+---```
+---@param parent Unity
+---@param name string
+---@param font Unity
+---@param pos Vector
+---@param size Vector
+---@param options FieldOptions
+---@return Unity field # a UnityEngine.UI.InputField
+function ui.field(parent, name, font, pos, size, options) end
+
+---The font of the menus, for what `ui.text`, `ui.rows`... draw in one of them. A view has it already.
+---```lua
+---local canvas = ui.screen("my-mod", 50)
+---ui.text(canvas, "my-label", ui.menuFont(), { 40, 40 }, { 0, 0 }, 32, 3).text = "Hi" -- MiddleLeft
+---```
+---@return Unity font
+function ui.menuFont() end
+
 ---The font of the score, in a song.
 ---```lua
 ---on("song", function() ui.text(canvas, "my-label", ui.scoreFont(), { 40, 40 }, { 0, 0 }, 32, 3).text = "Hi" end)
@@ -1058,6 +1154,31 @@ function ui.toasted(x, y) end
 ---@return Image
 function ui.avatar(parent, name, pos, size, key) end
 
+---A player, as phigros.tools gives them in its answers.
+---@class Player
+---@field name string
+---@field number integer # what follows the # of their tag
+---@field avatar string # the game's key of it, one this version doesn't have shows as the default one
+---@field roles? string[] # the roles whose tags show
+
+---A player from the middle of their left side: avatar, name, number and role tags. Returns how wide it is, without the
+---tags when they go over the name.
+---```lua
+---local player = { name = "ggmolly", number = 42, avatar = appearance().avatar, roles = { "supporter" } }
+---local width = ui.player(row, "my-player", font, { 40, 48 }, 64, player)
+---ui.player(row, "my-offline", font, { 60 + width, 48 }, 64, player, ui.colours.dim) -- name and avatar dimmed
+---```
+---@param parent Unity
+---@param name string
+---@param font Unity
+---@param pos Vector
+---@param size number # the avatar's, the texts follow it
+---@param player Player
+---@param ink? Colour # the name's, white when left out. The avatar is as see-through as it
+---@param above? boolean # the role tags go over the name, smaller, instead of after the number
+---@return number width
+function ui.player(parent, name, font, pos, size, player, ink, above) end
+
 ---The header `category` draws, for a tab or a screen drawing its own rows. It fills `area`, as wide as the slanted rows
 ---under it and `ui.HEADER` high.
 ---```lua
@@ -1087,7 +1208,7 @@ function ui.roles(parent, name, font, pos, size, roles) end
 
 ---A list scrolling like the game's: bars `width` wide go in `list.rows` at `{ -y * slope, -y }`,
 ---`list.content.sizeDelta`'s y is their height. Without a width it's upright: what's put in rows scrolls straight
----up and down, with a thin bar on its right.
+---up and down, with a thin bar on its right. Rows alike are simpler with `ui.rows`.
 ---```lua
 ---local list = ui.list(root, "my-list", { 200, 30 }, { 1200, 900 }, 1000)
 ---local slope = CS.SettingItemsManager.InverseSlope
@@ -1104,6 +1225,61 @@ function ui.roles(parent, name, font, pos, size, roles) end
 ---@param width? number
 ---@return { transform: Unity, content: Unity, rows: Unity, width: number? }
 function ui.list(parent, name, pos, size, width) end
+
+---@class RowsOptions
+---@field height number # a row's
+---@field width? number # a row's: `ui.rows` needs it, `View.rows` makes it 70% of the screen when left out
+---@field bottom? number # `View.rows` only: where the list ends above the bottom of the screen, 30 when left out
+---@field row fun(root: Unity, item: any, width: number, bar: LeanPolygon) # fills an item's row from its bottom left, `bar.color` is its colour
+---@field items? any[] # an item per row. Without `more` either, a spinner shows: draw the list again once they're there
+---@field empty? string # said in the middle of a list without any item
+---@field tap? fun(item: any) # runs when a row is tapped, as a button's function does
+---@field more? fun(count: integer, tapped?: boolean): any[], (boolean|string)?, string? # gives the items a page at a time instead of `items`
+
+---A list of slanted rows alike, scrolling like the game's, from its bottom left corner.
+---
+---With `more`, the rows come a page at a time, with a spinner while they load. It gets how many rows there are, runs in
+---a coroutine so it can wait, and returns up to three things:
+---- the next items, `{}` for none
+---- whether others follow: `true` to be asked again near the end of the list, a text for a last row saying it, which
+---  asks again once tapped (`tapped` is then true), nothing when it was the last page
+---- what went wrong, if something did: written in the middle of an empty list nothing follows, in a toast otherwise
+---  (once, until it's something else)
+---
+---`reload()` empties a list with `more` and asks for its first page again.
+---```lua
+---ui.rows(root, "my-songs", font, { 0, 30 }, { view.width, 880 }, {
+---  width = 1200,
+---  height = 88,
+---  items = songs(),
+---  empty = "No song yet",
+---  row = function(row, item) view.text(row, { 60, 44 }, 36, item.name) end,
+---  tap = function(item) toast(item.composer) end,
+---})
+---
+---local players = ui.rows(root, "my-players", font, { 0, 30 }, { view.width, 880 }, {
+---  width = 1200,
+---  height = 88,
+---  empty = "No player yet",
+---  row = function(row, item) view.player(row, { 60, 44 }, 64, item.player) end,
+---  more = function(count)
+---    local path = ("/api/players?page=%d"):format(count // 50 + 1) -- 50 players a page
+---    local status, body = phigrospp.request("GET", path)
+---    if status ~= 200 then return {}, "Try again", "phigros.tools can't be reached" end
+---    local answer = phigrospp.json.decode(body)
+---    return answer.players, count + #answer.players < answer.count
+---  end,
+---})
+---players.reload()
+---```
+---@param parent Unity
+---@param name string
+---@param font Unity
+---@param pos Vector
+---@param size Vector
+---@param options RowsOptions
+---@return { transform: Unity, reload: fun() }
+function ui.rows(parent, name, font, pos, size, options) end
 
 ---A RawImage looping a video of a url or a file without sound, showing `poster` (a Texture) until it plays.
 ---```lua

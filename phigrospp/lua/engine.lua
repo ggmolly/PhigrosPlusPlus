@@ -294,8 +294,15 @@ local function live(items, each)
     if not il2cpp.alive(items[i].transform) or each(items[i]) then table.remove(items, i) end
   end
 end
--- the panels, lists, videos, touch areas and spinners of phigrospp.ui that are on screen
-local panels, lists, videos, areas, spinners = {}, {}, {}, {}, {}
+-- the game's own confirmation popup, loaded in every menu
+local function popup()
+  local prefab = UE.Resources.FindObjectsOfTypeAll(il2cpp.typeof(CS.ConfirmationPopup))[0]
+  assert(prefab, "the game's confirmation popup isn't loaded")
+  return prefab
+end
+
+-- the panels, lists, videos, touch areas, spinners and text boxes of phigrospp.ui that are on screen
+local panels, lists, videos, areas, spinners, fields = {}, {}, {}, {}, {}, {}
 local fingers, asking = {}, nil -- the area each finger landed on, and the keyboard ui.ask waits on
 
 -- buttons and dialogs take taps through an EventSystem, which a level has none of
@@ -403,6 +410,13 @@ end
 
 local function turnSpinner(s) s.transform.localEulerAngles = turned end
 
+-- the keyboard closed: what it put in the box is told, unless it was closed with back
+local function readField(f)
+  local typing = f.field.isFocused
+  if f.typing and not typing and not f.field.wasCanceled then resume(coroutine.create(f.done), f.field.text) end
+  f.typing = typing
+end
+
 local function playVideo(v)
   if not v.player.isPrepared then return false end
   v.view.color = { 1, 1, 1, 1 }
@@ -427,6 +441,7 @@ on("update", function()
     live(spinners, turnSpinner)
   end
   live(videos, playVideo)
+  live(fields, readField)
 end)
 
 -- the Phigros++ screens (replay player and picker): canvases over everything, pieces placed in screen pixels from the
@@ -500,12 +515,37 @@ phigrospp.ui = {
   end,
   -- the font of the score, in a song
   scoreFont = function() return UE.Object.FindObjectOfType(CS.ScoreControl).score.font end,
+  -- the font of the menus, in any of them
+  menuFont = function()
+    return phigrospp.find(popup().transform, "ContentCanvas/Box/SubTitle"):GetComponent(UE.UI.Text).font
+  end,
   -- alignment is a TextAnchor, text overflows its box
   text = function(parent, name, font, pos, size, fontSize, alignment, pivot)
     local text = phigrospp.ui.place(parent, name, UE.UI.Text, pos, size, pivot)
     text.font, text.fontSize, text.alignment = font, math.floor(fontSize), alignment
     text.horizontalOverflow, text.verticalOverflow, text.color = 1, 1, { 1, 1, 1, 1 } -- Overflow
     return text
+  end,
+  -- a text box, the game opens its keyboard when it's tapped: its options are in api.lua. returns its InputField, whose
+  -- text is what's in it
+  field = function(parent, name, font, pos, size, options)
+    local area = phigrospp.ui.rect(parent, name, pos, size, { 1, 1, 1, 0.1 })
+    area.raycastTarget = true
+    area.gameObject:AddComponent(UE.UI.RectMask2D)
+    local tall = options.wrap or options.lines
+    local function line(child, tint)
+      local text = phigrospp.ui.text(area.transform, child, font, { 24, size[2] / 2 },
+        { size[1] - 48, size[2] - (tall and 40 or 0) }, options.size or 28, tall and 0 or 3) -- UpperLeft, MiddleLeft
+      text.horizontalOverflow, text.verticalOverflow, text.supportRichText, text.color = 0, 0, false, tint -- Wrap, Truncate
+      return text
+    end
+    local field = area.gameObject:AddComponent(UE.UI.InputField)
+    field.textComponent, field.placeholder = line("Text", { 1, 1, 1, 1 }), line("Placeholder", { 1, 1, 1, 0.4 })
+    field.lineType = options.lines and 2 or options.wrap and 1 or 0 -- MultiLineNewline, MultiLineSubmit, SingleLine
+    field.characterLimit = options.limit or 0
+    field.placeholder.text, field.text = options.hint, options.value or ""
+    if options.done then fields[#fields + 1] = { transform = area.transform, field = field, done = options.done } end
+    return field
   end,
   -- a copy of a button of the game beside it, moved by offset ({ x, y }), running fn instead of what the original does
   clone = function(original, offset, fn)
@@ -628,9 +668,7 @@ phigrospp.ui = {
     while CS.Loading.IsActive or dialogs[1] and dialogs[#dialogs].progress do
       phigrospp.wait(function(back) after(0, back) end)
     end
-    local prefab = UE.Resources.FindObjectsOfTypeAll(il2cpp.typeof(CS.ConfirmationPopup))[0]
-    assert(prefab, "the game's confirmation popup isn't loaded")
-    local go = UE.Object.Instantiate(prefab.gameObject)
+    local go = UE.Object.Instantiate(popup().gameObject)
     local dialog = { transform = go.transform, progress = options.progress }
     UE.Object.Destroy(go:GetComponent(CS.ConfirmationPopup))
     local canvas = phigrospp.find(go.transform, "ContentCanvas")
@@ -684,28 +722,14 @@ phigrospp.ui = {
       end
       height = height + GAP + rows * high
     end
-    -- a text box under the message, the game opens its keyboard when it's tapped
     local field
     if options.input then
       message.alignment = 0 -- UpperLeft
       -- three lines of text, a longer one scrolls inside the box. it ends with the yes button's label, before the
       -- panel's slanted edge
-      local width = subtitle.rect.m_Width - 150
-      local area = phigrospp.ui.rect(subtitle, "phigrospp-dialog-input", { 0, 0 }, { width, INPUT },
-        { 1, 1, 1, 0.1 }, { 0, 0 })
-      area.raycastTarget = true
-      area.gameObject:AddComponent(UE.UI.RectMask2D)
-      local function line(name, tint)
-        local text = phigrospp.ui.text(area.transform, name, message.font, { 24, 20 }, { width - 48, INPUT - 40 },
-          message.fontSize, 0, { 0, 0 }) -- UpperLeft
-        text.horizontalOverflow, text.verticalOverflow, text.supportRichText, text.color = 0, 0, false, tint -- Wrap, Truncate
-        return text
-      end
-      field = area.gameObject:AddComponent(UE.UI.InputField)
-      -- MultiLineNewline or MultiLineSubmit
-      field.textComponent, field.lineType = line("Text", { 1, 1, 1, 1 }), options.lines and 2 or 1
-      local hint = line("Placeholder", { 1, 1, 1, 0.4 })
-      hint.text, field.placeholder, field.text = options.input, hint, options.value or ""
+      field = phigrospp.ui.field(subtitle, "phigrospp-dialog-input", message.font, { 0, INPUT / 2 },
+        { subtitle.rect.m_Width - 150, INPUT }, { hint = options.input, value = options.value, size = message.fontSize,
+          wrap = true, lines = options.lines })
       height = height + GAP + INPUT
     end
     if options.progress then

@@ -4,10 +4,8 @@
 -- one
 
 local kit = phigrospp.ui
-local SLOPE = CS.SettingItemsManager.InverseSlope -- the game's slant: sideways per unit of height
-local ROW, STEP = 88, 104 -- a friend's row, and from a row to the next
 local C = kit.colours
-local WHITE, DIM, FAINT, GOLD, GREEN, RED = C.white, C.dim, C.faint, C.gold, C.green, C.red
+local WHITE, DIM, GOLD, GREEN, RED = C.white, C.dim, C.gold, C.green, C.red
 
 -- F is the mod (init.lua): its friends and what it does with them
 return function(F)
@@ -95,7 +93,11 @@ return function(F)
       end
     end
     if not tag then return end
-    local list, keys = {}, { tostring(F.connected()) .. tostring(F.refused()) }
+    -- what an empty list says, nil while the friends are still to come
+    local why = F.refused() == "banned" and "Friends are closed to your profile until its ban on phigros.tools ends"
+      or not F.connected() and "phigros.tools can't be reached"
+      or F.friends and "Add a friend with their name and number to see when they play" or nil
+    local list, keys = {}, { tostring(why) }
     for _, m in ipairs(not picking and F.challenges or {}) do
       list[#list + 1] = { player = m.player, challenge = m }
       keys[#keys + 1] = ("%s %s %s %s"):format(m.replay, m.player.id, m.player.name, m.player.avatar)
@@ -109,34 +111,19 @@ return function(F)
       end
     end
     part("list", table.concat(keys, "\n"), function(root)
-      if #list == 0 then
-        local why = F.refused() == "banned" and "Friends are closed to your profile until its ban on phigros.tools ends"
-          or not F.connected() and "phigros.tools can't be reached"
-          or F.friends and "Add a friend with their name and number to see when they play" or ""
-        return text(root, { width / 2, V.height / 2 }, 44, why, DIM, 4, { 0.5, 0.5 }) -- MiddleCenter
-      end
-      local rows = kit.list(root, "phigrospp-friends-list", { 0, 180 }, { width, TOP - 264 }, math.floor(width * 0.7))
-      for i, f in ipairs(list) do
-        local y, lit = (i - 1) * STEP, f.online or f.state == "incoming" or f.challenge
-        local shape = kit.bar(rows.rows, "phigrospp-friends-row", { -y * SLOPE, -y }, { rows.width, ROW }, FAINT)
-        local avatar = kit.avatar(shape.transform, "phigrospp-friends-avatar", { 40, ROW / 2 }, 64, f.player.avatar)
-        if not lit then avatar.color = DIM end
-        local name = text(shape.transform, { 128, ROW / 2 }, 40, f.player.name, lit and WHITE or DIM)
-        local left = 138 + name.preferredWidth
-        left = left + text(shape.transform, { left, ROW / 2 }, 30, ("#%04d"):format(f.player.number), DIM).preferredWidth
-        local _, wide = kit.roles(shape.transform, "phigrospp-friends-roles", name.font, { left + 24, ROW / 2 }, 34,
-          f.player.roles)
-        left = left + 24 + wide
-        local says, colour = state(f)
-        text(shape.transform, { rows.width - 48, ROW / 2 }, 30, says, colour, 5, { 1, 0.5 }, rows.width - left - 80) -- MiddleRight
-        V.tappable(shape, function()
+      V.rows(root, { bottom = 180, height = 88, items = (why or #list > 0) and list or nil, empty = why,
+        row = function(row, f, wide)
+          local lit = f.online or f.state == "incoming" or f.challenge
+          local taken = 40 + V.player(row, { 40, 44 }, 64, f.player, lit and WHITE or DIM)
+          local says, colour = state(f)
+          text(row, { wide - 48, 44 }, 30, says, colour, 5, { 1, 0.5 }, wide - taken - 80) -- MiddleRight
+        end,
+        tap = function(f)
           if f.challenge then return answer(f.challenge) end
           if not picking then return tapped(f) end
           picking.done(f)
           S.close()
-        end)
-      end
-      rows.content.sizeDelta = { 0, #list * STEP + 32 }
+        end })
     end)
   end
 
