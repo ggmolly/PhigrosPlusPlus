@@ -13,7 +13,8 @@ local SKIPPED = phigrospp.root .. "/skipped" -- the last version the player skip
 -- the row shown while checking, as high as the game's rows, its line where they write theirs, and its text's size
 local CHECKING_ROW, CHECKING_LINE, CHECKING_FONT = 150, 120, 40
 
-local channel = setting("Updates channel", "Stable", { "Stable", "Beta" })
+local channel = setting("Updates channel", "Stable", { "Stable", "Beta", category = "Updates",
+  hint = "Beta gets new features first" })
 
 -- the version offered, where its release's files are, the game of its app when it needs a newer app, whether it goes
 -- back from a beta, whether its toast waits for the chapter screen, what dismisses that toast, and whether a check is
@@ -103,9 +104,9 @@ row(CHECKING_ROW, function(area, font)
   local left = (area.rect.m_Width - size - gap - label.preferredWidth) / 2 -- MiddleLeft
   ui.spinner(area, "phigrospp-update-spinner", { left + size / 2, CHECKING_LINE }, size)
   label.transform.anchoredPosition = { left + size + gap, CHECKING_LINE }
-end, { shown = function() return checking end })
+end, { category = "Updates", shown = function() return checking end })
 link(function() return ((back and "Go back to" or "Update to") .. " Phigros++ %s"):format(latest) end, offer,
-  { shown = function() return latest ~= nil end })
+  { category = "Updates", shown = function() return latest ~= nil end })
 
 -- nothing waits on the player: the toast opens the popup when tapped, and goes with the chapter screen
 local function announce()

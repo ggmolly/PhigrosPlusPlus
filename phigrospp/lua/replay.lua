@@ -29,7 +29,7 @@ function file.sign(data)
   return data .. identity.public() .. identity.sign(("phigros++ replay v%d"):format(file.header(data).version) .. "\0" .. data)
 end
 
-local record = setting("Record replays", true)
+local record = setting("Record replays", true, { category = "Replays", hint = "Watch your plays again from the song list" })
 
 local level, mode = UE.Object.FindObjectOfType(CS.LevelControl) -- the song a reload comes during, which isn't recorded
 local control = level and level.progressControl -- its ProgressControl, read by hooks the game calls very often

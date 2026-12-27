@@ -23,7 +23,8 @@ local extras = {} -- the buttons mods add after the player's own: { icon, press 
 
 -- a note a replay doesn't hit perfect glows in its judgement's colour from the start, as on phigros.tools
 -- (web/src/player/render.ts): judgements[path][note id] = "good", "bad" or "miss"
-local coloured = setting("Judgement colours in replays", false)
+local coloured = setting("Judgement colours in replays", false, { category = "Replays",
+  hint = "Notes take the colour of how they were hit" })
 local judgements = {}
 local MISSED = { 1, 0.25, 0.25 }
 local GLOWS = { good = { 0.25, 0.5, 1 }, bad = MISSED, miss = MISSED }

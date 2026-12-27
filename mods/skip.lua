@@ -5,7 +5,7 @@ local UE = CS.UnityEngine
 local Screen = UE.Screen
 local kit = phigrospp.ui
 
-local enabled = setting("SKIP button", true)
+local enabled = setting("SKIP button", true, { category = "Between songs" })
 
 local INTRO = 3 -- seconds before the first note that make an intro worth skipping
 local LEAD = 0.3 -- seconds left before the first note shows

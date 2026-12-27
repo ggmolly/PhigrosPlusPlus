@@ -1,7 +1,7 @@
 -- instant restart: the pause menu's Retry and holding the pause button put the song back at its start in place,
 -- without loading the level again (a challenge run starts again from its first song)
 
-local enabled = setting("Instant restart", true)
+local enabled = setting("Instant restart", true, { category = "Between songs" })
 local HOLD = 0.3 -- seconds the pause button is held to restart
 local REACH = 1.9 -- world units (the screen is 10 high) around a finger where a note is too close to restart
 

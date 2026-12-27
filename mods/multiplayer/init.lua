@@ -30,7 +30,7 @@ local ERRORS = {
   elsewhere = { "You joined from another device", "This one left the room." },
 }
 
-local scores = setting("Show the room's scores while playing", true)
+local scores = setting("Show the room's scores while playing", true, { category = "During a song" })
 
 -- me: the player phigros.tools knows this device as, room: the room as the server last sent it, chat: what was said
 -- since joining ({ name =, text = }), picking: its host is away from its screen to pick a chart, waiting: the player

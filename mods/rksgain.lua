@@ -4,7 +4,7 @@
 
 local UE = CS.UnityEngine
 
-local enabled = setting("RKS gain on results", true)
+local enabled = setting("RKS gain on results", true, { category = "Between songs", hint = "What the play added to your RKS" })
 
 -- the number sits on the bar's white box and needs a darker gold than the chip's text
 local AMBER, GOLD, CHIP = { 0.86, 0.6, 0.16 }, { 1, 0.84, 0.5 }, { 0.05, 0.05, 0.07, 0.6 }

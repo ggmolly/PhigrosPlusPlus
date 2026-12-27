@@ -10,9 +10,10 @@ local GC = CS.System.GC
 -- made once every mod has loaded, so they're the last rows of the Phigros++ tab
 local enabled, corner
 on("load", function()
-  enabled = setting("Performance monitor", false)
+  enabled = setting("Performance monitor", false, { category = "Performance",
+    hint = "Frame times, memory and heat over the game" })
   corner = setting("Monitor corner", "bottom left", { "bottom left", "bottom right", "top left", "top right",
-    shown = function() return enabled() end })
+    category = "Performance", shown = function() return enabled() end })
 end)
 
 -- frames in the graph, frames a hitch is longer than, frames between two thread reads

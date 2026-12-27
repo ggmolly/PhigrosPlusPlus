@@ -28,6 +28,37 @@ on("unload", function()
   if il2cpp.alive(covered) then covered.enabled = true end
 end)
 
+-- the header of a section of slanted rows, filling area (as wide as them and kit.HEADER high): its icon on a plate, its
+-- name and a line up to the note or the end of the rows
+kit.HEADER = 130
+local PLATE, PLATE_GAP = { 84, 56 }, 24
+local LINE = 100 - PLATE[2] / 2 -- the height of its middle: the room above the plate parts the sections
+
+function kit.header(area, font, label, icon, note)
+  local slope = CS.SettingItemsManager.InverseSlope
+  local left = (LINE - kit.HEADER) * slope -- where the slant of the rows is at the line
+  local x, right = left, left
+  if icon then
+    local lean = PLATE[2] * slope
+    local plate = kit.bar(area, "phigrospp-header-plate", { left + lean / 2, LINE + PLATE[2] / 2 }, PLATE, WHITE)
+    kit.rect(plate.transform, "icon", { (PLATE[1] - lean) / 2, PLATE[2] / 2 }, { 36, 36 }, { 0, 0, 0, 1 },
+      { 0.5, 0.5 }).sprite = kit.icon(icon)
+    x = x + PLATE[1] + PLATE_GAP
+  end
+  local name = kit.text(area, "phigrospp-header", font, { x, LINE }, { 0, 0 }, 44, 3) -- MiddleLeft
+  name.text = label
+  x = x + name.preferredWidth + PLATE_GAP
+  if note then
+    local text = kit.text(area, "phigrospp-header-note", font, { 0, 0 }, { 0, 0 }, 28, 5, { 1, 0.5 }) -- MiddleRight
+    text.text, text.color = note, DIM
+    local t = text.transform
+    t.anchorMin, t.anchorMax, t.anchoredPosition = { 1, 0 }, { 1, 0 }, { right, LINE }
+    right = right - text.preferredWidth - PLATE_GAP
+  end
+  local line = kit.rect(area, "phigrospp-header-line", { 0, 0 }, { 0, 0 }, { 1, 1, 1, 0.25 }).transform
+  line.anchorMin, line.anchorMax, line.anchoredPosition, line.sizeDelta = { 0, 0 }, { 1, 0 }, { x, LINE }, { right - x, 3 }
+end
+
 -- a checkbox ending at pos, its box before its label, both `size` high: fn runs when either is tapped. returns what
 -- ticks it or not, and how wide it is
 function kit.checkbox(parent, name, font, pos, size, label, checked, fn)
@@ -56,6 +87,126 @@ function kit.choose(title, choices, done)
   return kit.confirm({ title = title, yes = false, grid = { columns = #cells, height = 190, cells = cells },
     done = done and function(value) done(value or nil) end }) or nil
 end
+
+local GAP = 24 -- between a carousel's cards
+local PACE = 12 -- how fast its cards settle, more is faster
+local TAP = 12 -- units a finger may move and still tap
+local FLICK = 0.15 -- seconds a lifted finger's speed carries the cards on for
+local SHADE = 0.55 -- how dark a closed card is
+local SLOPE = CS.SettingItemsManager.InverseSlope
+local carousels = {} -- the one on each area, moved every frame
+
+-- slanted cards side by side like the chapters', the one in the middle open and the others narrow: they follow a
+-- finger, settle on one, and a tap opens a card or, on the open one, runs options.tap(i). options.card(root, i) fills
+-- a card, `width` by the carousel's height, once it comes into sight. options.select(i) runs as another one opens
+function kit.carousel(parent, name, pos, size, options)
+  local count, high = options.count, size[2]
+  local wide, narrow = options.width or high * 1.3, options.narrow or high * 0.25
+  local step, extra = narrow + GAP, wide - narrow
+  local area = kit.rect(parent, name, pos, size, { 0, 0, 0, 0 })
+  local cards, picked, drawn = {}, nil, nil
+  local at = options.at or 1 -- the card in the middle, between two while they move
+  local target, drag, last = at, nil, now()
+
+  -- the middle and the width of a card. the two around the middle share what an open one has more than a narrow one
+  local function span(i)
+    local d = i - at
+    return size[1] / 2 + d * step + extra * math.max(-1, math.min(1, d)) / 2, narrow + extra * math.max(0, 1 - math.abs(d))
+  end
+
+  local function make(i)
+    local shape = kit.bar(area.transform, name .. "-card", { 0, high }, { wide, high }, DARK)
+    shape.gameObject:AddComponent(UE.UI.Mask)
+    local root = kit.group(shape.transform, name .. "-content")
+    options.card(root, i)
+    local shade = kit.rect(root, name .. "-shade", { -high * SLOPE, high / 2 }, { wide + high * SLOPE, high }, { 0, 0, 0, 0 })
+    return { shape = shape.transform, root = root, shade = shade, on = true }
+  end
+
+  local function draw()
+    for i = 1, count do
+      local x, width = span(i)
+      -- two cards more than what shows, a hidden one lets go of its cover and has to load it again
+      local on = math.abs(x - size[1] / 2) < (size[1] + width + high * SLOPE) / 2 + 2 * step
+      local card = cards[i]
+      if on and not card then
+        card = make(i)
+        cards[i] = card
+      end
+      if card and card.on ~= on then
+        card.on = on
+        card.shape.gameObject:SetActive(on)
+      end
+      if on then
+        card.shape.anchoredPosition, card.shape.sizeDelta = { x - width / 2 + high * SLOPE / 2, high }, { width, high }
+        card.root.anchoredPosition = { (width - wide) / 2, 0 }
+        card.shade.color = { 0, 0, 0, SHADE * (wide - width) / extra }
+      end
+    end
+  end
+
+  local carousel = { transform = area.transform }
+  function carousel.go(i) target = math.max(1, math.min(count, i)) end
+  function carousel.at() return picked end
+
+  function carousel.frame()
+    local time = now()
+    if not drag and at ~= target then
+      at = target + (at - target) * math.exp(-PACE * (time - last))
+      if math.abs(at - target) < 0.001 then at = target end
+    end
+    last = time
+    if at == drawn then return end
+    drawn = at
+    draw()
+    local nearest = math.max(1, math.min(count, math.floor(at + 0.5)))
+    if nearest == picked then return end
+    picked = nearest
+    if options.select then options.select(picked) end
+  end
+
+  kit.touch(area, {
+    began = function(x, _, finger)
+      drag = drag or { finger = finger, from = x, at = at, x = x, time = now(), speed = 0 }
+    end,
+    moved = function(x, _, finger)
+      if not drag or drag.finger ~= finger then return end
+      drag.moved = drag.moved or math.abs(x - drag.from) > TAP
+      if not drag.moved then return end
+      local time = now()
+      drag.speed = (x - drag.x) / math.max(time - drag.time, 0.001)
+      drag.x, drag.time = x, time
+      at = math.max(0.7, math.min(count + 0.3, drag.at - (x - drag.from) / (step + extra / 2)))
+    end,
+    ended = function(x, y, finger)
+      if not drag or drag.finger ~= finger then return end
+      local lifted = drag
+      drag = nil
+      if lifted.moved then
+        -- a finger that stopped before lifting carries nothing on
+        local flick = now() - lifted.time < 0.1 and -lifted.speed * FLICK / (step + extra / 2) or 0
+        return carousel.go(math.floor(at + math.max(-1, math.min(1, flick)) + 0.5))
+      end
+      x = x + (high / 2 - y) * SLOPE -- where the slant through the finger crosses the cards' middle
+      for i = 1, count do
+        local middle, width = span(i)
+        if math.abs(x - middle) < width / 2 then
+          if i ~= picked then return carousel.go(i) end
+          return options.tap and options.tap(i)
+        end
+      end
+    end,
+  })
+  carousels[#carousels + 1] = carousel
+  carousel.frame()
+  return carousel
+end
+
+on("update", function()
+  for i = #carousels, 1, -1 do
+    if il2cpp.alive(carousels[i].transform) then carousels[i].frame() else table.remove(carousels, i) end
+  end
+end)
 
 function kit.view(name)
   local V = { height = 1080, left = 60, top = 1080 - 66 } -- where the columns start, and the middle of the top bar

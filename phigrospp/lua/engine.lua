@@ -531,18 +531,21 @@ phigrospp.ui = {
     return shape
   end,
   -- a song's illustration (the game's small one) cut to fill a bar slanted and placed like kit.bar's, the level's own
-  -- when it has one
-  cover = function(parent, name, pos, size, id, level)
+  -- when it has one. sharp shows the game's full one, for a big bar
+  cover = function(parent, name, pos, size, id, level, sharp)
     local s = song(id) -- nil for a song no list has yet, whose loader reads its cover all the same
     local own = s and level and s.charts[level]
     level = own and own.cover and level or s and s.cover or ""
-    local shape = phigrospp.ui.bar(parent, name, pos, size, { 1, 1, 1, 1 })
+    local shape = phigrospp.ui.bar(parent, name, pos, size, phigrospp.ui.colours.dark)
     shape.gameObject:AddComponent(UE.UI.Mask)
     local lean = size[2] * CS.SettingItemsManager.InverseSlope
     local wide = math.max(size[1] + lean, size[2] * COVER)
     local art = phigrospp.ui.place(shape.transform, name .. "-art", UE.UI.Image, { (size[1] - lean) / 2, size[2] / 2 },
       { wide, wide / COVER }, { 0.5, 0.5 })
-    art.gameObject:AddComponent(CS.AddressableImageLoader).Code = CS.IdBuilder.BuildLowResImageId(id, level)
+    local ids = CS.IdBuilder
+    local loader = art.gameObject:AddComponent(CS.AddressableImageLoader)
+    loader.disappearBeforeLoaded = true -- it would be white until then
+    loader.Code = sharp and ids.BuildCoverImageId(id, level) or ids.BuildLowResImageId(id, level)
     return shape
   end,
   -- a screen over a canvas, sliding in over a shade that catches the taps: { transform =, close = }. closed() runs

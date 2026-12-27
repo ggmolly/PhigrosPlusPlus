@@ -34,7 +34,7 @@ local F = phigrospp.chart.fields -- where a line's values are in a frame of its 
 local XYZ, RGBA = {}, {} -- filled for a write to Unity, which copies them
 
 -- charts' shader effects, which slow phones and players sensitive to flashing lights turn off
-local shaded = setting("Chart effects", true)
+local shaded = setting("Chart effects", true, { category = "During a song", hint = "The shaders of fan charts" })
 
 -- the chart being played's extras (the json's keys, its folder and what's worked out of them), from its load to its
 -- level's end

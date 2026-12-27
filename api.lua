@@ -169,6 +169,8 @@ tab's name, `shown =` a function saying whether the row shows.
 ---@class RowOptions
 ---@field tab? string # the tab the row is in, "Phigros++" when not given
 ---@field shown? fun(): boolean # the row shows only while it returns true
+---@field category? string # the header the row goes under (`category`), "Mods" in the Phigros++ tab when not given
+---@field hint? string # a short line under the label of a toggle, a choice, a link or a slider with a step
 
 ---A toggle, a slider or a choice, saved. Returns its getter, which sets it when given a value (as if the player had).
 ---```lua
@@ -187,6 +189,20 @@ tab's name, `shown =` a function saying whether the row shows.
 ---@param options? RowOptions|table # also `{ min, max, step =, unit =, hint = }` for a slider, the values for a choice
 ---@return fun(value?: T): T
 function setting(label, default, options) end
+
+---A header in a tab, over the rows whose `category` is its name, wherever they were made. Headers go in the order
+---they're declared, and one without rows to show is hidden. A category only named by its rows gets a header too, without
+---an icon.
+---```lua
+---category("Look", "eye", { tab = "My mod" })
+---category("Sound", "play", { tab = "My mod", note = "Opus and Ogg" })
+---setting("Big notes", false, { tab = "My mod", category = "Look", hint = "Twice the size" })
+---setting("Louder hits", false, { tab = "My mod", category = "Sound" })
+---```
+---@param name string
+---@param icon? Icon
+---@param options? { tab?: string, note?: string } # the note is written at the header's right end
+function category(name, icon, options) end
 
 ---A button running a function. A label can be a function, the button follows what it returns. `danger` makes the
 ---label red, for what can't be undone.
@@ -807,6 +823,7 @@ function ui.bar(parent, name, pos, size, colour) end
 ---level: given a level, it's that level's.
 ---```lua
 ---ui.cover(row, "my-cover", { 0, 96 }, { 170, 96 }, "Glaciaxion.SunsetRay.0", "IN")
+---ui.cover(root, "my-big-cover", { 200, 900 }, { 900, 600 }, "Glaciaxion.SunsetRay.0", nil, true)
 ---```
 ---@param parent Unity
 ---@param name string
@@ -814,8 +831,39 @@ function ui.bar(parent, name, pos, size, colour) end
 ---@param size Vector
 ---@param id string # the song's id, a custom song's too
 ---@param level? Difficulty
+---@param sharp? boolean # the full illustration instead of the small one, for a big bar
 ---@return LeanPolygon
-function ui.cover(parent, name, pos, size, id, level) end
+function ui.cover(parent, name, pos, size, id, level, sharp) end
+
+---@class CarouselOptions
+---@field count integer
+---@field card fun(root: Unity, i: integer) # fills a card from its bottom left, once it comes into sight
+---@field select? fun(i: integer) # runs when another card opens, the first one too
+---@field tap? fun(i: integer) # runs when the open card is tapped, as a button's function does
+---@field at? integer # the card open at first, 1 when left out
+---@field width? number # an open card's, 1.3 times the height when left out
+---@field narrow? number # a closed card's, a quarter of the height when left out
+
+---Slanted cards side by side like the chapters': the one in the middle is open, the others are narrow. They follow a
+---finger and settle on a card, and a tap on a closed one opens it. `go(i)` opens one, `at()` is the open one.
+---```lua
+---local ids = { "Glaciaxion.SunsetRay.0", "Igallta.SeURa.0" }
+---local carousel = ui.carousel(root, "my-songs", { 0, 600 }, { view.width, 560 }, {
+---  count = #ids,
+---  width = 800,
+---  card = function(card, i) ui.cover(card, "my-cover", { 0, 560 }, { 800, 560 }, ids[i], nil, true) end,
+---  select = function(i) title.text = song(ids[i]).name end,
+---  tap = function(i) phigrospp.play(ids[i], "HD") end,
+---})
+---carousel.go(2)
+---```
+---@param parent Unity
+---@param name string
+---@param pos Vector
+---@param size Vector
+---@param options CarouselOptions
+---@return { transform: Unity, go: fun(i: integer), at: fun(): integer }
+function ui.carousel(parent, name, pos, size, options) end
 
 ---A screen sliding in over a canvas and its shade.
 ---```lua
@@ -1009,6 +1057,33 @@ function ui.toasted(x, y) end
 ---@param key string
 ---@return Image
 function ui.avatar(parent, name, pos, size, key) end
+
+---The header `category` draws, for a tab or a screen drawing its own rows. It fills `area`, as wide as the slanted rows
+---under it and `ui.HEADER` high.
+---```lua
+---local area = ui.rect(list.rows, "my-header", { 0, 0 }, { list.width, ui.HEADER }, { 0, 0, 0, 0 }, { 0, 1 }).transform
+---ui.header(area, font, "Songs", "play", "12 of them")
+---```
+---@param area Unity
+---@param font Unity
+---@param label string
+---@param icon? Icon
+---@param note? string # written at its right end
+function ui.header(area, font, label, icon, note) end
+
+---The tags of a player's roles (`player.roles` in what phigros.tools answers), which look as the site says, from the
+---middle of their left side. Returns what holds them, nil for a player without any, and how wide they are.
+---```lua
+---local tags, width = ui.roles(row, "my-roles", font, { 300, 48 }, 34, { "supporter" })
+---```
+---@param parent Unity
+---@param name string
+---@param font Unity
+---@param pos Vector
+---@param size number # how high they are
+---@param roles? string[]
+---@return Transform?, number
+function ui.roles(parent, name, font, pos, size, roles) end
 
 ---A list scrolling like the game's: bars `width` wide go in `list.rows` at `{ -y * slope, -y }`,
 ---`list.content.sizeDelta`'s y is their height. Without a width it's upright: what's put in rows scrolls straight

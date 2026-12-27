@@ -1,9 +1,9 @@
 -- setting(label, default, options), button(label, fn, options), link(label, fn, options), progress(fn, options) and
 -- row(height, draw, options) for mods, in a tab of the game settings. a setting is a toggle, a slider with a { min, max }
 -- range or a choice with a list, its value saved in settings.lua under its mod's name and label. options.tab is the tab
--- of a row, options.shown shows it only while shown() is true, as tab(name, shown) does for a tab. tab(name, shown,
--- draw) is a tab drawing its page itself. a tab named like one of the game's own pages (PAGES) puts its rows into that
--- page
+-- of a row, options.category the header it goes under, options.hint a line under its label, options.shown shows it only
+-- while shown() is true, as tab(name, shown) does for a tab. tab(name, shown, draw) is a tab drawing its page itself.
+-- a tab named like one of the game's own pages (PAGES) puts its rows into that page
 
 local UE = CS.UnityEngine
 local PATH = phigrospp.root .. "/settings.lua"
@@ -12,6 +12,7 @@ local REOPEN = TAG .. "tab" -- the value keeping the tab that was open through a
 local INSET = 72 -- how far right of where the game puts a list a tab's rows go, to sit in the middle of the panel
 local PAGE_INSET = 52 -- how far in from both ends rows put in a game's page go, to line up with what's above them
 local LANGUAGES = { "chinese", "chineseTraditional", "english", "japanese", "korean" }
+local MAIN, OTHERS = "Phigros++", "Mods" -- the tab of rows naming none, and the category there of those naming none
 
 local chunk = loadfile(PATH, "t", {})
 local values, tabs, taken = chunk and chunk() or {}, {}, {}
@@ -50,11 +51,30 @@ local built -- what was shown when it was last built: each tab's name and the pl
 
 local function newTab(name)
   if not tabs[name] then
-    tabs[name] = {}
+    tabs[name] = { categories = {} }
     table.insert(tabs, name)
   end
   return tabs[name]
 end
+
+-- a header of a tab, over the rows naming it wherever they were made. headers go in the order they're declared, one
+-- only named by its rows comes when the first of them does. options.note is written at its right end
+function category(name, icon, options)
+  options = options or {}
+  local categories = newTab(options.tab or MAIN).categories
+  for _, c in ipairs(categories) do
+    if c.name == name then return end
+  end
+  categories[#categories + 1] = { name = name, icon = icon, note = options.note }
+end
+
+category("Updates", "badge-check", { note = phigrospp.version })
+category("During a song", "play")
+category("Between songs", "fast-forward")
+category("Replays", "rewind")
+category("Friends", "users")
+category("Performance", "clock")
+category(OTHERS, "star")
 
 local made = {} -- the file that made each setting or button and the tab it's in, to find a mod's tab
 
@@ -67,13 +87,15 @@ end
 -- a row of a tab: its label (a function for one that changes) and kind, with key naming a string label in its mod
 local function register(label, options, entry)
   local source = debug.getinfo(3, "S").source
-  entry.label, entry.shown = label, options.shown
+  entry.label, entry.shown, entry.hint = label, options.shown, options.hint
   if type(label) == "string" then
     entry.key = owner(source) .. "/" .. label
     if taken[entry.key] then error(("%q is already a setting or button"):format(label), 3) end
     taken[entry.key] = true
   end
-  local tab = options.tab or "Phigros++"
+  local tab = options.tab or MAIN
+  entry.category = options.category or tab == MAIN and OTHERS or nil
+  if entry.category then category(entry.category, nil, { tab = tab }) end
   made[#made + 1] = { source = source, tab = tab }
   table.insert(newTab(tab), entry)
   return entry
@@ -236,9 +258,23 @@ local function drawBar(fn, b)
   b.width = width
 end
 
+local HINT, HINT_DROP = 28, 4 -- a hint's font size, and how far under the label's box it starts
+
+-- a toggle row, its hint in the room the game leaves under it
+local function toggleRow(manager, entry, value)
+  local item = manager:AddToggle(title(entry), value, {})
+  if entry.hint then
+    local name = item.title
+    local hint = phigrospp.ui.text(name.transform, TAG .. "hint", name.font, { 0, -HINT_DROP }, { 0, 0 }, HINT, 0,
+      { 0, 1 }) -- UpperLeft
+    hint.text, hint.color = entry.hint, phigrospp.ui.colours.dim
+  end
+  return item
+end
+
 -- a toggle row with the arrow button of the game's Misc page in place of its toggle
 local function linkRow(manager, entry, fn)
-  local item = manager:AddToggle(title(entry), false, {})
+  local item = toggleRow(manager, entry, false)
   local toggle = item.toggle.transform
   local arrow = UE.Object.Instantiate(added.screen.audioFixText.transform.parent:Find("Button").gameObject,
     item.transform, false).transform
@@ -393,7 +429,7 @@ local function addItem(manager, kind)
   end
   if kind.type == "link" then return linkRow(manager, kind, kind.fn) end
   if kind.type == "toggle" then
-    local item = manager:AddToggle(title(kind), value, {})
+    local item = toggleRow(manager, kind, value)
     local toggle = item.toggle
     return item, function() return toggle.m_IsOn end
   end
@@ -409,6 +445,36 @@ local function addItem(manager, kind)
   if kind.danger then item.title.color = phigrospp.ui.danger end
   phigrospp.click(item.button, kind.fn)
   return item, false
+end
+
+-- a tab's rows by category, each one's under its header, which shows while any of them does
+local function ordered(t)
+  local sorted = {}
+  local function gather(name)
+    local rows, always = {}, false
+    for _, entry in ipairs(t) do
+      if entry.category == name then
+        rows[#rows + 1], always = entry, always or not entry.shown
+      end
+    end
+    return rows, always
+  end
+  local function append(rows) table.move(rows, 1, #rows, #sorted + 1, sorted) end
+  append((gather(nil)))
+  for _, c in ipairs(t.categories) do
+    local rows, always = gather(c.name)
+    if #rows > 0 then
+      sorted[#sorted + 1] = { type = "row", height = phigrospp.ui.HEADER,
+        label = function(area, font) phigrospp.ui.header(area, font, c.name, c.icon, c.note) end,
+        shown = not always and function()
+          for _, entry in ipairs(rows) do
+            if entry.shown() then return true end
+          end
+        end or nil }
+      append(rows)
+    end
+  end
+  return sorted
 end
 
 -- the first n entries of a C# array followed by `extra`, as a lua list (which becomes a new array when set)
@@ -433,7 +499,7 @@ local function list(screen, viewport, content, holder, name, index)
   manager.buttonPrefab, manager.sliderPrefab, manager.togglePrefab = gameplay.buttonPrefab, gameplay.sliderPrefab,
       gameplay.togglePrefab
   local rows, items = {}, {}
-  for _, entry in ipairs(tabs[name]) do
+  for _, entry in ipairs(ordered(tabs[name])) do
     local item, follows = addItem(manager, entry)
     local row = entry.shown and { item = item.gameObject, shown = entry.shown, on = entry.shown() and true or false }
     if row then
@@ -454,10 +520,9 @@ end
 local PAGES = { Profile = { index = 1, above = "Account" } } -- above the cloud save login
 local PAGE_GAP = 50 -- the space the Profile page leaves between its blocks
 
--- the blocks of a page sit on its slant, each one moved sideways by its height times the slope
-local function shift(block, dy, at)
-  at = at or block.anchoredPosition
-  block.anchoredPosition = { at.x + dy * CS.SettingItemsManager.InverseSlope, at.y + dy }
+-- puts a block of a page below its home (where the game has it), on the page's slant
+local function lower(block, home, by)
+  block.anchoredPosition = { home.x - by * CS.SettingItemsManager.InverseSlope, home.y - by }
 end
 
 -- lays a page's rows out as the game does (which places their holder anew each time), then brings both their ends in
@@ -488,15 +553,15 @@ local function addPage(screen, name)
   local manager, rows = list(screen, box, box, holder, name, page.index)
   arrange(manager, holder)
   local grown = box.sizeDelta.y + PAGE_GAP
-  local moved, at = {}, {}
+  local moved, homes = {}, {}
   for i = above:GetSiblingIndex(), blocks.childCount - 2 do -- the box is the last child
-    moved[#moved + 1] = blocks:GetChild(i)
-    shift(moved[#moved], -grown)
-    at[#moved] = moved[#moved].anchoredPosition.y
+    local block = blocks:GetChild(i)
+    moved[#moved + 1], homes[#homes + 1] = block, block.anchoredPosition
+    lower(block, homes[#homes], grown)
   end
   content.sizeDelta = { content.sizeDelta.x, content.sizeDelta.y + grown }
   added.pages[#added.pages + 1] = { box = box, content = content, blocks = blocks, grown = grown, moved = moved,
-    scroll = scroll, scrolled = scroll.enabled, manager = manager, at = at, holder = holder, index = page.index,
+    scroll = scroll, scrolled = scroll.enabled, manager = manager, homes = homes, holder = holder, index = page.index,
     group = screen.frameAnimators[page.index]:GetComponent(UE.CanvasGroup), slope = CS.SettingItemsManager.InverseSlope }
   rows.page = added.pages[#added.pages]
   scroll.enabled = true
@@ -525,10 +590,7 @@ local function refresh(rows)
   end
   arrange(page.manager, page.holder)
   local grown = page.box.sizeDelta.y + PAGE_GAP
-  for i, block in ipairs(page.moved) do
-    shift(block, page.grown - grown)
-    page.at[i] = block.anchoredPosition.y
-  end
+  for i, block in ipairs(page.moved) do lower(block, page.homes[i], grown) end
   page.content.sizeDelta = { page.content.sizeDelta.x, page.content.sizeDelta.y + grown - page.grown }
   page.grown = grown
 end
@@ -709,7 +771,8 @@ end
 local function remove()
   for _, page in ipairs(added.pages) do
     UE.Object.DestroyImmediate(page.box.gameObject)
-    for _, block in ipairs(page.moved) do shift(block, page.grown) end
+    -- a closed page's may be home already, put back by its animator
+    for i, block in ipairs(page.moved) do block.anchoredPosition = page.homes[i] end
     page.content.sizeDelta = { page.content.sizeDelta.x, page.content.sizeDelta.y - page.grown }
     page.content.anchoredPosition, page.blocks.anchoredPosition = { 0, 0 }, { 0, 0 }
     page.scroll.enabled = page.scrolled
@@ -735,10 +798,10 @@ local function slant(page)
   -- and the rows take the place of the block they go above. a position read back is the written one rounded
   for i, block in ipairs(page.moved) do
     local at = block.anchoredPosition
-    if math.abs(at.y - page.at[i]) > 1 then
+    if math.abs(at.y - (page.homes[i].y - page.grown)) > 1 then
       if i == 1 then page.box.anchoredPosition = { 0, at.y } end
-      shift(block, -page.grown, at)
-      page.at[i] = at.y - page.grown
+      page.homes[i] = at
+      lower(block, at, page.grown)
     end
   end
 end

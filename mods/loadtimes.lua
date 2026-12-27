@@ -1,6 +1,7 @@
 -- removes the artificial delays around loading
 
-local enabled = setting("Reduce load times", false)
+local enabled = setting("Reduce load times", false, { category = "Performance",
+  hint = "Skips the waits the game adds around loading" })
 
 -- a coroutine yielding null instead of a WaitForSeconds resumes on the next frame, skipped(owner) runs after
 local function skipWaits(coroutine, skipped)

@@ -83,11 +83,12 @@ local function countsLine(label)
   return line
 end
 
-local showGrade = setting("Grade preview", true)
-local showAccuracy = setting("Accuracy", true)
-local showBar = setting("Timing bar", true)
-local showCounts = setting("Judgement counts", false)
-local barSize = setting("Timing bar size", 1.0, { 0.5, 2, step = 0.25, unit = "x", shown = showBar })
+local PLAYING = "During a song"
+local showGrade = setting("Grade preview", true, { category = PLAYING, hint = "The grade your score is heading to" })
+local showAccuracy = setting("Accuracy", true, { category = PLAYING })
+local showCounts = setting("Judgement counts", false, { category = PLAYING, hint = "How many Perfect, Good, Bad and Miss" })
+local showBar = setting("Timing bar", true, { category = PLAYING, hint = "How early or late each of your taps is" })
+local barSize = setting("Timing bar size", 1.0, { 0.5, 2, step = 0.25, unit = "x", shown = showBar, category = PLAYING })
 local hud
 local pending = {} -- the hits since the last frame, by pairs: kind, ms
 local judged = true -- a judgement since the last frame, so the accuracy and grade can change
