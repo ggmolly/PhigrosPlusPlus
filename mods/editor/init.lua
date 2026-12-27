@@ -218,7 +218,7 @@ local function tapped(doc)
     { icon = "play", label = "Open", colour = C.green, value = open },
     { icon = "pencil", label = "Details", colour = C.white, value = details },
     { icon = "eye", label = "Cover", colour = C.white, value = cover },
-    { icon = "square", label = "Duplicate", colour = C.white, value = function(d)
+    { icon = "copy", label = "Duplicate", colour = C.white, value = function(d)
       P.duplicate(current(d))
       refresh()
     end },

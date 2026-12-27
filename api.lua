@@ -18,7 +18,7 @@ the latest `api.lua` into a mod made before.
 ---@alias Colour number[]
 ---`{ x, y }`
 ---@alias Vector number[]
----@alias Icon "arrow-left"|"badge-check"|"check"|"clock"|"crown"|"eye"|"fast-forward"|"lock"|"pause"|"pencil"|"play"|"rewind"|"send"|"skip-back"|"skip-forward"|"square"|"square-check"|"star"|"trash-2"|"trophy"|"user-plus"|"users"|"x"|string
+---@alias Icon "arrow-left"|"badge-check"|"check"|"chevron-down"|"chevron-left"|"chevron-right"|"chevron-up"|"clock"|"cloud"|"copy"|"crown"|"download"|"eye"|"eye-off"|"fast-forward"|"globe"|"layers"|"loader-circle"|"lock"|"menu"|"minus"|"pause"|"pencil"|"play"|"plus"|"redo-2"|"refresh-cw"|"rewind"|"scissors"|"search"|"send"|"skip-back"|"skip-forward"|"square"|"square-check"|"star"|"trash-2"|"trophy"|"undo-2"|"user-plus"|"users"|"x"|string
 ---A Unity or game object, used with its C# fields and methods.
 ---@alias Unity any
 ---@alias Sprite Unity

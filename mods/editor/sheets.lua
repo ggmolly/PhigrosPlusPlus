@@ -8,7 +8,6 @@ local TPB = editor.TPB
 local Sh = {}
 
 local TYPES = { { "Tap", 1 }, { "Drag", 2 }, { "Hold", 3 }, { "Flick", 4 } }
--- lucide's circle and circle-dot, a choice and the one chosen
 -- the parts of the screen a line can carry, as Phira names them
 local UI = { { "None", "" }, { "Pause", "pause" }, { "Combo number", "combonumber" }, { "Combo", "combo" },
   { "Score", "score" }, { "Progress bar", "bar" }, { "Song name", "name" }, { "Level", "level" } }

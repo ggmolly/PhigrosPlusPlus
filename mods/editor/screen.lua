@@ -232,26 +232,26 @@ local ACTIONS = {
   notes = {
     { { icon = "trash-2" }, remove },
     { { icon = "copy" }, copy },
-    { { icon = "cut" }, function() copy() remove() end },
+    { { icon = "scissors" }, function() copy() remove() end },
     { "Flip", onSelection("Flip", editor.flipSide) },
     { "Mirror", onSelection("Mirror", editor.mirror) },
     { "Twin", onSelection("Twin", editor.twin) },
     { "Fill", fill },
     { "Snap", onSelection("Snap", function(d, ids) return editor.quantize(d, ids, ed.divisor) end) },
     { "Edit", edit },
-    { { icon = "left" }, across(-1) },
-    { { icon = "right" }, across(1) },
-    { { icon = "down" }, shift(-1) },
-    { { icon = "up" }, shift(1) },
+    { { icon = "chevron-left" }, across(-1) },
+    { { icon = "chevron-right" }, across(1) },
+    { { icon = "chevron-down" }, shift(-1) },
+    { { icon = "chevron-up" }, shift(1) },
   },
   events = {
     { { icon = "trash-2" }, remove },
     { { icon = "copy" }, copy },
-    { { icon = "cut" }, function() copy() remove() end },
+    { { icon = "scissors" }, function() copy() remove() end },
     { "Snap", onSelection("Snap", function(d, ids) return editor.quantize(d, ids, ed.divisor) end) },
     { "Edit", edit },
-    { { icon = "down" }, shift(-1) },
-    { { icon = "up" }, shift(1) },
+    { { icon = "chevron-down" }, shift(-1) },
+    { { icon = "chevron-up" }, shift(1) },
   },
 }
 
@@ -655,8 +655,8 @@ local function build()
   top(140, "Test", test)
   ed.rateButton = top(130, "100%", function() ed.link.transport({ rate = W.cycle(RATES, want.rate) }) end)
   ed.play = top(110, { icon = "play" }, play)
-  ed.redo = top(110, { icon = "redo" }, function() step(1) end)
-  ed.undo = top(110, { icon = "undo" }, function() step(-1) end)
+  ed.redo = top(110, { icon = "redo-2" }, function() step(1) end)
+  ed.undo = top(110, { icon = "undo-2" }, function() step(-1) end)
   ed.pair = top(240, "Pair", function() Pair.open(canvas, width, ed.font, ed.link) end)
   top(110, { icon = "menu" }, menu)
   ed.modeButton = top(150, "Events", function()
@@ -712,9 +712,9 @@ local function build()
   kit.rect(canvas, "editor-column", { c.x, 0 }, { c.w, c.top }, BAR, { 0, 0 })
   local size = 76
   local by = c.top - size / 2 - 8
-  W.button(canvas, c.x + 8, by, size, size, { icon = "left" }, nextLine(-1))
+  W.button(canvas, c.x + 8, by, size, size, { icon = "chevron-left" }, nextLine(-1))
   ed.lineButton = W.button(canvas, c.x + size + 16, by, c.w - 2 * size - 40, size, "Line", lineMenu)
-  W.button(canvas, c.x + c.w - size - 8, by, size, size, { icon = "right" }, nextLine(1))
+  W.button(canvas, c.x + c.w - size - 8, by, size, size, { icon = "chevron-right" }, nextLine(1))
   local l = { w = c.w - 16, h = c.top - 108 }
   l.ux = l.w / (2 * SPAN)
   local box = kit.rect(canvas, "editor-lane", { c.x + 8, 8 }, { l.w, l.h }, PANEL, { 0, 0 })

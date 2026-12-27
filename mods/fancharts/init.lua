@@ -14,16 +14,6 @@ local THUMB = 180 -- how wide a row's thumbnail is
 local CODE = "FanCharts"
 local PHIRA = 3 -- in S.SOURCES
 local COVER = L.dir("phizone") .. "cover.jpg" -- the mod's, copied out of the bundle, whose paths File.Exists can't see
--- lucide's search, download, refresh-cw, globe and layers
-local SEARCH = [[<circle cx="11" cy="11" r="8" /><path d="m21 21-4.34-4.34" />]]
-local DOWNLOAD = [[<path d="M12 15V3" /><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><path d="m7 10 5 5 5-5" />]]
-local UPDATE = [[<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8" /><path d="M21 3v5h-5" />
-  <path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16" /><path d="M8 16H3v5" />]]
-local GLOBE = [[<circle cx="12" cy="12" r="10" /><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20" />
-  <path d="M2 12h20" />]]
-local LAYERS = [[<path d="M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z" />
-  <path d="M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12" />
-  <path d="M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17" />]]
 
 if not CS.System.IO.File.Exists(COVER) then phigrospp.write(COVER, phigrospp.read(phigrospp.dir() .. "cover.jpg")) end
 
@@ -183,7 +173,7 @@ end
 local function tapped(chart)
   local mine, choices = have[chart.key], {}
   if not mine or not current(mine, chart) then
-    choices[1] = { icon = mine and UPDATE or DOWNLOAD, label = mine and "Update" or "Download", colour = C.green,
+    choices[1] = { icon = mine and "refresh-cw" or "download", label = mine and "Update" or "Download", colour = C.green,
       value = download }
   end
   if mine then
@@ -285,7 +275,7 @@ end
 
 local function edit()
   local before = summary()
-  local cells = { asking(SEARCH, "Title", "title"), asking("users", "Charter", "charter"),
+  local cells = { asking("search", "Title", "title"), asking("users", "Charter", "charter"),
     asking("pencil", "Min difficulty", "min", true), asking("pencil", "Max difficulty", "max", true),
     { icon = kit.icon("badge-check"), label = "Ranked only", colour = C.gold, on = function() return filters.ranked end,
       note = function() return "" end, tap = function() filters.ranked = not filters.ranked end } }
@@ -299,8 +289,8 @@ local function edit()
   cells[#cells + 1] = cycling("star", "Sort", "sort", sorts, sortable)
   cells[#cells + 1] = cycling("eye", "Show", "show", S.SHOWS)
   -- a division other than Regular lists Phira's charts alone, as another source lists the regular ones
-  local division = cycling(LAYERS, "Division", "division", S.DIVISIONS)
-  local source = cycling(GLOBE, "Source", "source", S.SOURCES)
+  local division = cycling("layers", "Division", "division", S.DIVISIONS)
+  local source = cycling("globe", "Source", "source", S.SOURCES)
   local divide, pick = division.tap, source.tap
   function division.tap()
     divide()
@@ -361,9 +351,9 @@ local function retime()
 end
 
 on("scene", function(name)
-  if name == "ChapterSelector" then kit.shortcut(SEARCH, browse) end
+  if name == "ChapterSelector" then kit.shortcut("search", browse) end
   if name ~= "SongSelector" or CS.GameInformation.nowChapterCode ~= CODE then return end
-  kit.barButton(SEARCH, "Search", browse)
+  kit.barButton("search", "Search", browse)
   -- a chart deleted from the browser over the song list is still in it
   local function offset()
     local chart = have[phigrospp.selected()]
