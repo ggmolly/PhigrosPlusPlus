@@ -492,12 +492,12 @@ local function anew(t)
   emit("restart")
 end
 
--- puts the song being played back at its start in place, but a play chapter 9's story locked: what locked it only
--- forgets when the level loads again
+-- puts the song being played back at its start in place, but a play chapter 9's story locked or whose song has ended:
+-- what locked it and the game's countdown to the result screen only go when the level loads again
 function phigrospp.restart()
   if nonstop or over and not replaying() then return false end
   if stage.progressControl._inChallengeMode and not replaying() then return restartRun() end
-  if (scorer.comboBlocked or scorer.scoreFrozen) and not replaying() then
+  if (scorer.comboBlocked or scorer.scoreFrozen or stage.levelInformation.levelOver) and not replaying() then
     stage.progressControl.pauseBar:SetActive(false) -- open, mods/restart.lua takes this for its Retry
     CS.UnityEngine.SceneManagement.SceneManager.LoadScene("Level")
     return true
