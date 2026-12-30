@@ -15,6 +15,12 @@ jobs:
         with:
           submodules: recursive
       - uses: cachix/install-nix-action@v31
+      # codeberg, where zig's packages are, is often down. a tag only finds what a run on main kept: start one there
+      # when a build.zig.zon changes
+      - uses: actions/cache@v6
+        with:
+          path: ~/.cache/zig/p
+          key: zig-${{ hashFiles('build.zig.zon', 'vendor/coo/build.zig.zon') }}
       - run: nix-shell --run 'make ios'
       - run: sha256sum build/phigrospp.ios
       - uses: actions/upload-artifact@v4
