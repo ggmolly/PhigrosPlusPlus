@@ -49,7 +49,9 @@ $(SPLIT): $(LIB) $(DISCORD_DEX) scripts/build-apk.sh scripts/patch_libmain.py sc
 # what patches the game's ipa, on phigros.tools too: the library for each ios game of phigrospp/GAMES and the names
 # the sources may hook. no game file goes in, so CI builds the same (.github/workflows/ios.yml)
 ios: $(IOS)
-HOOKED := $(wildcard phigrospp/*.c phigrospp/*.zig phigrospp/lua/*.lua phigrospp/samuelle/*.lua mods/*.lua mods/*/*.lua)
+# mods/taptap.lua hooks nothing, but the classes it calls would count as hooks older patches don't have
+HOOKED := $(filter-out mods/taptap.lua,$(wildcard phigrospp/*.c phigrospp/*.zig phigrospp/lua/*.lua \
+	phigrospp/samuelle/*.lua mods/*.lua mods/*/*.lua))
 $(IOS): $(SOURCES) $(DEX) scripts/build-ios.ts
 	node scripts/build-ios.ts $@ $(HOOKED)
 

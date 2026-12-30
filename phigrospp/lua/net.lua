@@ -114,6 +114,12 @@ local function done(task)
   if state & FAILED ~= 0 then return false end
 end
 
+-- the result of a .NET task once it ran, nil when it failed, from a coroutine
+function phigrospp.await(task)
+  while done(task) == nil do phigrospp.wait(function(back) after(0, back) end) end
+  return done(task) and task.m_result or nil
+end
+
 local function tell(s, event, ...)
   local ok, err = xpcall(s.handlers[event], phigrospp.fault, ...)
   if not ok then print(("socket %s failed: %s"):format(event, err)) end

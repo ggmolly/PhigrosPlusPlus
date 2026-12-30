@@ -42,13 +42,43 @@ local function copy()
   again()
 end
 
+local frame -- the Profile page's, once it was opened
+
+-- logs in to TapTap, then the page shows what it does after the game's own login
+local function logIn()
+  local user = require("taptap")()
+  if user and frame and il2cpp.alive(frame) then
+    frame.notLoginPanel:SetActive(false)
+    frame.loggedInPanel:SetActive(true)
+    frame.userIdText.text = "ID: " .. user:get_Item("shortId")
+    frame.setting:RefreshDeleteAccountButtonState()
+  end
+  return user
+end
+
+-- the page's own button logs in this way too
+local function take(self)
+  frame = self
+  frame.loginButton.onClick = UE.UI.Button.ButtonClickedEvent()
+  phigrospp.click(frame.loginButton, logIn)
+end
+
+if TAPTAP then
+  hook(CS.StatsFrameController, "Start", { after = take })
+  on("load", function()
+    local open = UE.Object.FindObjectOfType(CS.StatsFrameController)
+    if open then take(open) end
+  end)
+end
+
 local function taptap()
-  if ui.confirm({ title = "Bring your save over with TapTap", yes = "Open Profile", no = "Not now",
+  if ui.confirm({ title = "Bring your save over with TapTap", yes = "Log in", no = "Not now",
         message = "1. Update Phigros, open its Settings, then Profile. Log in with TapTap and tap Sync Now.\n"
-          .. "2. In Phigros++, log in on the same page with the same account, tap Sync Now and choose Cloud Save.\n"
+          .. "2. Log in here with the same account, then tap Sync Now and choose Cloud Save.\n"
           .. "It takes a Chinese TapTap account (taptap.cn), made from your phone number on the login page, which is in "
-          .. "Chinese. Global accounts no longer work." }) then
+          .. "Chinese. Global accounts no longer work." }) and logIn() then
     phigrospp.openTab("Profile")
+    toast("Logged in: tap Sync Now, then choose Cloud Save")
   end
 end
 
