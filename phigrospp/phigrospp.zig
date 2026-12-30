@@ -1532,7 +1532,6 @@ fn load_mods(bundle: Bundle, dev: bool) void {
         _ = std.c.closedir(d);
     }
     const own = count;
-    samuelle.reset(std.mem.sliceTo(&root, 0));
     var files = bundle;
     var file: [*]const u8 = undefined;
     var file_size: usize = 0;
@@ -1589,6 +1588,7 @@ fn load() void {
     open_gif(L);
     open_platform(L);
     samuelle.open(L);
+    samuelle.reset(std.mem.sliceTo(&root, 0));
     const bundle = open_bundle(L, @ptrCast(&root), dev);
     c.lua_setglobal(L, "phigrospp");
 
