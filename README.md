@@ -39,8 +39,9 @@
 ## Install
 
 On Android, [the installer](https://github.com/ggmolly/PhigrosPlusPlus-Installer/releases/latest) patches the Phigros
-from the Play Store into Phigros++. On iPhone and iPad, [phigros.tools](https://phigros.tools/phigrospp?device=ios)
-patches a decrypted IPA in your browser.
+from the Play Store into Phigros++. On a jailbroken iPhone or iPad, [its own installer](https://apt.phigros.tools) does
+it from Sileo or Zebra, and without a jailbreak [phigros.tools](https://phigros.tools/phigrospp?device=ios) patches a
+decrypted IPA in your browser.
 
 ## Build
 
