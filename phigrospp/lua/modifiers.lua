@@ -36,7 +36,7 @@ phigrospp.modifiers = {
   -- the modifiers the player picked as their bits, which the next song started from the song list plays with. given
   -- some, they're picked instead
   pick = function(mask)
-    picks = mask or picks
+    picks = mask and assert(math.tointeger(mask), "the modifiers are an integer") or picks
     return picks
   end,
   -- the modifiers of the song loading, played or on its result screen, and its seed: a watched replay's are its own

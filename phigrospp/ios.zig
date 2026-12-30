@@ -23,6 +23,10 @@ extern fn CFStringCreateWithCString(allocator: ?*anyopaque, text: [*:0]const u8,
 extern fn CFStringGetCString(string: ?*anyopaque, buffer: [*]u8, size: isize, encoding: u32) u8;
 extern fn CFURLGetString(url: ?*anyopaque) ?*anyopaque;
 extern fn CFDictionaryGetValue(dictionary: ?*anyopaque, key: ?*anyopaque) ?*anyopaque;
+extern fn CFBundleGetMainBundle() ?*anyopaque;
+extern fn CFBundleGetValueForInfoDictionaryKey(bundle: ?*anyopaque, key: ?*anyopaque) ?*anyopaque;
+extern fn l_prompt(L: ?*State) callconv(.c) c_int; // prompt.m
+extern fn l_prompted(L: ?*State) callconv(.c) c_int;
 extern fn CFNotificationCenterGetLocalCenter() ?*anyopaque;
 extern fn CFNotificationCenterAddObserver(center: ?*anyopaque, observer: ?*anyopaque, callback: *const fn (?*anyopaque, ?*anyopaque, ?*anyopaque, ?*anyopaque, ?*anyopaque) callconv(.c) void, name: ?*anyopaque, object: ?*anyopaque, suspension: isize) void;
 extern const kSecClass: ?*anyopaque;
@@ -34,7 +38,8 @@ extern const kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly: ?*anyopaque;
 extern const kSecValueData: ?*anyopaque;
 extern const kSecReturnData: ?*anyopaque;
 extern const kCFBooleanTrue: ?*anyopaque;
-const found_il2cpp = @import("phigrospp.zig").found_il2cpp;
+const phigrospp = @import("phigrospp.zig");
+const found_il2cpp = phigrospp.found_il2cpp;
 const open_effects = @import("effects.zig").open_effects;
 const open_discord = @import("discord.zig").open_discord;
 const swizzle_present = @import("metal.zig").swizzle_present;
@@ -134,7 +139,8 @@ fn stub_of(code: [*]const u32) ?[*]const u32 {
 }
 
 pub fn hook_code(code: ?*anyopaque, replace: ?*anyopaque, original: ?*?*anyopaque) c_int {
-    const stub = stub_of(@ptrCast(@alignCast(code.?))) orelse return if (jit) DobbyHook(code, replace, original) else -1;
+    const stub = stub_of(@ptrCast(@alignCast(code.?))) orelse
+        return if (jit and phigrospp.long_enough(code)) DobbyHook(code, replace, original) else -1;
     const page: u64 = (stub[0] >> 29 & 3) | (stub[0] >> 5 & 0x7FFFF) << 2;
     const slot = (@intFromPtr(stub) & ~@as(usize, 0xFFF)) +% @as(usize, @bitCast(@as(i64, @bitCast(page << 43)) >> 31)) +%
         (stub[1] >> 10 & 0xFFF) * 8;
@@ -322,6 +328,13 @@ fn l_device_id(L: ?*State) callconv(.c) c_int {
     return 1;
 }
 
+/// whether the app is a developer's: `make ipa` says so in its Info.plist, phigros.tools never does
+pub fn developing() bool {
+    const key = CFStringCreateWithCString(null, "PhigrosppDev", kCFStringEncodingUTF8);
+    defer CFRelease(key);
+    return CFBundleGetValueForInfoDictionaryKey(CFBundleGetMainBundle(), key) != null;
+}
+
 pub fn open_platform(L: ?*State) void {
     open_effects(L);
     open_discord(L);
@@ -336,4 +349,8 @@ pub fn open_platform(L: ?*State) void {
     c.lua_setfield(L, -2, "webp");
     c.lua_pushcclosure(L, l_device_id, 0);
     c.lua_setfield(L, -2, "deviceId");
+    c.lua_pushcclosure(L, l_prompt, 0);
+    c.lua_setfield(L, -2, "prompt");
+    c.lua_pushcclosure(L, l_prompted, 0);
+    c.lua_setfield(L, -2, "prompted");
 }

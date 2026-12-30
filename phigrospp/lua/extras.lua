@@ -51,6 +51,12 @@ local stage, out, seen, framed
 -- all perfect's), read once a frame from one of them
 local held, last, game = 0, nil, nil
 
+-- a file the chart names, which stays in its folder
+local function fileOf(name)
+  if ("/" .. name .. "/"):find("/%.%.?/") or name:find("%z") then error("the chart names a file out of its folder") end
+  return loaded.folder .. "/" .. name
+end
+
 -- charts.lua gives a chart it just loaded with its extras' json (nil without any) and the folder of its files. a
 -- look names its note by its place in the file, which the game is about to sort
 function phigrospp.extras(chart, json, folder)
@@ -71,7 +77,7 @@ function phigrospp.extras(chart, json, folder)
       -- a built-in sound is the one SEPlayer has, a file is decoded once
       loaded.sounds = loaded.sounds or look.sound and {}
       if look.sound and not SOUNDS[look.sound] and not loaded.sounds[look.sound] then
-        loaded.sounds[look.sound], loaded.decoding = { job = phigrospp.decode(folder .. "/" .. look.sound) }, true
+        loaded.sounds[look.sound], loaded.decoding = { job = phigrospp.decode(fileOf(look.sound)) }, true
       end
     end
     -- a line drawing its notes otherwise than the game
@@ -236,7 +242,7 @@ local function sprites(name, still)
   local key = still and name or name .. "/"
   local frames = loaded.sprites[key]
   if frames then return frames end
-  local bytes = phigrospp.read(loaded.folder .. "/" .. name)
+  local bytes = phigrospp.read(fileOf(name))
   if bytes:find("^GIF8") then
     frames = animation(bytes, still)
   else
@@ -602,7 +608,7 @@ local function shading()
       if e.shader then
         text = phigrospp.bundle["shaders/" .. e.shader .. ".glsl"]
       elseif files < FILES then
-        files, text = files + 1, read(loaded.folder .. "/" .. e.file)
+        files, text = files + 1, read(fileOf(e.file))
       end
       local found = text and defaults(text)
       if found then sources[#sources + 1] = text end
@@ -944,7 +950,7 @@ local function videos()
     v.player = v.view.gameObject:AddComponent(UE.Video.VideoPlayer)
     -- APIOnly: the frames are only drawn to player.texture. ExternalTime: it follows externalReferenceTime
     v.player.playOnAwake, v.player.renderMode, v.player.audioOutputMode = false, 4, 0
-    v.player.timeReference, v.player.url = 2, loaded.folder .. "/" .. v.file
+    v.player.timeReference, v.player.url = 2, fileOf(v.file)
     v.player:Prepare()
     made[#made + 1] = v.view.gameObject
   end

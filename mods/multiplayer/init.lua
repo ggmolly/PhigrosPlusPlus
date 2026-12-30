@@ -189,7 +189,7 @@ function heard.error(m)
     return
   end
   local id = entering
-  ui.confirm({ title = "This room has a password", message = tried and "That's not the room's password." or nil,
+  ui.safeDialog({ title = "This room has a password", message = tried and "That's not the room's password." or nil,
     input = "Password", yes = "Join", done = function(ok, typed)
       entering = nil
       if ok then return join(id, typed) end

@@ -4,12 +4,14 @@
 set -euo pipefail
 MOD=$(dirname "$(dirname "$(realpath "$0")")")
 ROOT=/sdcard/Android/data/${PACKAGE:?}/files/phigros++
+# says it's a developer's device until it restarts, or that it isn't anymore: only then these files run
+dev() { adb shell "setprop debug.phigrospp.dev '$1'"; }
 
 case ${1:-} in
-  --reset) adb shell "rm -rf $ROOT/core/* $ROOT/bundle $ROOT/skipped $ROOT/mods/*" ;;
-  --core) adb push -q "$MOD"/phigrospp/lua/*.lua "$ROOT/core/" ;;
+  --reset) dev ""; adb shell "rm -rf $ROOT/core/* $ROOT/bundle $ROOT/skipped $ROOT/mods/*" ;;
+  --core) dev 1; adb push -q "$MOD"/phigrospp/lua/*.lua "$MOD/phigrospp/samuelle" "$ROOT/core/" ;;
   *)
-    adb shell "rm -rf $ROOT/mods/*" && adb push -q "$MOD/mods/." "$ROOT/mods/"
+    dev 1; adb shell "rm -rf $ROOT/mods/*" && adb push -q "$MOD/mods/." "$ROOT/mods/"
     [ ! -d "$MOD/examples" ] || adb push -q "$MOD/examples/." "$ROOT/mods/"
     ;;
 esac

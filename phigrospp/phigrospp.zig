@@ -17,6 +17,7 @@ const THUNKS = config.thunks;
 const open_sync = @import("sync.zig").open_sync;
 const open_media = @import("media.zig").open_media;
 const open_gif = @import("gif.zig").open_gif;
+const samuelle = @import("samuelle/samuelle.zig");
 const bundle_zig = @import("bundle.zig");
 const Bundle = bundle_zig.Bundle;
 const open_bundle = bundle_zig.open_bundle;
@@ -27,9 +28,11 @@ const boot_platform = platform.boot_platform;
 const open_platform = platform.open_platform;
 const hook_code = platform.hook_code;
 const flush_code = platform.flush_code;
+const developing = platform.developing;
 
 extern fn snprintf(buffer: [*]u8, size: usize, format: [*:0]const u8, ...) c_int;
 extern fn sleep(seconds: c_uint) c_uint;
+extern fn strstr(text: [*:0]const u8, part: [*:0]const u8) ?[*:0]const u8;
 extern fn pthread_mutexattr_init(attr: *MutexAttr) c_int;
 extern fn pthread_mutexattr_settype(attr: *MutexAttr, kind: c_int) c_int;
 extern fn pthread_mutex_init(mutex: *std.c.pthread_mutex_t, attr: *const MutexAttr) c_int;
@@ -81,6 +84,7 @@ const Il2cpp = extern struct {
     class_is_valuetype: *const fn (P) callconv(.c) bool,
     class_is_enum: *const fn (P) callconv(.c) bool,
     class_enum_basetype: *const fn (P) callconv(.c) P,
+    class_has_attribute: *const fn (P, P) callconv(.c) bool,
     class_value_size: *const fn (P, ?*u32) callconv(.c) i32,
     class_get_element_class: *const fn (P) callconv(.c) P,
     class_is_assignable_from: *const fn (P, P) callconv(.c) bool,
@@ -154,7 +158,10 @@ const T = struct {
     const SZARRAY = 0x1d;
     const MVAR = 0x1e;
 };
+const ATTR_ACCESS = 0x0007;
+const ATTR_PUBLIC = 0x0006;
 const ATTR_STATIC = 0x0010;
+const ATTR_LITERAL = 0x0040;
 const METHOD_VIRTUAL = 0x0040;
 const MAX_ERRORS = 10; // a hook or event handler failing this many times gets disabled
 const HEADER = 0x10; // sizeof(Il2CppObject)
@@ -195,6 +202,7 @@ const Fields = struct {
 
 var domain: P = null;
 var string_class: P = null;
+var flags_class: P = null;
 var single_class: P = null;
 var il2cpp_handle: P = null;
 var lock: std.c.pthread_mutex_t = .{};
@@ -357,9 +365,7 @@ fn push_object(L: ?*State, obj: P) void {
 fn to_ptr(L: ?*State, i: c_int) P {
     switch (c.lua_type(L, i)) {
         c.LUA_TNONE, c.LUA_TNIL => return null,
-        c.LUA_TLIGHTUSERDATA => return c.lua_touserdata(L, i),
         c.LUA_TUSERDATA => if (c.luaL_testudata(L, i, OBJECT_MT)) |o| return @as(*Object, @ptrCast(@alignCast(o))).obj,
-        c.LUA_TNUMBER => if (c.lua_isinteger(L, i) != 0) return @ptrFromInt(@as(usize, @bitCast(c.lua_tointegerx(L, i, null)))),
         c.LUA_TSTRING => {
             var n: usize = 0;
             const s = c.lua_tolstring(L, i, &n);
@@ -373,6 +379,26 @@ fn to_ptr(L: ?*State, i: c_int) P {
 fn check_object(L: ?*State, i: c_int) P {
     const obj = to_ptr(L, i);
     if (obj == null) fail(L, "bad argument #%d (expected an il2cpp object, got nil)", .{i});
+    return obj;
+}
+
+// the object at i where C# wants one of class `klass`: another one would be read and written as if it were
+fn to_object(L: ?*State, i: c_int, klass: P) P {
+    const obj = to_ptr(L, i);
+    if (obj != null and !il2cpp.class_is_assignable_from(klass, il2cpp.object_get_class(obj)))
+        fail(L, "expected a %s, got a %s", .{ il2cpp.class_get_name(klass), il2cpp.class_get_name(il2cpp.object_get_class(obj)) });
+    return obj;
+}
+
+fn check_self(L: ?*State, i: c_int, klass: P) P {
+    _ = check_object(L, i);
+    return to_object(L, i, klass);
+}
+
+fn check_array(L: ?*State, i: c_int) P {
+    const obj = check_object(L, i);
+    if (il2cpp.type_get_type(il2cpp.class_get_type(il2cpp.object_get_class(obj))) != T.SZARRAY)
+        fail(L, "bad argument #%d (expected an array)", .{i});
     return obj;
 }
 
@@ -448,9 +474,11 @@ fn to_array(L: ?*State, i: c_int, ty: P, s: *Scratch) P {
 // struct fields come by name ({x = 1}) or in declaration order ({1, 2}), missing ones stay 0
 fn to_struct(L: ?*State, index: c_int, klass: P, p: [*]u8, s: *Scratch) void {
     const i = c.lua_absindex(L, index);
-    if (c.luaL_testudata(L, i, OBJECT_MT)) |boxed| {
+    if (c.luaL_testudata(L, i, OBJECT_MT) != null) {
         const size: usize = @intCast(il2cpp.class_value_size(klass, null));
-        @memcpy(p[0..size], at(il2cpp.object_unbox(@as(*Object, @ptrCast(@alignCast(boxed))).obj))[0..size]);
+        const obj = check_object(L, i);
+        if (il2cpp.object_get_class(obj) != klass) fail(L, "expected a %s", .{il2cpp.class_get_name(klass)});
+        @memcpy(p[0..size], at(il2cpp.object_unbox(obj))[0..size]);
         return;
     }
     if (!c.lua_istable(L, i)) fail(L, "expected a table for %s, got %s", .{ il2cpp.class_get_name(klass), c.luaL_typename(L, i) });
@@ -466,6 +494,22 @@ fn to_struct(L: ?*State, index: c_int, klass: P, p: [*]u8, s: *Scratch) void {
             to_value(L, -1, il2cpp.field_get_type(field), p + il2cpp.field_get_offset(field) - HEADER, s);
         c.lua_settop(L, -2);
     }
+}
+
+// whether an enum names a value, or its bits for a [Flags] one: unity looks its tables up with enums it doesn't check.
+// 0 is what a struct made without it holds
+fn in_enum(klass: P, value: u64) bool {
+    if (value == 0) return true;
+    var bits: u64 = 0;
+    var iter: P = null;
+    while (il2cpp.class_get_fields(klass, &iter)) |field| {
+        if (il2cpp.field_get_flags(field) & ATTR_LITERAL == 0) continue;
+        var named: u64 = 0;
+        il2cpp.field_static_get_value(field, &named);
+        if (named == value) return true;
+        bits |= named;
+    }
+    return value & ~bits == 0 and il2cpp.class_has_attribute(klass, flags_class);
 }
 
 fn to_value(L: ?*State, i: c_int, ty: P, p: [*]u8, s: *Scratch) void {
@@ -484,9 +528,13 @@ fn to_value(L: ?*State, i: c_int, ty: P, p: [*]u8, s: *Scratch) void {
     if (il2cpp.type_get_type(ty) == T.SZARRAY and plain_table(L, i)) {
         put(P, p, to_array(L, i, ty, s));
     } else if (klass == null) {
-        put(P, p, to_ptr(L, i));
+        put(P, p, to_object(L, i, il2cpp.class_from_type(ty)));
     } else if (il2cpp.class_is_enum(klass)) {
-        to_value(L, i, il2cpp.class_enum_basetype(klass), p, s);
+        var value: u64 = 0;
+        const base = il2cpp.class_enum_basetype(klass);
+        to_value(L, i, base, @ptrCast(&value), s);
+        if (!in_enum(klass, value)) fail(L, "%s has no value %I", .{ il2cpp.class_get_name(klass), to_int(L, i) });
+        to_value(L, i, base, p, s);
     } else {
         to_struct(L, i, klass, p, s);
     }
@@ -568,19 +616,22 @@ fn push_type_info(L: ?*State, ty: P) void {
     set_pointer(L, "class", il2cpp.class_from_type(ty));
 }
 
-// methods declared on the class itself (not its parents)
+// methods(class, name?) declared on the class itself (not its parents)
 fn l_methods(L: ?*State) callconv(.c) c_int {
     const klass = check_light(L, 1);
+    const asked = api.optBytes(L, 2);
     c.lua_createtable(L, 0, 0);
     var iter: P = null;
     var n: i64 = 1;
-    while (il2cpp.class_get_methods(klass, &iter)) |method| : (n += 1) {
+    while (il2cpp.class_get_methods(klass, &iter)) |method| {
+        if (asked) |name| if (!std.mem.eql(u8, name, std.mem.span(il2cpp.method_get_name(method)))) continue;
         const flags = il2cpp.method_get_flags(method, null);
         const count = il2cpp.method_get_param_count(method);
         c.lua_createtable(L, 0, 0);
         set_pointer(L, "ptr", method);
         set_string(L, "name", il2cpp.method_get_name(method));
         set_bool(L, "static", flags & ATTR_STATIC != 0);
+        set_bool(L, "public", flags & ATTR_ACCESS == ATTR_PUBLIC);
         c.lua_createtable(L, @bitCast(count), 0);
         for (0..count) |i| {
             push_type_info(L, il2cpp.method_get_param(method, @intCast(i)));
@@ -591,24 +642,29 @@ fn l_methods(L: ?*State) callconv(.c) c_int {
         push_type_info(L, il2cpp.method_get_return_type(method));
         c.lua_setfield(L, -2, "ret");
         c.lua_rawseti(L, -2, n);
+        n += 1;
     }
     return 1;
 }
 
-// fields declared on the class itself (not its parents)
+// fields(class, name?) declared on the class itself (not its parents)
 fn l_fields(L: ?*State) callconv(.c) c_int {
     const klass = check_light(L, 1);
+    const asked = api.optBytes(L, 2);
     c.lua_createtable(L, 0, 0);
     var iter: P = null;
     var n: i64 = 1;
-    while (il2cpp.class_get_fields(klass, &iter)) |field| : (n += 1) {
+    while (il2cpp.class_get_fields(klass, &iter)) |field| {
+        if (asked) |name| if (!std.mem.eql(u8, name, std.mem.span(il2cpp.field_get_name(field)))) continue;
         push_type_info(L, il2cpp.field_get_type(field));
         set_pointer(L, "ptr", field);
         set_string(L, "name", il2cpp.field_get_name(field));
         c.lua_pushinteger(L, @bitCast(il2cpp.field_get_offset(field)));
         c.lua_setfield(L, -2, "offset");
         set_bool(L, "static", il2cpp.field_get_flags(field) & ATTR_STATIC != 0);
+        set_bool(L, "public", il2cpp.field_get_flags(field) & ATTR_ACCESS == ATTR_PUBLIC);
         c.lua_rawseti(L, -2, n);
+        n += 1;
     }
     return 1;
 }
@@ -637,7 +693,9 @@ fn invoke(L: ?*State, called: P, obj: P, first: c_int) c_int {
         params[i] = if (il2cpp.type_is_byref(ty) or !is_ref(ty)) values[i] else get(P, values[i]);
     }
     var exception: P = null;
-    const result = il2cpp.runtime_invoke(method, self, params, &exception);
+    // a struct's own method takes its address, not the object it's boxed in, whose class it would read and write
+    const boxed = self != null and il2cpp.class_is_valuetype(il2cpp.method_get_class(method));
+    const result = il2cpp.runtime_invoke(method, if (boxed) il2cpp.object_unbox(self) else self, params, &exception);
     if (exception != null) {
         var message: [1024]u8 = undefined;
         il2cpp.format_exception(exception, &message, message.len);
@@ -667,7 +725,7 @@ fn invoke(L: ?*State, called: P, obj: P, first: c_int) c_int {
 fn l_invoke(L: ?*State) callconv(.c) c_int {
     const method = check_light(L, 1);
     const static = il2cpp.method_get_flags(method, null) & ATTR_STATIC != 0;
-    return invoke(L, method, if (static) null else check_object(L, 2), 3);
+    return invoke(L, method, if (static) null else check_self(L, 2, il2cpp.method_get_class(method)), 3);
 }
 
 fn static_field(field: P) bool {
@@ -688,6 +746,8 @@ fn get_field(L: ?*State, field: P, obj: P) void {
 
 // sets a field of obj (ignored for a static field) to the lua value at `from`
 fn set_field(L: ?*State, field: P, obj: P, from: c_int) void {
+    // il2cpp gives a constant the place of the class's first static field
+    if (il2cpp.field_get_flags(field) & ATTR_LITERAL != 0) fail(L, "%s is a constant", .{il2cpp.field_get_name(field)});
     const ty = il2cpp.field_get_type(field);
     var s: Scratch = .{};
     const value = s.take(L, type_size(ty));
@@ -700,7 +760,7 @@ fn set_field(L: ?*State, field: P, obj: P, from: c_int) void {
 }
 
 fn field_owner(L: ?*State, field: P) P {
-    return if (il2cpp.field_get_flags(field) & ATTR_STATIC != 0) null else check_object(L, 2);
+    return if (il2cpp.field_get_flags(field) & ATTR_STATIC != 0) null else check_self(L, 2, il2cpp.field_get_parent(field));
 }
 
 // getfield(field, self), self is ignored for static fields
@@ -718,14 +778,16 @@ fn l_setfield(L: ?*State) callconv(.c) c_int {
 }
 
 // obj.key and obj.key = value: how a key of a class is read or written is found once by the prelude's
-// find(class, key), then kept in cache[class][key]. cache and find are these metamethods' upvalues
+// find(class, key), then kept in cache[class][key]. cache and find are these metamethods' upvalues, then a mod's own
 fn find_access(L: ?*State, klass: P) c_int {
-    if (c.lua_rawgetp(L, c.lua_upvalueindex(1), klass) == c.LUA_TTABLE) {
+    const own: c_int = if (samuelle.from_mod(L)) 2 else 0;
+    if (samuelle.held and own != 0) fail(L, "a dialog that isn't for mods is open", .{});
+    if (c.lua_rawgetp(L, c.lua_upvalueindex(1 + own), klass) == c.LUA_TTABLE) {
         c.lua_pushvalue(L, 2);
         const kind = c.lua_rawget(L, -2);
         if (kind > c.LUA_TBOOLEAN) return kind; // false is a key the class doesn't have, find tells it
     }
-    c.lua_pushvalue(L, c.lua_upvalueindex(2));
+    c.lua_pushvalue(L, c.lua_upvalueindex(2 + own));
     c.lua_pushlightuserdata(L, klass);
     c.lua_pushvalue(L, 2);
     c.lua_callk(L, 2, 1, 0, null);
@@ -734,7 +796,7 @@ fn find_access(L: ?*State, klass: P) c_int {
 
 // only objects have this metatable, so the userdata is one
 fn object_at(L: ?*State) P {
-    return @as(*Object, @ptrCast(@alignCast(c.lua_touserdata(L, 1)))).obj;
+    return @as(*Object, @ptrCast(@alignCast(c.lua_touserdata(L, 1)))).obj orelse fail(L, "the object is gone", .{});
 }
 
 // a field (light userdata) is read here, a getter (its method's table) called here, a method is the value
@@ -766,15 +828,15 @@ fn object_newindex(L: ?*State) callconv(.c) c_int {
     return 0;
 }
 
-// index(cache, find) and newindex(cache, find) -> the __index and __newindex of objects
+// index(cache, find, mods' cache, mods' find) and newindex(the same) -> the __index and __newindex of objects
 fn l_index(L: ?*State) callconv(.c) c_int {
-    c.lua_settop(L, 2);
-    c.lua_pushcclosure(L, object_index, 2);
+    c.lua_settop(L, 4);
+    c.lua_pushcclosure(L, object_index, 4);
     return 1;
 }
 fn l_newindex(L: ?*State) callconv(.c) c_int {
-    c.lua_settop(L, 2);
-    c.lua_pushcclosure(L, object_newindex, 2);
+    c.lua_settop(L, 4);
+    c.lua_pushcclosure(L, object_newindex, 4);
     return 1;
 }
 
@@ -852,7 +914,8 @@ pub fn push_floats(L: ?*State, n: usize) [*]f32 {
 }
 
 fn l_unbytes(L: ?*State) callconv(.c) c_int {
-    const array = at(check_object(L, 1));
+    const array = at(check_array(L, 1));
+    if (il2cpp.array_element_size(il2cpp.object_get_class(array)) != 1) fail(L, "expected an array of bytes", .{});
     _ = c.lua_pushlstring(L, array + ARRAY_DATA, get(usize, array + ARRAY_LENGTH));
     return 1;
 }
@@ -867,14 +930,14 @@ fn array_slot(L: ?*State, array: P, i: i64, ty: *P) [*]u8 {
 }
 
 fn l_alen(L: ?*State) callconv(.c) c_int {
-    c.lua_pushinteger(L, @bitCast(get(usize, at(check_object(L, 1)) + ARRAY_LENGTH)));
+    c.lua_pushinteger(L, @bitCast(get(usize, at(check_array(L, 1)) + ARRAY_LENGTH)));
     return 1;
 }
 
 // aget(array, i), 0-based like C#
 fn l_aget(L: ?*State) callconv(.c) c_int {
     var ty: P = null;
-    const array = check_object(L, 1);
+    const array = check_array(L, 1);
     const slot = array_slot(L, array, c.luaL_checkinteger(L, 2), &ty);
     push_value(L, ty, slot);
     return 1;
@@ -882,7 +945,7 @@ fn l_aget(L: ?*State) callconv(.c) c_int {
 
 fn l_aset(L: ?*State) callconv(.c) c_int {
     var ty: P = null;
-    const array = check_object(L, 1);
+    const array = check_array(L, 1);
     const slot = array_slot(L, array, c.luaL_checkinteger(L, 2), &ty);
     var s: Scratch = .{};
     const value = s.take(L, type_size(ty));
@@ -894,7 +957,7 @@ fn l_aset(L: ?*State) callconv(.c) c_int {
 fn object_gc(L: ?*State) callconv(.c) c_int {
     const o = api.check(L, 1, Object, OBJECT_MT);
     if (o.handle != 0) il2cpp.gchandle_free(o.handle);
-    o.handle = 0;
+    o.* = .{ .obj = null, .handle = 0 }; // another finalizer can still reach it
     return 0;
 }
 
@@ -904,10 +967,16 @@ fn object_eq(L: ?*State) callconv(.c) c_int {
     return 1;
 }
 
+extern fn arc4random_buf(buffer: [*]u8, size: usize) void;
+var address_seed: u64 = 0;
+
+// two objects are told apart without giving their addresses
 fn object_tostring(L: ?*State) callconv(.c) c_int {
     const obj = check_object(L, 1);
+    if (address_seed == 0) arc4random_buf(@ptrCast(&address_seed), @sizeOf(u64));
     push_full_name(L, il2cpp.object_get_class(obj));
-    _ = c.lua_pushfstring(L, "%s: %p", c.lua_tolstring(L, -1, null), obj);
+    const hash: u32 = @truncate(std.hash.Wyhash.hash(address_seed, std.mem.asBytes(&obj)));
+    _ = c.lua_pushfstring(L, "%s: %d", c.lua_tolstring(L, -1, null), hash);
     return 1;
 }
 
@@ -996,17 +1065,31 @@ var targets: [THUNKS]Target = undefined;
 var target_count: usize = 0;
 
 const Hook = struct {
+    id: c.lua_Integer, // its place in hooks, plus MAX_HOOKS for each hook made before: one that's gone is never another's
     target: usize,
     active: bool,
     before: c_int, // registry refs or LUA_NOREF
     after: c_int,
     skip: c_int,
     errors: c_int,
+    mods: bool, // a mod's (samuelle.hook)
 };
 
 const MAX_HOOKS = 1024;
+const KEPT = 256; // the places of hooks and of targets mods leave to the core
 var hooks: [MAX_HOOKS]Hook = undefined;
 var hook_count: usize = 0;
+var hooks_made: usize = 0;
+
+/// whether a method is as long as what dobby writes over its start, up to 16 bytes: a shorter one, whose code leaves
+/// before, would lose the start of the next method
+pub fn long_enough(code: P) bool {
+    const ops: [*]const u32 = @ptrCast(@alignCast(code.?));
+    for (ops[0..3]) |op| {
+        if (op == 0xD65F03C0 or op & 0xFFFFFC1F == 0xD61F0000 or op & 0xFC000000 == 0x14000000) return false; // ret, br, b
+    }
+    return true;
+}
 
 fn target_for(code: P, method: P) ?usize {
     for (targets[0..target_count], 0..) |*t, i| if (t.code == code) return i;
@@ -1155,18 +1238,25 @@ fn drop_hook(hook: *Hook) void {
 }
 
 fn hook_error(hook: *Hook) void {
+    if (hook.errors >= MAX_ERRORS) return;
     const method = targets[hook.target].method;
+    const text = c.lua_tolstring(state, -1, null);
     say(true, "hook %s.%s: %s", .{
         il2cpp.class_get_name(il2cpp.method_get_class(method)),
         il2cpp.method_get_name(method),
-        c.lua_tolstring(state, -1, null),
+        text,
     });
-    if (hook.active) {
+    // what a mod brought doesn't disable a hook of the core, see provoked() in prelude.lua
+    const provoked = !hook.mods and for ([_][*:0]const u8{ "stack overflow", "error in error handling", "\n\t..." }) |sign| {
+        if (strstr(text, sign) != null) break true;
+    } else false;
+    if (hook.active and !provoked) {
         hook.errors += 1;
-        if (hook.errors >= MAX_ERRORS) {
-            std.log.err("too many errors, hook disabled", .{});
-            drop_hook(hook);
-        }
+        if (hook.errors < MAX_ERRORS) return;
+        // one of the core that skips keeps something from happening, which a mod making it fail could want: it goes on
+        const guard = !hook.mods and hook.skip != c.LUA_NOREF;
+        std.log.err("too many errors, {s}", .{if (guard) "not told anymore" else "hook disabled"});
+        if (!guard) drop_hook(hook);
     }
 }
 
@@ -1222,6 +1312,7 @@ fn phigrospp_enter(id: usize, x: [*]u64, v: [*]u8, slot: *[3]u64) callconv(.c) b
             c.lua_settop(L, handler);
         }
         if (skip) {
+            if (t.ret_abi.kind == .big) @memset(@as([*]u8, @ptrFromInt(x[8]))[0..t.ret_abi.size], 0);
             @memset(x[0..2], 0);
             @memset(v[0 .. 4 * 16], 0);
             if (slot[0] != 0) c.luaL_unref(L, c.LUA_REGISTRYINDEX, @intCast(slot[0]));
@@ -1291,7 +1382,7 @@ fn optional_function(L: ?*State, i: c_int) c_int {
     return c.luaL_ref(L, c.LUA_REGISTRYINDEX);
 }
 
-// hook(method, before, after, skip) -> id
+// hook(method, before, after, skip, whether it's a mod's) -> id
 fn l_hook(L: ?*State) callconv(.c) c_int {
     const method = check_light(L, 1);
     const code = @as(*const P, @ptrCast(@alignCast(method))).*; // MethodInfo.methodPointer
@@ -1299,22 +1390,26 @@ fn l_hook(L: ?*State) callconv(.c) c_int {
     // the first free slot, so hooks made and dropped over and over (replays) never run out
     var id: usize = 0;
     while (id < hook_count and hooks[id].active) id += 1;
-    if (id == MAX_HOOKS) fail(L, "too many hooks", .{});
+    const mods = c.lua_toboolean(L, 5) != 0;
+    const kept: usize = if (mods) KEPT else 0;
+    if (id + kept >= MAX_HOOKS or target_count + kept >= THUNKS) fail(L, "too many hooks", .{});
     const target = target_for(code, method) orelse fail(L, "couldn't hook %s", .{il2cpp.method_get_name(method)});
     if (targets[target].method == null) fail(L, "%s is used by Phigros++ itself", .{il2cpp.method_get_name(method)});
     const before = optional_function(L, 2);
     const after = optional_function(L, 3);
     const skip = optional_function(L, 4);
-    hooks[id] = .{ .target = target, .active = true, .before = before, .after = after, .skip = skip, .errors = 0 };
+    hooks[id] = .{ .id = @intCast(hooks_made * MAX_HOOKS + id), .target = target, .active = true, .before = before, .after = after, .skip = skip, .errors = 0, .mods = mods };
+    hooks_made += 1;
     count_hook(&hooks[id], 1);
     if (id == hook_count) hook_count += 1;
-    c.lua_pushinteger(L, @intCast(id));
+    c.lua_pushinteger(L, hooks[id].id);
     return 1;
 }
 
 fn l_unhook(L: ?*State) callconv(.c) c_int {
     const id = c.luaL_checkinteger(L, 1);
-    if (id >= 0 and id < hook_count and hooks[@intCast(id)].active) drop_hook(&hooks[@intCast(id)]);
+    const slot: usize = @intCast(@mod(id, MAX_HOOKS));
+    if (slot < hook_count and hooks[slot].active and hooks[slot].id == id) drop_hook(&hooks[slot]);
     return 0;
 }
 
@@ -1346,6 +1441,12 @@ fn l_now(L: ?*State) callconv(.c) c_int {
 
 fn l_busy(L: ?*State) callconv(.c) c_int {
     c.lua_pushnumber(L, busy);
+    return 1;
+}
+
+// dev() -> whether this is a developer's device, whose computer sends lua running as the core does
+fn l_dev(L: ?*State) callconv(.c) c_int {
+    c.lua_pushboolean(L, @intFromBool(developing()));
     return 1;
 }
 
@@ -1408,12 +1509,12 @@ fn mod_name(name: []const u8) ?[]const u8 {
     return name[0 .. dot orelse name.len];
 }
 
-const MAX_MODS = 256;
+const MAX_MODS = samuelle.MAX_MODS;
 // the names read from mods/, kept for the sort as the folder's entries go with closedir (the c's strndup)
 var folder_names: [MAX_MODS][256]u8 = undefined;
 
 // the mods of phigros++/mods/ and of the bundle, in name order
-fn load_mods(bundle: Bundle) void {
+fn load_mods(bundle: Bundle, dev: bool) void {
     var dir: [600]u8 = undefined;
     var names: [MAX_MODS][]const u8 = undefined;
     var count: usize = 0;
@@ -1430,6 +1531,8 @@ fn load_mods(bundle: Bundle) void {
         }
         _ = std.c.closedir(d);
     }
+    const own = count;
+    samuelle.reset(std.mem.sliceTo(&root, 0));
     var files = bundle;
     var file: [*]const u8 = undefined;
     var file_size: usize = 0;
@@ -1440,6 +1543,9 @@ fn load_mods(bundle: Bundle) void {
         const rest = file[5..file_size];
         if (count == MAX_MODS) continue;
         const mod = mod_name(rest[0 .. std.mem.indexOfScalar(u8, rest, '/') orelse rest.len]) orelse continue;
+        for (names[0..own]) |name| {
+            if (dev and std.mem.eql(u8, name, mod)) samuelle.trust(name);
+        }
         names[count] = mod;
         count += 1;
     }
@@ -1460,6 +1566,8 @@ fn load_mods(bundle: Bundle) void {
 
 fn load() void {
     var path: [600]u8 = undefined;
+    const dev = developing();
+    const reloaded = state != null;
     unload();
     const L = c.luaL_newstate();
     state = L;
@@ -1473,12 +1581,15 @@ fn load() void {
     set_string(L, "platform", PLATFORM);
     api.set(L, "reload", l_reload);
     api.set(L, "busy", l_busy);
+    api.set(L, "dev", l_dev);
+    set_bool(L, "reloaded", reloaded);
     open_sync(L);
     coo.open(L.?);
     open_media(L);
     open_gif(L);
     open_platform(L);
-    const bundle = open_bundle(L, @ptrCast(&root));
+    samuelle.open(L);
+    const bundle = open_bundle(L, @ptrCast(&root), dev);
     c.lua_setglobal(L, "phigrospp");
 
     _ = c.luaL_newmetatable(L, OBJECT_MT); // the prelude adds __index, __newindex and __len
@@ -1503,8 +1614,8 @@ fn load() void {
     c.lua_setfield(L, -2, "path");
     c.lua_settop(L, -2);
 
-    // the bundle's core/<name>.lua in order. the same file in the phigros++ folder replaces it, to work on it without
-    // reinstalling
+    // the bundle's core/<name>.lua in order. on a developer's device the same file in the phigros++ folder replaces it,
+    // to work on it without reinstalling
     var files = bundle;
     var file: [*]const u8 = undefined;
     var file_size: usize = 0;
@@ -1517,9 +1628,9 @@ fn load() void {
         @memcpy(name[0..length], file[5..][0..length]);
         name[length] = 0;
         _ = snprintf(&path, path.len, "%s/core/%s.lua", &root, &name);
-        var status = c.luaL_loadfilex(L, &path, "t");
+        var status: c_int = if (dev) c.luaL_loadfilex(L, &path, "t") else c.LUA_ERRFILE;
         if (status == c.LUA_ERRFILE) {
-            c.lua_settop(L, -2);
+            if (dev) c.lua_settop(L, -2);
             _ = c.lua_pushfstring(L, "=%s", &name);
             status = c.luaL_loadbufferx(L, source, size, c.lua_tolstring(L, -1, null), "t");
             c.lua_remove(L, -2);
@@ -1528,10 +1639,12 @@ fn load() void {
         if (status != c.LUA_OK or !run(0, name[0..length])) {
             c.lua_close(L);
             state = null;
+            // a mod can bring it with what it leaves behind, and the save would go on without its guard
+            if (reloaded and !dev) std.c._exit(1);
             return;
         }
     }
-    load_mods(bundle);
+    load_mods(bundle, dev);
     emit("load");
 }
 
@@ -1559,13 +1672,17 @@ fn signature(dir: [*:0]const u8, levels: c_int) u64 {
 fn tick() void {
     _ = std.c.pthread_mutex_lock(&lock);
     enter_busy();
-    ensure_attached();
-    if (load_pending.load(.monotonic)) {
-        load_pending.store(false, .monotonic);
-        load();
+    // a mod can make unity redraw while its lua runs: a reload there would free the state it runs in
+    if (depth == 1) {
+        ensure_attached();
+        // not under a held dialog: the new state's mods would find it before it's gone
+        if (load_pending.load(.monotonic) and !samuelle.held) {
+            load_pending.store(false, .monotonic);
+            load();
+        }
+        if (state != null) emit("update");
+        flush_code();
     }
-    if (state != null) emit("update");
-    flush_code();
     leave_busy();
     _ = std.c.pthread_mutex_unlock(&lock);
 }
@@ -1574,7 +1691,7 @@ fn tick() void {
 fn watched() u64 {
     var path: [600]u8 = undefined;
     _ = snprintf(&path, path.len, "%s/core", &root);
-    const hash = signature(@ptrCast(&path), 0);
+    const hash = signature(@ptrCast(&path), 1);
     _ = snprintf(&path, path.len, "%s/mods", &root);
     return hash ^ signature(@ptrCast(&path), 1) *% 31;
 }
@@ -1623,6 +1740,7 @@ fn start() void {
     domain = il2cpp.domain_get();
     ensure_attached();
     string_class = il2cpp.object_get_class(il2cpp.string_new_len("", 0));
+    flags_class = il2cpp.class_from_name(il2cpp.get_corlib(), "System", "FlagsAttribute");
     single_class = il2cpp.class_from_name(il2cpp.get_corlib(), "System", "Single");
     unity_object = find_class("UnityEngine", "Object");
     op_implicit = il2cpp.class_get_method_from_name(unity_object, "op_Implicit", 1);

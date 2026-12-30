@@ -16,8 +16,8 @@ local CHECK = 3600 -- seconds github's answer about a mod is kept for
 local LOG = 60000 -- the bytes of the log shared, its end: a share sheet's text has a size limit
 local WHITE, DIM, FAINT, NEW = { 1, 1, 1, 1 }, { 1, 1, 1, 0.5 }, { 1, 1, 1, 0.08 }, { 0.56, 0.86, 1, 1 }
 local BLACK, CLEAR = { 0, 0, 0, 1 }, { 0, 0, 0, 0 }
-local WARNING = "Nobody reviewed this mod. A mod can do everything Phigros++ can, like reading your phigros.tools key: "
-    .. "install it only if you trust who made it."
+local WARNING = "Nobody reviewed this mod. It can change how the game plays and looks. It can't reach your phigros.tools "
+    .. "key or your files, and it asks you before it uses the internet."
 
 local page -- the tab while the settings show it: { view =, font =, list =, rows = its objects, y = where the next goes }
 local latest = {} -- repo -> the latest release of an installed mod that isn't of the catalog, from github
@@ -54,35 +54,57 @@ local function load(done)
   end)
 end
 
--- downloads and installs releases one after the other behind a progress bar, then reloads into them. from a coroutine
+-- whether the player lets a downloaded mod do what it asks and they didn't grant it yet. from a coroutine
+local function allows(ready)
+  if #ready.asks == 0 then return true end
+  local lines = {}
+  for i, ask in ipairs(ready.asks) do
+    lines[i] = ("%s.\nIts author says: \"%s\""):format(phigrospp.samuelle.told(ask.id), ask.why)
+  end
+  return kit.safeDialog({ title = ("Allow %s?"):format(ready.release.repo), danger = true,
+    yes = "Allow and install", no = "Don't install", message = table.concat(lines, "\n") })
+end
+
+-- downloads releases one after the other behind a progress bar, installs them and reloads into them. from a coroutine
 local function install(releases)
-  local at, job, failed = 0, nil, nil
+  local at, job, failed, box, downloaded = 0, nil, nil, {}, {}
   local function step()
     at = at + 1
     local release = releases[at]
-    if not release then return kit.close(true) end
-    job = mods.install(release, function(why)
-      if not why then return step() end
+    if not release then return box.close(true) end
+    job = mods.install(release, function(why, ready)
+      if ready then
+        downloaded[#downloaded + 1] = ready
+        return step()
+      end
       failed = ("%s wasn't installed: %s."):format(release.name or release.repo, why)
-      kit.close(false)
+      box.close(false)
     end)
   end
-  step()
   -- a mod of the catalog goes by its name, another by its repository
   local function name(release) return release.name or release.repo end
-  local done = kit.confirm({ title = #releases == 1 and name(releases[1]) or "Updating mods", message = "Downloading",
-    yes = false, no = "Cancel", progress = function()
+  box = { title = #releases == 1 and name(releases[1]) or "Updating mods", message = "Downloading", yes = false,
+    no = "Cancel", progress = function()
       local release = releases[at]
       return job.progress(), #releases == 1 and ("Downloading %s"):format(size(release.size))
         or ("Downloading %s, %s"):format(name(release), size(release.size))
-    end })
+    end }
+  step()
+  local done = kit.confirm(box)
   if failed then
     kit.confirm({ title = "Mods", message = failed, yes = "OK", no = false })
   elseif not done then
     job.cancelled = true
     job.request:Abort()
   end
-  if done or at > 1 then phigrospp.reload() end -- into the ones that were installed
+  local installed = false
+  for _, ready in ipairs(downloaded) do
+    if allows(ready) then
+      ready.install()
+      installed = true
+    end
+  end
+  if installed then phigrospp.reload() end
 end
 
 -- asks whether to install the mod a link names, behind a warning when it isn't of the catalog. from a coroutine
@@ -94,7 +116,7 @@ local function ask(repo)
     return kit.confirm({ title = repo, message = ("This mod can't be installed: %s."):format(why), yes = "OK", no = false })
   end
   local listed = mods.registry.listed[repo]
-  if kit.confirm({ title = ("%s %s"):format(repo, release.version), yes = "Install", danger = not listed,
+  if kit.safeDialog({ title = ("%s %s"):format(repo, release.version), yes = "Install", danger = not listed,
         message = listed and ("A mod of the catalog, %s to download."):format(size(release.size)) or WARNING }) then
     install({ release })
   end
@@ -364,7 +386,8 @@ local function show(repo)
       phigrospp.reload()
     end)
     action("Uninstall", function()
-      if kit.confirm({ title = "Uninstall " .. repo, message = "Its settings are kept.", yes = "Uninstall", danger = true }) then
+      if kit.safeDialog({ title = "Uninstall " .. repo, message = "Its settings are kept.", yes = "Uninstall",
+            danger = true }) then
         mods.uninstall(repo)
         phigrospp.reload()
       end
@@ -377,7 +400,11 @@ local function show(repo)
   local function say(value, colour)
     y = y + select(2, flowed(body, { -y * SLOPE, -y }, width - 80, 28, value, colour)) + 30
   end
-  if m and m.error then say(m.error, kit.danger) end
+  if m and m.error then say(m.error:sub(1, 1500), kit.danger) end
+  local granted = {}
+  for id in pairs(m and m.granted or {}) do granted[#granted + 1] = phigrospp.samuelle.told(id) end
+  table.sort(granted)
+  if #granted > 0 then say("You allowed it to:\n" .. table.concat(granted, "\n"), DIM) end
   local failure = mods.failures[repo]
   if failure then
     say(("Failed %d times since the game started, last with:\n%s"):format(failure.count, failure.message), kit.danger)
@@ -579,13 +606,22 @@ tab("Mods", nil, function(view, font)
   load(redraw)
 end)
 
--- the mod a link names is asked about on the chapter screen, where the game's popup is loaded
-on("link", function(url) link = mods.repo(url) or link end)
+-- the mod a link names is asked about on the chapter screen, where the game's popup is loaded. phigrospp://mods/off is
+-- the way out when a mod keeps the player from the Mods tab, or stops the game once it started
+on("link", function(url)
+  if url == "phigrospp://mods/off" then
+    mods.off()
+    return phigrospp.reload()
+  end
+  link = mods.repo(url) or link
+end)
 
 on("update", function()
-  if link and scene() == "ChapterSelector" and not il2cpp.alive(kit.dialog) then
+  if link and scene() == "ChapterSelector" and not kit.occupied() then
     local repo = link
     link = nil
     coroutine.wrap(ask)(repo)
   end
 end)
+
+mods.start()

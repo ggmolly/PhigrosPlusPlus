@@ -6,7 +6,7 @@ const Translator = @import("translate_c").Translator;
 // the hooks phigrospp_thunks (thunks.S) has room for
 const THUNKS = 1024;
 
-// the vendored c: github.com/lua/lua at v5.4.7, github.com/xiph/opus at v1.6.1 (the linker drops all but the decoder),
+// the vendored c: github.com/lua/lua at v5.4.9, github.com/xiph/opus at v1.6.1 (the linker drops all but the decoder),
 // github.com/xiph/ogg at v1.3.6 (the pages tremor reads its packets from) and gitlab.xiph.org/xiph/tremor at 820fb3237e
 // (it has no releases), from github.com/libsdl-org/tremor since xiph's gitlab is often down. tremor decodes ogg vorbis
 // with integers, at half the size of libvorbis
@@ -39,7 +39,9 @@ const ANDROID_LINK = [_][]const u8{
 const IOS_LINK = [_][]const u8{
     "-fuse-ld=lld",    "-install_name",                        "@executable_path/Frameworks/libphigrospp.dylib", "-framework",
     "AudioToolbox",    "-framework",                           "CoreFoundation",                                 "-framework",
-    "UIKit",           "-framework", "Security", "-lobjc",                               "-lc++",                                          "-flto",
+    "UIKit",           "-framework",                           "Security",                                       "-framework",
+    "CoreGraphics",    "-framework",                           "CoreText",                                       "-framework",
+    "QuartzCore",      "-lobjc",                               "-lc++",                                          "-flto",
     "-Wl,-dead_strip", "-Wl,-exported_symbols_list,/dev/null",
     // discord's sdk, which phigros++ loads (discord.zig), finds the system's swift libraries through its loader
     "-Wl,-rpath,/usr/lib/swift",
@@ -126,6 +128,11 @@ pub fn build(b: *std.Build) void {
     }
     for (archives) |archive| link.addFileArg(.{ .cwd_relative = archive });
     link.addArgs(if (ios) &IOS_LINK else &ANDROID_LINK);
+    // the platform's clang has uikit's headers
+    if (ios) {
+        link.addArgs(&.{ "-Os", "-fobjc-arc", "-fvisibility=hidden", "-Ivendor/lua" });
+        link.addFileArg(b.path("phigrospp/prompt.m"));
+    }
     b.getInstallStep().dependOn(&b.addInstallLibFile(lib, if (ios) "libphigrospp.dylib" else "libphigrospp.so").step);
 }
 

@@ -1,4 +1,4 @@
--- nix-shell -p lua54Packages.luacheck --run 'luacheck phigrospp/lua mods'
+-- nix-shell -p lua54Packages.luacheck --run 'luacheck phigrospp mods'
 std = "lua54"
 max_line_length = false
 -- the bridge and the core api

@@ -7,16 +7,19 @@ local IO, crypto = CS.System.IO, phigrospp.crypto
 local DIR = phigrospp.root .. "/installed"
 -- no owner on github has a dot in their name
 local INDEX, REGISTRY, STAGING = DIR .. "/.index", DIR .. "/.registry", DIR .. "/.new"
+local TRASH, STARTS = DIR .. "/.old", DIR .. "/.starts"
+local GRANTED = DIR .. "/.granted" -- "<repo> <permission>" lines, what the player let each mod do (samuelle/permissions.lua)
 local LISTING, LATEST = DIR .. "/.listing", DIR .. "/.latest"
 local FRESH = 300 -- seconds phigros.tools' answer is kept for before it's asked again
--- signs the registry of the catalog's mods and their authors' keys (scripts/registry.sh), never the release key
+-- signs the registry of the catalog's reviewed releases and their authors' keys (scripts/registry.sh), never the release key
 local CATALOG_KEY = phigrospp.unhex("98a336735cc2490bd43ac42080c0e360e6dc8ab23c6a189cae9c5c0f97e6b5d1")
 local REGISTRY_DOMAIN, MOD_DOMAIN = "phigros++ mods v1\0", "phigros++ mod v1\0" -- a signature is only good for one use
 local ASSET_CAP, UNPACKED_CAP, FILES_CAP = 32 << 20, 64 << 20, 512
 
 -- installed[repo] ("owner/name" in lowercase) = { repo =, version = its tag, file = "mod.zip" or "mod.lua", size = on
--- the device, key = the hex key its release was signed with, enabled =, error = why it didn't load }.
--- registry: what the catalog lists, listed[repo] and authors[owner] = their key.
+-- the device, key = the hex key its release was signed with, enabled =, error = why it didn't load, granted =
+-- { [permission] = true } }.
+-- registry: what the catalog lists, listed[repo] = the { version =, hash = } reviewed and authors[owner] = their key.
 -- catalog: what phigros.tools says of the registry's mods, in its order and by repo, nothing until it's known
 local mods = { installed = {}, registry = { time = 0, authors = {}, listed = {} } }
 phigrospp.mods = mods
@@ -32,7 +35,11 @@ end
 for line in stored(INDEX) do
   local repo, version, file, size, key, enabled = line:match("^(%S+) (%S+) (%S+) (%d+) (%S+) (%d)$")
   mods.installed[repo] = { repo = repo, version = version, file = file, size = tonumber(size), key = key ~= "-" and key or nil,
-    enabled = enabled == "1" }
+    enabled = enabled == "1", granted = {} }
+end
+for line in stored(GRANTED) do
+  local repo, id = line:match("^(%S+) (%S+)$")
+  if mods.installed[repo] then mods.installed[repo].granted[id] = true end
 end
 
 -- the latest release github gave for a repo and when: { time =, release = }, kept in a file as a reload forgets
@@ -53,11 +60,23 @@ local function save()
   table.sort(lines)
   phigrospp.write(INDEX, table.concat(lines))
   lines = {}
+  for repo, m in pairs(mods.installed) do
+    for id in pairs(m.granted) do lines[#lines + 1] = ("%s %s\n"):format(repo, id) end
+  end
+  table.sort(lines)
+  phigrospp.write(GRANTED, table.concat(lines))
+  lines = {}
   for repo, a in pairs(asked) do
     lines[#lines + 1] = ("%s %d %s %s %d\n"):format(repo, a.time, a.release.version, a.release.file, a.release.size)
   end
   table.sort(lines)
   phigrospp.write(LATEST, table.concat(lines))
+end
+
+-- the player changed the mods: this start let them, so it's a good one (mods.start)
+local function changed()
+  IO.File.Delete(STARTS)
+  save()
 end
 
 -- the owner/name a link, a raw file's url or "owner/name" itself names, as github allows them and in lowercase: what
@@ -81,16 +100,21 @@ local function accept(text, signature)
   local r = { time = tonumber(text:match("^time (%d+)\n")), authors = {}, listed = {} }
   if r.time < mods.registry.time then return print("mods: the registry is older than the one known") end
   for author, key in text:gmatch("\n([%w-]+):(%x+)") do r.authors[author] = phigrospp.unhex(key) end
-  for repo in text:gmatch("\n([%w-]+/[%w._-]+)") do r.listed[repo] = true end
+  for repo, version, hash in text:gmatch("\n([%w-]+/[%w._-]+) (%S+) (%x+)") do
+    r.listed[repo] = { version = version, hash = hash }
+  end
   mods.registry = r
   return true
 end
 
--- phigros.tools' listing isn't trusted: only what it says of the registry's repos is kept
+-- phigros.tools' listing isn't trusted: only what it says of the registry's releases is kept
 local function list(body)
   mods.catalog = {}
   for _, mod in ipairs(phigrospp.json.decode(body).mods) do
-    if mods.registry.listed[mod.repo] then mods.catalog[#mods.catalog + 1], mods.catalog[mod.repo] = mod, mod end
+    local reviewed = mods.registry.listed[mod.repo]
+    if reviewed and reviewed.version == mod.version then
+      mods.catalog[#mods.catalog + 1], mods.catalog[mod.repo] = mod, mod
+    end
   end
 end
 
@@ -131,16 +155,30 @@ end
 
 -- installing -----------------------------------------------------------------------------------------------------
 
--- whether a release may be installed and the hex key it's signed with, or nil and why not. a mod of the catalog must
--- be signed by its author's key of the registry. another may be unsigned, but once it came signed it keeps that key
-local function trusted(repo, tag, data, signed, pinned)
+-- the hash a review names, of what sha512sum says of each file (scripts/review.sh). not the archive's: two programs can
+-- read the same one differently, and what was reviewed is what came out of it
+local function digest(files)
+  local paths, lines = {}, {}
+  for path in pairs(files) do paths[#paths + 1] = path end
+  table.sort(paths)
+  for i, path in ipairs(paths) do lines[i] = ("%s  %s\n"):format(phigrospp.hex(crypto.sha512(files[path])), path) end
+  return phigrospp.hex(crypto.sha512(table.concat(lines)))
+end
+
+-- whether a release may be installed and the hex key it's signed with, or nil and why not. one of the catalog must be the
+-- one reviewed, signed by its author's key. another may be unsigned, but once it came signed it keeps that key
+local function trusted(repo, tag, data, files, signed, pinned)
+  local reviewed, hash = mods.registry.listed[repo], crypto.sha512(data)
+  if reviewed and (tag ~= reviewed.version or digest(files) ~= reviewed.hash) then
+    return nil, "this release wasn't reviewed yet"
+  end
   local wanted = mods.registry.authors[repo:match("^[^/]+")] or pinned and phigrospp.unhex(pinned)
   if not signed then
-    if mods.registry.listed[repo] or pinned then return nil, "this release isn't signed" end
+    if reviewed or pinned then return nil, "this release isn't signed" end
     return true
   end
   local key = signed:sub(1, 32)
-  if #signed ~= 96 or not crypto.verify(key, MOD_DOMAIN .. repo .. "\0" .. tag .. "\0" .. crypto.sha512(data), signed:sub(33)) then
+  if #signed ~= 96 or not crypto.verify(key, MOD_DOMAIN .. repo .. "\0" .. tag .. "\0" .. hash, signed:sub(33)) then
     return nil, "this release's signature is wrong"
   end
   if wanted and key ~= wanted then return nil, "this release is signed by another key than its author's" end
@@ -160,7 +198,7 @@ function phigrospp.unzip(data, only)
     local path = entry.FullName
     if path:sub(-1) ~= "/" and (not only or only(path)) then -- not a folder's own entry
       -- an empty, "." or ".." part (an absolute path starts with an empty one), a drive or a windows separator
-      if path:find("[%c\\:]") or ("/" .. path .. "/"):find("/%.?%.?/") then error("it holds the unsafe path " .. path, 0) end
+      if path:find("[%c\\:]") or ("/" .. path .. "/"):find("/%.?%.?/") then error("it holds an unsafe path", 0) end
       local stream, parts = entry:Open(), {}
       repeat
         local n = stream:Read(buffer, 0, 65536)
@@ -191,6 +229,15 @@ local function unpack(file, data)
   return inside
 end
 
+-- a mod's folder gone, whatever is in it: it's moved first, as a path of its files may be too long to delete from there
+local function drop(repo)
+  local dir = DIR .. "/" .. repo
+  if IO.Directory.Exists(TRASH) then IO.Directory.Delete(TRASH, true) end
+  if not IO.Directory.Exists(dir) then return end
+  IO.Directory.Move(dir, TRASH)
+  IO.Directory.Delete(TRASH, true)
+end
+
 -- the mod's folder is replaced whole: what a mod writes there is gone with its next release
 local function write(repo, files)
   local dir, size = DIR .. "/" .. repo, 0
@@ -201,30 +248,40 @@ local function write(repo, files)
     phigrospp.write(file, data)
     size = size + #data
   end
-  if IO.Directory.Exists(dir) then IO.Directory.Delete(dir, true) end
+  drop(repo)
   IO.Directory.CreateDirectory(dir:match("^(.*)/"))
   IO.Directory.Move(STAGING, dir)
   return size
 end
 
--- installs a release, { repo =, version =, file =, size = } as the catalog or mods.latest gives it, then done(why) with
--- why it couldn't be. the mod runs after the next phigrospp.reload(). returns its job: progress() from 0 to 1, and to
--- give up, cancelled = true then request:Abort()
+-- downloads a release, { repo =, version =, file =, size = } as the catalog or mods.latest gives it, then done(why) with
+-- why it can't be installed, or done(nil, ready): ready.asks is what it asks that the player didn't grant yet (see
+-- samuelle.asks), and ready.install() installs it, granting all of it. the mod runs after the next phigrospp.reload().
+-- returns its job: progress() from 0 to 1, and to give up, cancelled = true then request:Abort()
 function mods.install(release, done)
   local repo, job = release.repo, {}
   local url = ("https://github.com/%s/releases/download/%s/%s"):format(repo, release.version, release.file)
   function job.progress() return job.data and 1 or job.request.downloadedBytes / release.size end
   local function finish(signed)
     local old = mods.installed[repo]
-    local ok, key = trusted(repo, release.version, job.data, signed, old and old.key)
-    if not ok then return done(key) end
     -- an archive is someone else's data: what's wrong with it is told to the player, not thrown
-    local unpacked, size = pcall(function() return write(repo, unpack(release.file, job.data)) end)
-    if not unpacked then return done(size) end
-    mods.installed[repo] = { repo = repo, version = release.version, file = release.file, size = size, key = key,
-      enabled = true }
-    save()
-    done()
+    local unpacked, files, asks = pcall(function()
+      local files = unpack(release.file, job.data)
+      return files, phigrospp.samuelle.asks(files["mod.json"])
+    end)
+    if not unpacked then return done(files) end
+    local ok, key = trusted(repo, release.version, job.data, files, signed, old and old.key)
+    if not ok then return done(key) end
+    local granted, new = {}, {}
+    for _, ask in ipairs(asks) do
+      granted[ask.id] = true
+      if not (old and old.granted[ask.id]) then new[#new + 1] = ask end
+    end
+    done(nil, { release = release, asks = new, install = function()
+      mods.installed[repo] = { repo = repo, version = release.version, file = release.file, size = write(repo, files),
+        key = key, enabled = not old or old.enabled, granted = granted }
+      changed()
+    end })
   end
   job.request = phigrospp.fetch("GET", url, nil, function(status, data)
     if job.cancelled then return end
@@ -241,20 +298,19 @@ function mods.install(release, done)
 end
 
 function mods.uninstall(repo)
-  IO.Directory.Delete(mods.folder(repo), true)
   mods.installed[repo], asked[repo] = nil, nil
-  save()
+  changed()
+  drop(repo)
 end
 
 function mods.enable(repo, enabled)
   mods.installed[repo].enabled = enabled
-  save()
+  changed()
 end
 
--- whether an installed mod's release is signed by its author's key in the registry
-function mods.signed(repo)
-  local key = mods.installed[repo].key
-  return key ~= nil and mods.registry.authors[repo:match("^[^/]+")] == phigrospp.unhex(key)
+function mods.off()
+  for _, m in pairs(mods.installed) do m.enabled = false end
+  changed()
 end
 
 -- the latest release of any repo, asked to github itself: done(release), or done(nil, why), never at once. github
@@ -268,6 +324,7 @@ function mods.latest(repo, done, age)
     for _, asset in ipairs(answer.assets) do sizes[asset.name] = asset.size end
     local file = sizes["mod.zip"] and "mod.zip" or sizes["mod.lua"] and "mod.lua"
     if not file then return done(nil, "its latest release has no mod.zip or mod.lua") end
+    if not answer.tag_name:find("^[%w._+-]+$") then return done(nil, "its latest release has an unusable tag") end
     asked[repo] = { time = os.time(), release = { repo = repo, version = answer.tag_name, file = file, size = sizes[file] } }
     save()
     done(asked[repo].release)
@@ -281,7 +338,8 @@ end
 local function folder(level)
   local frame = debug.getinfo(level + 1, "S")
   local source = frame and frame.source or ""
-  return source:match("^@(.*/installed/[^/]+/[^/]+/)") or source:match("^@(.*/mods/[^/]+/)"), source
+  local repo = phigrospp.repo(source)
+  return repo and mods.folder(repo) or source:match("^@(.-/mods/[^/]+/)"), source
 end
 
 -- the folder of the mod calling it, where its release's files are: installed/<owner>/<name>/, mods/<name>/ for a
@@ -294,7 +352,7 @@ end
 -- the mod a chunk is from by its source: "owner/name" and true once installed, "mods/<name>" in mods/, nil for the
 -- core and the bundle's mods
 local function modOf(source)
-  local repo = source:match("^@.*/installed/([^/]+/[^/]+)/")
+  local repo = phigrospp.repo(source)
   if repo then return repo, true end
   local name = not source:find("^@bundle/") and source:match("/mods/([^/]+)")
   return name and "mods/" .. name:gsub("%.lua$", "") or nil
@@ -330,12 +388,30 @@ function phigrospp.failed(fn, err)
   failure.count, failure.message = failure.count + 1, tostring(err):sub(1, 1500)
 end
 
--- require("util") is first util.lua (or util/init.lua) of the calling mod's own folder, run once: a mod is written
--- the same in mods/, in the bundle and once installed, and two mods can each have their util
+-- whether the bundle has a mod of that name, whose copy in mods/ runs in its place as it would
+local function builtin(name)
+  return phigrospp.bundle["mods/" .. name .. ".lua"] or phigrospp.bundle["mods/" .. name .. "/init.lua"]
+end
+
+-- a mod of mods/, sandboxed as it will be once installed. who puts one there by hand grants what it asks
+local function runLocal(name)
+  local root = phigrospp.root .. "/mods/"
+  local alone, dir = IO.File.Exists(root .. name .. ".lua"), root .. name .. "/"
+  local manifest, granted = not alone and dir .. "mod.json", {}
+  for _, ask in ipairs(phigrospp.samuelle.asks(manifest and IO.File.Exists(manifest) and phigrospp.read(manifest) or nil)) do
+    granted[ask.id] = true
+  end
+  local file = alone and root .. name .. ".lua" or dir .. "init.lua"
+  return assert(phigrospp.samuelle.load(".mods/" .. name, dir, file, granted))(name, file)
+end
+
+-- require("util") is first util.lua (or util/init.lua) of the calling mod's own folder, run once: the bundle's mods
+-- run the same from mods/, and two can each have their util. the bridge requires each mod by its name
 local anywhere, own = require, {}
 
 function require(name)
-  local dir = folder(2)
+  local dir, source = folder(2)
+  if source == "" and not builtin(name) then return runLocal(name) end
   local path = dir and dir .. name:gsub("%.", "/")
   for _, file in ipairs(dir and { path .. ".lua", path .. "/init.lua" } or {}) do
     local bundled = file:match("^bundle/(.*)")
@@ -350,21 +426,40 @@ end
 
 tab("Mods") -- drawn by catalog.lua, named here to come before the tabs of the mods themselves
 
--- the installed mods, as text only: no bytecode. one that fails is told in the Mods tab, the others still load
-local repos = {}
-for repo, m in pairs(mods.installed) do
-  if m.enabled then repos[#repos + 1] = repo end
-end
-table.sort(repos)
-for _, repo in ipairs(repos) do
-  local chunk, why = loadfile(mods.folder(repo) .. "init.lua", "t")
-  local ok = chunk and xpcall(chunk, function(err)
-    why = debug.traceback(err, 2)
-  end)
-  if ok then
-    print("loaded " .. repo)
-  else
-    mods.installed[repo].error = why
-    print(("%s failed: %s"):format(repo, why))
+-- the seconds a start lasts to be a good one, enough to reach the Mods tab, and how many bad ones in a row stop the mods
+local STEADY, TRIES = 30, 3
+
+-- the installed mods, once the core is there: the Mods tab stays to remove one whatever they do. one that fails is told
+-- in it, the others still load. none does when the last starts all ended early, which one of them can be the cause of
+function mods.start()
+  local repos = {}
+  for repo, m in pairs(mods.installed) do
+    if m.enabled then repos[#repos + 1] = repo end
+  end
+  if #repos == 0 then return end
+  local starts = IO.File.Exists(STARTS) and #phigrospp.read(STARTS) or 0
+  after(STEADY, function() IO.File.Delete(STARTS) end)
+  if starts >= TRIES then
+    return toast("Your mods are off until the next launch, as Phigros++ kept stopping while they started", { seconds = 10 })
+  end
+  -- a reload isn't a start: a mod may ask one for each thing the player tries
+  if not phigrospp.reloaded then phigrospp.write(STARTS, ("."):rep(starts + 1)) end
+  table.sort(repos)
+  for _, repo in ipairs(repos) do
+    local dir, name = mods.folder(repo), repo:match("[^/]+$")
+    local why
+    local ok = xpcall(function()
+      -- settings are kept under the repository's name, which would open those of ours
+      if name == "core" or builtin(name) then error("a mod of Phigros++ itself has its name", 0) end
+      assert(phigrospp.samuelle.load(repo, dir, dir .. "init.lua", mods.installed[repo].granted))()
+    end, function(err)
+      why = debug.traceback(type(err) == "string" and err or "it failed with a " .. type(err), 2)
+    end)
+    if ok then
+      print("loaded " .. repo)
+    else
+      mods.installed[repo].error = why
+      print(("%s failed: %s"):format(repo, why))
+    end
   end
 end

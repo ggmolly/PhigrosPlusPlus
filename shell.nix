@@ -46,7 +46,7 @@ pkgs.mkShell {
   ANDROID_NDK = "${android.ndk-bundle}/libexec/android-sdk/ndk-bundle";
   IOS_SDK = "${iosSdk}/iPhoneOS16.5.sdk";
   IL2CPPDUMPER = "${il2cppdumper}/Il2CppDumper.dll";
-  # d8 and android.jar, which scripts/bundle.sh builds picker.dex with
+  # d8 and android.jar, which scripts/bundle.sh builds java.dex with
   ANDROID_BUILD_TOOLS = "${builtins.head android.build-tools}/libexec/android-sdk/build-tools";
   ANDROID_PLATFORMS = "${builtins.head android.platforms}/libexec/android-sdk/platforms";
 }

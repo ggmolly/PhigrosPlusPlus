@@ -19,6 +19,22 @@ local function credit(value, what, where)
   return value
 end
 
+-- a chapter's code or a song's id, which name files and what's kept of them. a record's json is no name
+local function identified(value, what, where)
+  if credit(value, what, where):find('[%c/\\"{}]') then error(("%s can't be named %q"):format(where, value), 0) end
+  return value
+end
+
+-- what a chapter may leave out, which the game reads much later
+local function optional(value, kind, default, where)
+  if value == nil then return default end
+  if type(value) ~= kind then error(("%s: a %s is a %s"):format(where, kind, type(value)), 0) end
+  return value
+end
+
+-- the folder of the manifest of a url, and of the files of one a mod gave: its songs' ids could be another chapter's
+local function cached(url) return ("%s/%s"):format(DIR, phigrospp.hex(crypto.sha512(url)):sub(1, 16)) end
+
 -- a file a chapter uses: { path } on the device, with the url it's downloaded from and the sha-512 (hex) it must have
 -- for a chapter from a url. a local chapter's path is next to its mod unless it's absolute
 local function locate(chapter, ref, folder, name)
@@ -29,14 +45,16 @@ local function locate(chapter, ref, folder, name)
   end
   local hash = chapter.files[ref]
   if chapter.key and not hash then error(("%s: the signed chapter doesn't hash %s"):format(chapter.code, ref), 0) end
-  return { path = ("%s/%s/%s%s"):format(DIR, folder, name, ref:match("%.%w+$") or ""), url = chapter.base .. ref,
-    hash = hash }
+  local dir = chapter.mod and cached(chapter.url) or DIR
+  local path = ("%s/%s/%s%s"):format(dir, folder, name, ref:match("%.%w+$") or "")
+  if path:find("/%.%.?/") then error(("%s: %s leaves the chapter's folder"):format(chapter.code, path), 0) end
+  return { path = path, url = chapter.base .. ref, hash = hash, redirects = chapter.redirects }
 end
 
 -- the keys each table of a chapter takes: any other is a typo, an error rather than ignored
 local KEYS = {
   chapter = { code = 1, title = 1, subtitle = 1, banner = 1, after = 1, cover = 1, blur = 1, songs = 1, files = 1,
-    private = 1, empty = 1, boards = 1 },
+    private = 1, empty = 1, boards = 1, mod = 1 },
   song = { id = 1, folder = 1, title = 1, artist = 1, illustrator = 1, preview = 1, price = 1, music = 1, cover = 1, blur = 1,
     levels = 1 },
   levels = { EZ = 1, HD = 1, IN = 1, AT = 1, SP = 1 },
@@ -50,11 +68,14 @@ local function known(t, kind, where)
   end
 end
 
--- what a chapter definition (a mod's table or a manifest's json) describes, checked: credits are required
-local function define(def, base, url, key)
+-- what a chapter definition (a mod's table or a manifest's json) describes, checked: credits are required. its mod is
+-- the one of samuelle/globals.lua that gave it
+local function define(def, base, url, key, redirects)
   known(def, "chapter", tostring(def.code))
-  local c = { code = credit(def.code, "a code", "a chapter"), title = credit(def.title, "a title", "a chapter"),
-    subtitle = def.subtitle or "", banner = def.banner or def.title, after = def.after, base = base, url = url, key = key,
+  local c = { code = identified(def.code, "a code", "a chapter"), title = credit(def.title, "a title", "a chapter"),
+    redirects = redirects, mod = def.mod,
+    subtitle = optional(def.subtitle, "string", "", "the subtitle"), after = optional(def.after, "string", nil, "after"),
+    banner = optional(def.banner, "string", def.title, "the banner"), base = base, url = url, key = key,
     files = def.files or {}, songs = {}, private = def.private == true, empty = def.empty,
     boards = def.boards == true }
   if c.private and c.boards then error(("%s: a private chapter has no boards"):format(c.code), 0) end
@@ -65,11 +86,12 @@ local function define(def, base, url, key)
     known(d, "song", where)
     known(d.levels or {}, "levels", where)
     -- a song's folder holds its files under their usual names, a path given instead wins
-    local function file(given, name) return given or d.folder and d.folder .. "/" .. name end
+    local folder = d.folder and credit(d.folder, "a folder with a name", where)
+    local function file(given, name) return given or folder and folder .. "/" .. name end
     local s = { chapter = c, title = credit(d.title, "a title", where), artist = credit(d.artist, "an artist", where),
       illustrator = credit(d.illustrator, "an illustrator", where), preview = d.preview or { 0, 15 },
-      price = d.price or 0, levels = {} }
-    s.id = d.id or ("%s_%s_%s"):format(c.code, s.title, s.artist):gsub('[%c/\\:*?"<>|]', "")
+      price = optional(d.price, "number", 0, where), levels = {} }
+    s.id = identified(d.id or ("%s_%s_%s"):format(c.code, s.title, s.artist):gsub('[%c/\\:*?"<>|{}]', ""), "an id", where)
     s.music = locate(c, credit(file(d.music, "music.webm"), "music", where), s.id, "music")
     s.cover = locate(c, credit(file(d.cover, "cover.jpg"), "a cover", where), s.id, "cover")
     local blur = file(d.blur, "blur.jpg")
@@ -79,8 +101,11 @@ local function define(def, base, url, key)
       if l then
         known(l, "level", where .. " " .. name)
         known(l.source or {}, "source", where .. " " .. name)
-        if name ~= "SP" and type(l.difficulty) ~= "number" then
+        if not optional(l.difficulty, "number", name == "SP" and 0 or nil, where) then
           error(("%s needs a difficulty for %s"):format(where, name), 0)
+        end
+        if l.source and (#l.source.hash ~= 128 or l.source.hash:find("%X")) then
+          error(("%s: the source of %s needs its file's sha-512"):format(where, name), 0)
         end
         local chart = credit(file(l.chart, name .. ".phc"), "a chart for " .. name, where)
         local level = { name = name, difficulty = l.difficulty or 0, source = l.source, images = {},
@@ -101,10 +126,18 @@ end
 
 local forget -- drops the decoded music of a song (see music)
 
--- a chapter replaces the one of the same code (a manifest downloaded again), its songs the same
+-- a chapter replaces the one of the same code (a manifest downloaded again), its songs the same. one signed is only
+-- replaced by its key, and a mod only replaces its own while Phigros++ replaces any mod's
 local function add(c)
   local old = byCode[c.code]
-  for _, s in ipairs(old and old.songs or {}) do byId[s.id] = nil end
+  local function own(other)
+    if other and (c.mod or not other.mod) and (other.key and other.key ~= c.key or other.mod ~= c.mod) then
+      error(("%s is another chapter's"):format(c.code), 0)
+    end
+  end
+  own(old)
+  for _, s in ipairs(c.songs) do own(byId[s.id] and byId[s.id].chapter) end
+  for _, s in ipairs(old and old.songs or {}) do byId[s.id] = byId[s.id] ~= s and byId[s.id] or nil end
   if old then
     for i, o in ipairs(chapters) do
       if o == old then chapters[i] = c end
@@ -119,16 +152,16 @@ end
 
 -- a chapter from a url: its manifest (and the signature of it when key is given) is kept, so it shows offline and
 -- before the new one arrives
-local function remote(url, key, after)
-  local cache = ("%s/%s"):format(DIR, phigrospp.hex(crypto.sha512(url)):sub(1, 16))
+local function remote(url, key, after, redirects, mod)
+  local cache = cached(url)
   local base = url:match("^(.*/)")
   local function accept(manifest, signature)
     if key and not crypto.verify(key, DOMAIN .. manifest, signature or "") then
       return print(("charts: %s isn't signed by its key"):format(url))
     end
     local def = json.decode(manifest)
-    def.after = def.after or after
-    add(define(def, base, url, key))
+    def.after, def.mod = def.after or after, mod
+    add(define(def, base, url, key, redirects))
     return true
   end
   if IO.File.Exists(cache .. ".json") then
@@ -145,15 +178,15 @@ local function remote(url, key, after)
     phigrospp.fetch("GET", url .. ".sig", nil, function(code, signature)
       if code ~= 200 then return print(("charts: %s.sig answered %d"):format(url, code)) end
       done(signature)
-    end)
-  end)
+    end, nil, redirects)
+  end, nil, redirects)
 end
 
 -- chapter{ url =, key = } for a chapter described at a url (key: the hex ed25519 public key that must sign it), or
 -- chapter{ code =, title =, cover =, songs = {...} } with files next to the mod. after = the code of the chapter
--- it's shown after
+-- it's shown after. redirects = how many of a url's are followed
 function chapter(def)
-  if def.url then return remote(def.url, def.key and phigrospp.unhex(def.key), def.after) end
+  if def.url then return remote(def.url, def.key and phigrospp.unhex(def.key), def.after, def.redirects, def.mod) end
   add(define(def, phigrospp.resolve("", 2)))
 end
 
@@ -202,7 +235,7 @@ local function get(file, done)
       ok = true
     end
     for _, fn in ipairs(waiting) do fn(ok) end
-  end, 0)
+  end, 0, file.redirects)
 end
 
 -- what a song needs to be played: its music and charts
@@ -283,7 +316,9 @@ local function chapterObject(c)
   return c.object
 end
 
-hook(GI, "GetChapterWithCode", { after = function(_, code) return byCode[code] and chapterObject(byCode[code]) end })
+hook(GI, "GetChapterWithCode", { after = function(_, code, real)
+  return not real and byCode[code] and chapterObject(byCode[code]) or nil
+end })
 
 -- the game looks for a song's unlock rules in its own chapters only: while it checks one of ours, they include ours
 local own
@@ -307,6 +342,16 @@ local getters = {} -- what mods give phigrospp.charts.getter
 
 -- song() gives a custom song as it gives the game's own
 local gameSong = song
+
+-- a custom song never stands for one of the game's, whose records it would hide
+on("scene", function()
+  for id in pairs(GI.main and byId or {}) do
+    if gameSong(id) then
+      print(("charts: %s is a song of the game"):format(id))
+      byId[id] = nil
+    end
+  end
+end)
 function song(id)
   local s = byId[id]
   if not s then return gameSong(id) end
@@ -722,22 +767,22 @@ hook(CS.SongSelector, "NormalStart", {
     for _, f in ipairs(files) do missing = missing or not ready(f) end
     if not missing then return false end
     coroutine.wrap(function()
-      local left, open, failed = #files, true, false
-      for _, f in ipairs(files) do
-        get(f, function(ok)
-          left, failed = ok and left - 1 or left, failed or not ok
-          if open and (not ok or left == 0) then phigrospp.ui.close(ok) end
-        end)
-      end
-      local fine = phigrospp.ui.confirm({ title = s.title, yes = false, no = "Cancel", progress = function()
+      local left, failed = #files, false
+      local box = { title = s.title, yes = false, no = "Cancel", progress = function()
         local done = 0
         for _, f in ipairs(files) do
           local length = f.request and tonumber(f.request:GetResponseHeader("Content-Length"))
           done = done + (ready(f) and 1 or length and f.request.downloadedBytes / length or 0)
         end
         return done / #files, "Downloading"
-      end })
-      open = false
+      end }
+      for _, f in ipairs(files) do
+        get(f, function(ok)
+          left, failed = ok and left - 1 or left, failed or not ok
+          if not ok or left == 0 then box.close(ok) end
+        end)
+      end
+      local fine = phigrospp.ui.confirm(box)
       if fine and il2cpp.alive(selector) then return selector:NormalStart() end
       if failed then toast("The download failed") end
     end)()
@@ -760,13 +805,14 @@ hook(CS.ChapterSelector, "LoadSongSelector", {
 -- what the player did with our songs, kept by Phigros++ since the game's save can't: { records = { ["<id>.<level>"] =
 -- { score, accuracy, fc } }, bought = { [id] = true }, last = { [chapter code] = index of the song last selected } }
 local PROGRESS = DIR .. "/progress.lua"
-local progress = IO.File.Exists(PROGRESS) and load(phigrospp.read(PROGRESS))() or { records = {}, bought = {} }
+local progress = IO.File.Exists(PROGRESS) and load(phigrospp.read(PROGRESS), "=progress", "t", {})()
+  or { records = {}, bought = {} }
 progress.last = progress.last or {}
 
 local function saveProgress()
   local lines = { "return { records = {" }
   for k, v in pairs(progress.records) do
-    lines[#lines + 1] = ("  [%q] = { score = %d, accuracy = %.17g, fc = %s },"):format(k, v.score, v.accuracy, v.fc)
+    lines[#lines + 1] = ("  [%q] = { score = %q, accuracy = %q, fc = %s },"):format(k, v.score, v.accuracy, v.fc)
   end
   lines[#lines + 1] = "}, bought = {"
   for id in pairs(progress.bought) do lines[#lines + 1] = ("  [%q] = true,"):format(id) end
@@ -776,11 +822,12 @@ local function saveProgress()
   phigrospp.write(PROGRESS, table.concat(lines, "\n"))
 end
 
+local HIGHEST = 1000000 -- the best score there is, a mod can give a play any
+
 on("finish", function(result)
   local chart = playing()
-  if not byId[chart.id] or not phigrospp.counts() or phigrospp.modifiers.ranked(phigrospp.modifiers.play()) ~= 0 then
-    return
-  end
+  if not byId[chart.id] or not phigrospp.counts() or phigrospp.modifiers.ranked(phigrospp.modifiers.play()) ~= 0
+    or math.type(result.score) ~= "integer" or result.score > HIGHEST then return end
   local key = chart.id .. "." .. chart.difficulty
   local r = progress.records[key] or {}
   progress.records[key] = { score = math.max(r.score or 0, result.score),
@@ -803,6 +850,16 @@ hook(GI, "GetSongRecord", {
 -- them), and the chapter screen's index is saved as it'd be without our cards. buying a song is the exception
 local cards, leaving, passing, reopen
 
+-- saves past the guard below, which is back even when it fails: a mod can call from as deep as lua goes
+local function pass(values)
+  local ok, err = pcall(function()
+    passing = true
+    for key, value in pairs(values) do SaveManagement.SaveInt(key, value) end
+  end)
+  passing = false
+  if not ok then error(err, 0) end
+end
+
 -- the index a chapter card would have without ours, nil for ours
 local function vanilla(index)
   if cards[index] then return nil end
@@ -814,18 +871,78 @@ local function vanilla(index)
 end
 
 -- whether a save key or value names a custom song or chapter: keys hold song ids (<id>.Record.EZ) or end with
--- chapter codes (NowSong<code>), values are song ids, codes or asset keys
+-- chapter codes (NowSong<code>), values are song ids, codes or asset keys. a key the save already has is the game's,
+-- whatever a mod named its song
 local function names(s, key)
   if type(s) ~= "string" then return false end
-  if byId[s] or byCode[s] or asset(s) then return true end
-  if not key then return false end
+  if not key then return byId[s] ~= nil or byCode[s] ~= nil or asset(s) end
+  local song = s:match("^(.*)%.Record%.")
+  if song and gameSong(song) or SaveManagement.HasKey(s) then return false end
+  -- the game keeps nothing under the id alone, and what it unlocks (<kind>key<name>) is only its own: one of its keys
+  -- could be named as a song
+  if byId[s] or s:find("^%dkey") then return false end
   for id in pairs(byId) do
-    if s:find(id, 1, true) then return true end
+    local i, j = s:find(id, 1, true)
+    while i do
+      -- not inside a word, as a short one can be
+      if not s:sub(i - 1, i):find("^%w%w") and not s:sub(j, j + 1):find("^%w%w") then return true end
+      i, j = s:find(id, i + 1, true)
+    end
   end
-  for code in pairs(byCode) do
-    if s:sub(-#code) == code then return true end
+  return byCode[s:match("^NowSong(.*)")] ~= nil
+end
+
+-- the frame of a save being loaded over this one, which may lower it all, and of a song being bought, which takes data.
+-- both are over within the call, a frame at most when it fails
+local loading, buying
+hook(CS.CloudSaveManager, "LoadFromFolder", {
+  before = function() loading = UE.Time.frameCount end,
+  after = function() loading = nil end,
+})
+
+-- a record as the game writes it, nil for one no play gives
+local function recorded(value)
+  local s, a, c = value:match('^{"s":(%d+),"a":([%d.e-]+),"c":(%d+)}$')
+  s, a = tonumber(s), tonumber(a)
+  return s and a and s <= HIGHEST and a <= 100 and { s = s, a = a, c = tonumber(c) } or nil
+end
+
+-- whether the save would lose something of a record or an unlock: a mod can change the record the game compares a play
+-- with, or have it save any. what's better in one is told to the replays, which know whether it's worth sending
+local function spoils(key, value)
+  if loading == UE.Time.frameCount then return false end
+  if key:find("^%dkey") then return value < SaveManagement.LoadInt(key, 0) end
+  local id, difficulty = key:match("^(.*)%.Record%.(%a+)$")
+  if not id then return false end
+  local new, better = recorded(value), {}
+  if not new then return true end
+  local old = recorded(SaveManagement.LoadString(key, "")) or { s = 0, a = 0, c = 0 }
+  for field, now in pairs(new) do
+    if now < old[field] then return true end
+    if now > old[field] then better[field] = now end
   end
+  if next(better) then phigrospp.replay.saving(id, difficulty, better) end
   return false
+end
+
+-- the player's data is saved as five units, one after the other. they're kept until the last to be saved together,
+-- unless it makes less data: a mod can have a play's reward take some
+local wallet = {}
+local function data(unit)
+  local total = 0
+  for i = 4, 0, -1 do total = total * 1024 + unit("NumOfMoney" .. i) end
+  return total
+end
+
+local function poorer(key, value)
+  local frame = UE.Time.frameCount
+  if not key:find("^NumOfMoney%d$") or loading == frame or buying == frame then return false end
+  wallet[key] = value
+  if key ~= "NumOfMoney4" then return true end
+  if data(function(k) return wallet[k] end) >= data(function(k) return SaveManagement.LoadInt(k, 0) end) then
+    pass(wallet)
+  end
+  return true
 end
 
 for _, method in ipairs({ "SaveBool", "SaveInt", "SaveFloat", "SaveString" }) do
@@ -836,15 +953,14 @@ for _, method in ipairs({ "SaveBool", "SaveInt", "SaveFloat", "SaveString" }) do
         -- the screen opens on our card again until the game saves another one
         reopen = cards[leaving] and leaving or nil
         if reopen then return true end
-        if key == "LastChapterSelectorIndex" and vanilla(value) ~= value then
-          passing = true
-          SaveManagement.SaveInt(key, vanilla(value))
-          passing = false
+        local index = vanilla(value)
+        if key == "LastChapterSelectorIndex" and index ~= value then
+          if index then pass({ [key] = index }) end -- nil when a mod moved the screen to our card since
           return true
         end
       end
       local code = key:match("^NowSong(.+)")
-      if byCode[code] then
+      if byCode[code] and not SaveManagement.HasKey(key) then
         -- the song screen reopens on this song as it does in the game's chapters
         if progress.last[code] ~= value then
           progress.last[code] = value
@@ -852,7 +968,7 @@ for _, method in ipairs({ "SaveBool", "SaveInt", "SaveFloat", "SaveString" }) do
         end
         return true
       end
-      return names(key, true) or names(value)
+      return names(key, true) or names(value) or spoils(key, value) or poorer(key, value)
     end,
   })
 end
@@ -876,7 +992,9 @@ hook(GI, "GetRemainingUnlockTimes", {
 })
 
 hook(CS.SongSelector, "Buy", {
+  before = function() buying = UE.Time.frameCount end,
   after = function(selector)
+    buying = nil
     local item = selector.SongItems._items[selector.nowSong]
     if byId[item.songInfo.songsId] and item.Unlocked then
       progress.bought[item.songInfo.songsId] = true

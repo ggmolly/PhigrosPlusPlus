@@ -34,7 +34,7 @@ end
 
 -- downloads the bundle in a dialog with a progress bar, then reloads into it
 local function install()
-  local request, why
+  local request, why, box
   request = phigrospp.fetch("GET", source .. "phigrospp.bundle", nil, function(status, data)
     if not request then return end -- cancelled
     local version
@@ -56,16 +56,16 @@ local function install()
       toast((back and "Phigros++ back to " or "Phigros++ updated to ") .. version)
       phigrospp.reload()
     end
-    ui.close(version ~= nil)
+    box.close(version ~= nil)
   end, 0)
-  local installed = ui.confirm({ title = "Phigros++ " .. latest, message = "Downloading", yes = false, no = "Cancel",
+  box = { title = "Phigros++ " .. latest, message = "Downloading", yes = false, no = "Cancel",
     progress = function()
       local length, got = request:GetResponseHeader("Content-Length"), request.downloadedBytes // 1024
       if not length then return 0, "Downloading" end
       local total = tonumber(length) // 1024
       return got / total, ("Downloading, %d of %d KB"):format(got, total)
-    end })
-  if installed then return end
+    end }
+  if ui.confirm(box) then return end
   if why then
     return ui.confirm({ title = "The update failed", message = ("Nothing was changed (%s)."):format(why), yes = "OK", no = false })
   end
@@ -184,8 +184,8 @@ local function update()
   if channel() == "Stable" then stable() else beta() end
 end
 
-on("setting", function(label)
-  if label ~= "Updates channel" then return end
+on("setting", function(_, _, key)
+  if key ~= "core/Updates channel" then return end
   if dismiss then dismiss() end
   latest, source, game, back, prompt, dismiss = nil, nil, nil, nil, nil, nil
   update()

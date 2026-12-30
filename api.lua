@@ -3,10 +3,12 @@
 -- `-- #` lines are its headings, --[=[md blocks are copied as they are, the rest is rendered from the annotations
 
 --[=[md
-A mod is `mods/<name>.lua` or `mods/<name>/init.lua`, run in name order. Names starting with `_` are skipped. Mods
-are loaded with `require`, so a mod can `require("other")` and get what it returns. A mod installed from GitHub
-([[Publishing a mod]]) is a folder too, in `installed/<owner>/<name>/`, and runs before them. In a folder mod,
-`require("util")` runs the `util.lua` (or `util/init.lua`) of its own folder first, once.
+A mod is `mods/<name>.lua` or `mods/<name>/init.lua`, run in name order. Names starting with `_` are skipped. A mod
+installed from GitHub ([[Publishing a mod]]) is a folder too, in `installed/<owner>/<name>/`, and runs before them. In
+a folder mod, `require("util")` runs the `util.lua` (or `util/init.lua`) of its own folder, once.
+
+Mods run in a sandbox, [[Samuelle]]: each has its own globals, and what's marked "Phigros++'s own mods only" here is
+nil for the others.
 
 Your editor knows all of this: `node mod.mjs new` sets it up ([[Your first mod]]), and `node mod.mjs types` brings
 the latest `api.lua` into a mod made before.
@@ -59,7 +61,8 @@ print(image.transform.anchoredPosition.x)        -- fields, properties and metho
   is only needed for anything else.
 ]=]
 
----Every class of the game and of Unity, by full name: `CS.UnityEngine.GameObject`, `CS.ScoreControl`.
+---The classes of the game and of Unity by full name, `CS.UnityEngine.GameObject`, `CS.ScoreControl`: those of
+---[`classes.txt`](https://github.com/ggmolly/PhigrosPlusPlus/blob/main/phigrospp/samuelle/classes.txt), the others are errors.
 ---@type table<string, any>
 CS = {}
 
@@ -337,7 +340,7 @@ function toast(message, options) end
 ---@return Sprite
 function image(path) end
 
----The mod's folder: `installed/<owner>/<name>/`, `mods/<name>/`, or `mods/` for a single file.
+---The mod's folder: `installed/<owner>/<name>/` or `mods/<name>/`, which a single file `mods/<name>.lua` can have too.
 ---```lua
 ---print(phigrospp.dir()) --> /sdcard/Android/data/sh.molly.phigrosplusplus/files/phigros++/mods/hello/
 ---local notes = phigrospp.read(phigrospp.dir() .. "notes.txt")
@@ -345,10 +348,11 @@ function image(path) end
 ---@return string
 function phigrospp.dir() end
 
----A whole file. `bundle/<path>` reads a file of the bundle.
+---A whole file of the mod's folder, of `phigrospp.root` or of `phigros++/replays/`. A path that isn't absolute is from
+---the mod's folder, here and in the functions below.
 ---```lua
----local text = phigrospp.read(phigrospp.root .. "/my-mod.json")
----local words = phigrospp.read("bundle/words.txt") -- a file of the bundle
+---local text = phigrospp.read(phigrospp.root .. "/scores.json")
+---local notes = phigrospp.read("notes.txt")
 ---```
 ---@param path string
 ---@return string
@@ -375,19 +379,44 @@ function phigrospp.json.decode(json) end
 ---@return table
 function phigrospp.json.list(list) end
 
----Writes a whole file, through a temporary one so a crash never leaves half of it.
+---Writes a whole file under `phigrospp.root`, through a temporary one so a crash never leaves half of it. Folders of
+---its path that don't exist are made.
 ---```lua
----phigrospp.write(phigrospp.root .. "/my-mod.json", phigrospp.json.encode({ plays = 3 }))
+---phigrospp.write(phigrospp.root .. "/scores.json", phigrospp.json.encode({ plays = 3 }))
 ---```
 ---@param path string
 ---@param data string
 function phigrospp.write(path, data) end
 
----The phigros++ folder, where mods keep their files.
+---Whether a file or a folder is there.
+---```lua
+---local file = phigrospp.root .. "/scores.json"
+---local scores = phigrospp.exists(file) and phigrospp.json.decode(phigrospp.read(file)) or {}
+---```
+---@param path string
+---@return boolean
+function phigrospp.exists(path) end
+
+---The names of the files and folders in a folder, sorted.
+---```lua
+---for _, name in ipairs(phigrospp.list(phigrospp.root)) do print(name) end --> scores.json
+---```
+---@param path string
+---@return string[]
+function phigrospp.list(path) end
+
+---Deletes a file, or a folder with all it holds, under `phigrospp.root`.
+---```lua
+---phigrospp.remove(phigrospp.root .. "/scores.json")
+---```
+---@param path string
+function phigrospp.remove(path) end
+
+---The mod's own folder to write in, `phigros++/data/<owner>/<name>` once installed, which updates keep.
 ---@type string
 phigrospp.root = ""
 
----The app's own folder, which no other app can read.
+---The app's own folder, which no other app can read. Phigros++'s own mods only.
 ---```lua
 ---print(phigrospp.private()) --> /data/user/0/sh.molly.phigrosplusplus/files
 ---phigrospp.write(phigrospp.private() .. "/token", token) -- for a secret
@@ -650,17 +679,16 @@ function View.player(parent, pos, size, player, ink, above) end
 
 ---A text box from the middle of its left side, as `ui.field` makes one.
 ---```lua
----local search = view.field(root, { view.left, 900 }, { 600, 76 }, {
+---view.field(root, { view.left, 900 }, { 600, 76 }, {
 ---  hint = "Search a song",
 ---  done = function(text) toast("Looking for " .. text) end,
 ---})
----print(search.text) -- what's in it now
 ---```
 ---@param parent Unity
 ---@param pos Vector
 ---@param size Vector
 ---@param options FieldOptions
----@return Unity field # a UnityEngine.UI.InputField
+---@return Unity field # its `transform` places it, its text is only told to `done`
 function View.field(parent, pos, size, options) end
 
 ---A list of rows alike filling the screen under the top bar, as `ui.rows` makes one.
@@ -1010,15 +1038,15 @@ function ui.chip(under, name, value, row) end
 ---@field lines? boolean # as `wrap`, and enter starts a new line
 ---@field done? fun(text: string) # runs once the keyboard is closed, not with back, as a button's function does
 
----A text box from the middle of its left side: the keyboard opens when it's tapped. Returns its InputField, whose
----`text` is what's in it.
+---A text box from the middle of its left side: the keyboard opens when it's tapped, and `done` gets the text once it's
+---closed. A mod can't read a text box otherwise, as the player types in those of Phigros++ and of other mods too.
 ---```lua
----local field = ui.field(parent, "my-name", font, { 100, 600 }, { 500, 76 }, {
+---ui.field(parent, "my-name", font, { 100, 600 }, { 500, 76 }, {
 ---  hint = "Your name",
+---  value = "Molly",
 ---  limit = 20,
 ---  done = function(text) toast("Hello " .. text) end,
 ---})
----field.text = "Molly"
 ---```
 ---@param parent Unity
 ---@param name string
@@ -1026,7 +1054,7 @@ function ui.chip(under, name, value, row) end
 ---@param pos Vector
 ---@param size Vector
 ---@param options FieldOptions
----@return Unity field # a UnityEngine.UI.InputField
+---@return Unity field # its `transform` places it, its text is only told to `done`
 function ui.field(parent, name, font, pos, size, options) end
 
 ---The font of the menus, for what `ui.text`, `ui.rows`... draw in one of them. A view has it already.
@@ -1281,19 +1309,20 @@ function ui.list(parent, name, pos, size, width) end
 ---@return { transform: Unity, reload: fun() }
 function ui.rows(parent, name, font, pos, size, options) end
 
----A RawImage looping a video of a url or a file without sound, showing `poster` (a Texture) until it plays.
+---A RawImage looping a video file without sound, showing `poster` (a Texture) until it plays. One of a site is downloaded
+---with `phigrospp.fetch` first.
 ---```lua
----ui.video(parent, "my-clip", { 0, 0 }, { 640, 360 }, "https://phigros.tools/catalog/clip.mp4")
+---ui.video(parent, "my-clip", { 0, 0 }, { 640, 360 }, phigrospp.dir() .. "clip.mp4")
 ---```
 ---@param parent Unity
 ---@param name string
 ---@param pos Vector
 ---@param size Vector
----@param url string
+---@param path string
 ---@param poster? Unity
 ---@param pivot? Vector
 ---@return RawImage
-function ui.video(parent, name, pos, size, url, poster, pivot) end
+function ui.video(parent, name, pos, size, path, poster, pivot) end
 
 ---Shows a texture, the image shrinking to its shape.
 ---```lua
@@ -1372,10 +1401,10 @@ function phigrospp.asset(object) end
 function phigrospp.sprite(n, shape, border) end
 
 ---Runs `fn` when a Button of the game's UI is tapped, as `ui.tappable` does for a graphic: in a coroutine, so it can
----wait for a dialog, and not again while it waits.
+---wait for a dialog, and not again while it waits. A button Phigros++ already uses, as the player's bar, is refused.
 ---```lua
----local bar = CS.UnityEngine.Object.FindObjectOfType(CS.PlayerBarControl)
----phigrospp.click(bar:GetComponent(CS.UnityEngine.UI.Button), function() toast("Hi") end)
+---local result = CS.UnityEngine.Object.FindObjectOfType(CS.LevelOverControl)
+---phigrospp.click(result.retryButton, function() toast("Again!") end)
 ---```
 ---@param button Unity
 ---@param fn fun()
@@ -1410,10 +1439,10 @@ function phigrospp.pick(...) end
 ---@return boolean
 function phigrospp.feature(name) end
 
+---Phigros++'s own mods only.
 ---Shows a status on the player's Discord profile, through the Discord app of the device (on iOS through their account,
 ---once linked with `phigrospp.discordAccount`), nil clears
----it. Discord takes 5 every 20 seconds: the built-in Discord status (`mods/presence.lua`) already sends one, so a mod
----only calls this to show something else. Times are Unix seconds: from `start` it counts up, to `ends` down. `name`
+---it. Discord takes 5 every 20 seconds. Times are Unix seconds: from `start` it counts up, to `ends` down. `name`
 ---is what the player plays, "Phigros++" when not given. Up to 2 `buttons` link to pages (others see them, the player
 ---doesn't), a `party` shows "(size of max)", and with `join` a Join that opens
 ---`https://phigros.tools/_discord/join?secret=<join>` on Android (the room's page when it's a room's id).
@@ -1427,11 +1456,13 @@ function phigrospp.feature(name) end
 ---@param status { name?: string, details?: string, state?: string, start?: integer, ends?: integer, image?: string, imageText?: string, icon?: string, iconText?: string, buttons?: { label: string, url: string }[], party?: { id: string, size: integer, max: integer, join?: string } }?
 function phigrospp.presence(status) end
 
+---Phigros++'s own mods only.
 ---Whether `phigrospp.presence` shows anything: false on Android without the Discord app, and in an app patched without
 ---Discord's SDK (by an older installer, or an older Phigros++ on iOS).
 ---@type boolean
 phigrospp.presenceAvailable = false
 
+---Phigros++'s own mods only.
 ---On iOS, where Discord shows the status only through the player's account: whether it's linked, or with true asks
 ---the player in the Discord app to link it, with false unlinks it. The built-in Discord status has its button. nil on
 ---Android, which needs no account, and without Discord's SDK.
@@ -1488,6 +1519,7 @@ phigrospp.platform = "android"
 ---@return number
 function phigrospp.busy() end
 
+---Phigros++'s own mods only.
 ---Seconds each mod's handlers and hooks took since load, by mod name.
 ---@type table<string, number>
 phigrospp.spent = {}
@@ -1504,17 +1536,17 @@ function phigrospp.hold(on, seconds, fn) end
 
 -- # Network
 
----An HTTP request, `timeout` in seconds (30, 0 for none, for big files). `status` is 0 when the server couldn't be
----reached or the answer was cut. Without `done`, in a coroutine (a button's function, `ui.confirm`'s caller...), it
----waits and returns `status, body` instead.
+---An HTTPS request to a host the mod's `mod.json` asks for ([[Samuelle]]), `timeout` in seconds (30, 0 for none, for big
+---files). Redirects aren't followed. `status` is 0 when the server couldn't be reached or the answer was cut. Without
+---`done`, in a coroutine (a button's function, `ui.confirm`'s caller...), it waits and returns `status, body` instead.
 ---```lua
----phigrospp.fetch("GET", "https://phigros.tools/api/releases", nil, function(status, body)
+---phigrospp.fetch("GET", "https://api.example.com/songs", nil, function(status, body)
 ---  if status ~= 200 then return toast("Offline") end
----  print(phigrospp.json.decode(body).version) --> 0.3.0-beta.17
+---  print(#phigrospp.json.decode(body)) --> 211
 ---end)
 ---button("Check", function()
----  local status, body = phigrospp.fetch("GET", "https://phigros.tools/api/releases")
----  toast(status == 200 and phigrospp.json.decode(body).version or "Offline")
+---  local status = phigrospp.fetch("GET", "https://api.example.com/songs")
+---  toast(status == 200 and "Online" or "Offline")
 ---end)
 ---```
 ---@param method string
@@ -1522,10 +1554,17 @@ function phigrospp.hold(on, seconds, fn) end
 ---@param body? string
 ---@param done? fun(status: integer, body: string)
 ---@param timeout? number
----@return UnityWebRequest|integer, string? # the request, `:Abort()` cancels it. without `done`, status and body
+---@return UnityWebRequest|integer, string? # without `done`, status and body
 function phigrospp.fetch(method, url, body, done, timeout) end
 
----`phigrospp.fetch` to a path of phigros.tools, which waits the same without `done`.
+---Opens an `https://` page in the browser, once the mod's `mod.json` asked for links ([[Samuelle]]).
+---```lua
+---button("Guide", function() phigrospp.open("https://example.com/guide") end)
+---```
+---@param url string
+function phigrospp.open(url) end
+
+---Phigros++'s own mods only. `phigrospp.fetch` to a path of phigros.tools, which waits the same without `done`.
 ---```lua
 ---phigrospp.request("GET", "/api/rooms", nil, function(status, body)
 ---  if status == 200 then print(#phigrospp.json.decode(body)) end
@@ -1538,8 +1577,8 @@ function phigrospp.fetch(method, url, body, done, timeout) end
 ---@return UnityWebRequest|integer, string?
 function phigrospp.request(method, path, body, done) end
 
----`phigrospp.request` signed as the player, so phigros.tools knows who asks. Signed requests go one at a time, in order,
----and wait the same without `done`.
+---Phigros++'s own mods only. `phigrospp.request` signed as the player, so phigros.tools knows who asks. Signed requests
+---go one at a time, in order, and wait the same without `done`.
 ---```lua
 ---phigrospp.signed("PUT", "/api/fancharts/" .. hash, text, function(status) print(status) end)
 ---```
@@ -1566,7 +1605,7 @@ function phigrospp.wait(start) end
 ---@field message? fun(data: string, binary: boolean) # a whole message, text unless binary
 ---@field close? fun() # it ended or never opened
 
----A WebSocket carrying texts, and bytes as binary messages.
+---A WebSocket (`wss://`) to a host the mod's `mod.json` asks for, carrying texts, and bytes as binary messages.
 ---```lua
 ---local socket
 ---socket = phigrospp.socket("wss://example.com/live", {
@@ -1581,6 +1620,7 @@ function phigrospp.wait(start) end
 ---@return { send: fun(data: string, binary?: boolean), close: fun() }
 function phigrospp.socket(url, handlers) end
 
+---Phigros++'s own mods only.
 ---A socket of phigros.tools signed in with the player's key (`domain` goes before what's signed): `heard[t](message)`
 ---runs for each json object by its `t`, "welcome" first, `heard.part(data)` for a binary message, `closed()` once it
 ---dropped. `send` takes a table, or a string sent as it is (bytes with `binary`). What's sent before the welcome waits
@@ -2204,8 +2244,9 @@ Cosmetics take files next to the mod's file. They change how the chart looks, ne
 ]=]
 
 ---A chapter of new songs ([[Custom charts]]): `{ code =, title =, cover =, songs = {...} }`, or one described by a
----manifest at a url, signed by the key: `{ url =, key = }`. Paths are next to the mod unless absolute. A song's `id`
----stays the same when its title changes. A `private` chapter's plays are never told to anyone (friends, phigros.tools).
+---manifest at a url, signed by the key: `{ url =, key = }`. Paths are in the mod's folder. A song's `id` stays the same
+---when its title changes, and isn't one of the game's. A `private` chapter's plays are never told to anyone (friends,
+---phigros.tools).
 ---A chapter with `boards = true` ranks its plays on phigros.tools, which gets each chart's `.phc` (never its song or
 ---cover) to judge them: its board shows in the game at once, and on the site once an admin showed it.
 ---`songs` may be empty: the card still shows, and tapping it runs `empty` (in a coroutine) instead of opening a
@@ -2225,8 +2266,8 @@ Cosmetics take files next to the mod's file. They change how the chart looks, ne
 ---      levels = { IN = { difficulty = 13.8, charter = "Me" } } },
 ---  },
 ---}
----chapter{ code = "Drafts", title = "Drafts", cover = "/sdcard/cover.jpg", private = true, songs = {
----  { id = "draft-1", folder = "/sdcard/draft", title = "Draft", artist = "Me", illustrator = "Me",
+---chapter{ code = "Drafts", title = "Drafts", cover = "cover.jpg", private = true, songs = {
+---  { id = "draft-1", folder = "draft", title = "Draft", artist = "Me", illustrator = "Me",
 ---    levels = { EZ = { difficulty = 1, charter = "Me" } } } } }
 ---chapter{ url = "https://example.com/mypack/index.json", key = "<hex ed25519 public key>" }
 ---chapter{ code = "Inbox", title = "Inbox", cover = "cover.jpg", songs = {}, empty = function()
@@ -2250,6 +2291,7 @@ phigrospp.charts = {}
 ---@return { site: string, id: string, hash: string }?
 function phigrospp.charts.source(id, level) end
 
+---Phigros++'s own mods only.
 ---Sends the chart of a chapter with `boards = true` to phigros.tools, which judges its replays on it. Phigros++ does it
 ---when phigros.tools asks for it before the chart's first replay.
 ---```lua
@@ -2273,7 +2315,7 @@ function phigrospp.charts.publish(id, level, done) end
 function phigrospp.charts.has(id, level, hash) end
 
 ---`phigrospp.charts.has`, after the mods that can get a missing file or update an outdated one tried to: Fan charts
----asks the player, then downloads the chart from its site. From a coroutine.
+---asks the player, then downloads the chart from its site. From a coroutine. Phigros++'s own mods only.
 ---```lua
 ---if phigrospp.charts.get(m.song, m.level, m.file) then phigrospp.play(m.song, m.level) end
 ---```
@@ -2303,6 +2345,7 @@ function phigrospp.charts.getter(fn) end
 ---@return boolean
 function phigrospp.charts.private(id) end
 
+---Phigros++'s own mods only.
 ---Takes away a chapter `chapter{}` added and its songs, gone from the chapter screen once it starts again: not while its
 ---song list is open.
 ---```lua
@@ -2468,7 +2511,7 @@ function il2cpp.bytes(s) end
 
 ---A Lua string of a `byte[]`.
 ---```lua
----print(il2cpp.unbytes(CS.System.Text.Encoding.UTF8:GetBytes("hi!"))) --> hi!
+---print(il2cpp.unbytes(il2cpp.bytes("hi!"))) --> hi!
 ---```
 ---@param array Unity
 ---@return string

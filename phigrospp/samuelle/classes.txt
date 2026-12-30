@@ -1,0 +1,430 @@
+# what a mod reaches of the game through CS, il2cpp and hook (access.lua). a class that isn't here doesn't
+# exist for a mod, so one a game update adds is reviewed before mods get it. a class's nested ones go with it.
+#   -member  refused, a property by its name alone
+#   +member  a private one, or a method that may be hooked, in [public] only
+# whatever is listed, a member holding a pointer is refused, and enums are always there
+
+# every member, private ones too, and any method may be hooked. what isn't here or is refused reaches the save, the
+# account, the network, a link or Android
+[game]
+AAImage
+AboutUs -StartPlay
+AddressableAudioSource
+AddressableAudioSourceEx
+AddressableImageLoader
+AddressableImageLoaderWithLowResPreview
+AmetrineLevelMod
+AnimationDirector
+Assets.Phigros2.Utils.Tools -OpenURL -openURL
+AutoFindTranslucentSource
+AvatarInfo
+BackgroundScaler
+BlackMaskControl
+BlackScreen
+BlackScreenTransition
+BlockRender
+BloomSettings
+BoxBlurSettings
+C9AfterDeductionCaptionControl
+C9S6LevelEffect
+Ch8Effect.MessageController
+Ch8Effect.MessageInfo
+ChangeColorSettings
+Chapter
+Chapter8HintControl
+Chapter8SecPhaseEffect
+Chapter8SelectMusicControl -ToSongList
+Chapter9CollectionDetailsControl
+Chapter9CollectionDetailsIOLSizeControl
+Chapter9ColorOverlayControl
+Chapter9InputPasswordControl -Submit
+Chapter9MapElement
+Chapter9MapElementLink
+Chapter9PuzzleControl
+Chapter9PuzzlePiece
+Chapter9PuzzlePopupControl
+Chapter9SongDetailsControl
+Chapter9SongDetailsIllustrationSizeControl
+Chapter9SongDetailsLockedControl
+ChapterInfo
+ChapterSelector
+ChapterSelectorUnlockInfo
+ChapterSongInfo
+ChapterSongItem
+Chart
+ChartNote
+ChartPath
+ChartUnlock
+ClickControl
+ClockParadoxEventEnter
+CloudSaveInfoDisplay
+CollectionDatabase
+CollectionDetailControl -ShowFile
+CollectionFileControl -Select
+CollectionFolder
+CollectionFolderControl -OpenFile
+CollectionInformation
+CollectionItem
+CollectionItemIndex
+CollectionRequirementType
+CollectionSong
+CollectionText
+CollectionsControl -OpenFile
+CompressionGlitchSettings
+ConditionalObject
+Constants
+CountDownTimeControl
+CutInAnimator
+D321UnlockControl
+DFLevelEffect
+DFUnlockControl
+DSUnlockControl
+DestroyThis -OnDestroy
+Destruction321LevelEffect -DestructAnimation
+DesultorySignalsIntroCanvasScaller
+DesultorySignalsIntroControl
+DesultorySignalsLevelEffects
+DesultorySignalsSessionBootStrap
+DimensionSlashSettings
+DoppelgangerLevelEffect -TryStripHdUnlockNote
+DragControl
+DualKawaseBlurSettings
+EvanescentExitEvent
+EvanescentUnlockEvent
+Exposure_Saturate_ContrastSettings
+Extensions -ApplyUsernameFilter
+FakeAboutUsControl
+FileRange
+FingerManagement
+Fingers
+FitTextWidth
+FitWidth
+FixAudioControl -SetDspTime
+FlashAnimation
+FlickControl
+FloatingPanelsControl
+FolderSummaryControl
+GameInformation -CheckInternetConnection -CreateLeaderboardWithGlobalID -GetKey -GetSelfIntro -GetSongAllRecord -GetSongRecord -GetUserName -SetSelfIntro -SetSongRecord -SetUserName -_main -_updateInfos -set_main
+GetCollectionControl -AreAllSaveKeysUnlocked -EvaluateStateUnlocks -HandleSceneEntered -MarkCollectionRead -ReloadCollectionItems -RemoveUnavailableCollectionItems -UnlockCollectionTo
+GetEase
+GetableItem -Get
+GlitchDogSettings
+GlitchSettings
+HPDisplayControl
+HPProvider
+HateLevelEffects
+HateSessionBootStrap
+HoldControl
+IChapter9MapFocusProvider
+IdBuilder
+IgalltaUnlock
+IllustrationInfo
+ImageFit
+IntroductionMod
+JudgeControl
+JudgeLine
+JudgeLineControl
+JudgeLineEvent
+JudgeLineImage
+Key
+LensDistortionGraphicRaycaster
+LensDistortionSettings
+LevelBarController
+LevelControl
+LevelInfo
+LevelInformation
+LevelMods
+LevelOverControl -GetCollection -HandleAboutTheUniverseEventLogic -HandleAboutTheUniverseUnlock -HandleC9EvanescentUnlock -HandleC9ImplexroughUnlock -HandleIgalltaEventLogic
+LevelRecord
+LevelResultInfo -IntScore
+LevelSliderController
+LevelStartInfo -songsId -songsLevel
+LevelUICont
+LightBandSettings
+LongSongNameReplacement
+LuminescenceLevelEffect -UnlockRetribution
+MenuManager
+MessageLevelEffects
+MessageSessionBootStrap
+MoneyUnit
+MotionBlur
+MotionBlur2D
+MotionBlur3D
+MotionBlurBase
+MotionBlurGhost
+MotionBlurGhost2D
+MotionBlurGhost3D
+MotionBlurInterpolate
+MotionBlurMeshUtility
+MultiLanguageImage
+MultiLanguageManager
+MultiLanguageSprite
+MultiLanguageTextBase
+MultiLanguageTextMesh
+MyInput
+NoteUpdateManager
+OpticsCompensationSettings
+ParallelogramTextIndent
+Pause
+PetrichorLevelMod
+Phigros2.ChallengeMode.Scripts.ChallengeModeControl
+Phigros2.ChallengeMode.Scripts.ChallengeModeLevelModControl
+Phigros2.ChallengeMode.Scripts.ChallengeModeOverControl -Back -OpenRankWindow -UnlockC9HiddenSongKeys
+Phigros2.ChallengeMode.Scripts.SecretChallengeLifeRules -ApplyAfterSuccess -ClearSaved -GetSavedTierIndex -PromoteAfterFailure -SetSelectedTierIndex -SetUnlockedTierIndex -TryConsumePendingUnlock
+Phigros2.Chapter9.C9DeductionControl
+Phigros2.Chapter9.C9S6Unlock -Complete
+Phigros2.Chapter9.C9SecretCollectionControl
+Phigros2.Chapter9.C9StoryControl
+Phigros2.Chapter9.C9StoryPostEffects
+Phigros2.Chapter9.Chapter9CollectionGlitchRemover
+Phigros2.Chapter9.Chapter9CollectionUnlockSprite
+Phigros2.Chapter9.Chapter9EntranceToTheChaosGlitch
+Phigros2.Chapter9.Chapter9FakeChallengeSongSelector -SetLevel
+Phigros2.Chapter9.Chapter9LevelsSettings
+Phigros2.Chapter9.Chapter9MapOverview
+Phigros2.Chapter9.Chapter9Phase1Control -OpenCollectionHorizontal -OpenCollectionHorizontalWithImage -OpenCollectionVertical -SetLevel -ToPhase2 -ToSongList
+Phigros2.Chapter9.Chapter9PoyidomejiuAltGlitch
+Phigros2.Chapter9.Chapter9SongLevelStartControl
+Phigros2.Chapter9.Chapter9SongUnlockSprite
+Phigros2.Chapter9.Chapter9StoryTextView
+Phigros2.Chapter9.Chapter9UnlockNavigation
+Phigros2.Chapter9.Chapter9WhiteoutTransition
+Phigros2.Chapter9.ExoplanetaryMirageUnlock
+Phigros2.Chapter9.ImplexroughRandomGlitch
+Phigros2.Chapter9.Key
+Phigros2.Chapter9.LaunchControl
+Phigros2.Chapter9.LevelMods.BaselineCourseLevel.BaselineCourseLevelMod -QuitForMessageResume -ResolveNextScene
+Phigros2.Chapter9.Phase2.Chapter9Phase2Config
+Phigros2.Chapter9.Phase2.Chapter9Phase2Progress -SaveStep -TryAdvance -TryAwaitAmetrine -TryAwaitTrueHomeTrueWorld -TryBeginSecondPhase -TryCompleteAmetrine -TryCompletePetrichor
+Phigros2.Chapter9.Phase2.Chapter9Phase2Rules
+Phigros2.Chapter9.Phase2.Chapter9Phase2Session
+Phigros2.Chapter9.Phase2.Chapter9Phase2State
+Phigros2.Chapter9.Phase2.CollectionRequirement
+Phigros2.Chapter9.Scripts.Chapter9Phase2Control -OpenCollectionHorizontal -OpenCollectionHorizontalWithImage -OpenCollectionVertical -SetLevel -ToSongList
+Phigros2.Chapter9.Scripts.Phase2.BaselineChallengeStartControl -SetLevel
+Phigros2.Chapter9.Scripts.Phase2.Chapter9Phase2Effect
+Phigros2.Chapter9.Scripts.Phase2.FirstEnterPhase2Control -OnFinished
+Phigros2.Chapter9.Scripts.Phase2.HateEffects
+Phigros2.Chapter9.Scripts.Phase2.PetrichorHintControl
+Phigros2.Chapter9.TwoFingerPinchSession
+Phigros2.Chapter9.WorldCanvasScroller -positionSaveKey
+Phigros2.Level.Mods.SecretChallengeLife.LifeBarCanvasFit
+Phigros2.Level.Mods.SecretChallengeLife.SecretChallengeLifeBar
+Phigros2.Level.Mods.SecretChallengeLife.SecretChallengeLifeMod
+Phigros2.Level.Scripts.PreviewElementUpdateControl
+Phigros2.LevelSceneAssets.Mods.QZK.QzkLevelEffect
+Phigros2.SaturnOS.PopupControl -OnClickYes
+Phigros2.SaturnOS.VisionReplayButton -OnClick
+Phigros2.SongSelector.ChallengeStartBackgroundUv
+Phigros2.SongSelector.ChallengeStartReveal
+Phigros2.SongSelector.Scripts.ChallengeSongItem
+Phigros2.SongSelector.Scripts.ChallengeSongSelectorControl
+Phigros2.SongSelector.Scripts.LifeBadgeControl
+Phigros2.SongSelector.Scripts.LifeUnlockControl -TryShowPendingUnlock
+Phigros2.Utils.MultiLanguageText.MultiLanguageTextString
+Phigros2.Utils.TrueRandom
+PlayerBarControl -CreateLeaderboardWithGlobalID -GetLeaderBoard
+PopupAdapter
+PopupRenderer
+PostEffectSettings
+PostProcessingManager
+PreviewClipPlayer
+ProgressControl
+ProjectEditor.PreviewScripts.PreviewBlockControl
+QDEventControl
+RGBShiftSettings
+RadialBlurSettings
+RatingDisplayController
+RetributionEffect
+RetributionEffectSecondPhase
+RrharilEnterControl
+RrharilEventLevelStart001Control
+RrharilEventLevelStart100Control
+RrharilEventLevelStart150Control
+RrharilMissionStart
+RrharilUnlockControl
+SEPlayer
+SS4RightEdgeEmitter
+SaturnOSControl -OpenLimboWiki
+SaturnOSLaunchControl
+ScoreControl
+ScreenOrientationManager
+SettingFrameScrollControl
+SettingLayoutAdjuster
+SettingTabController
+SettingTabSliderController
+ShaderPreCompiler
+ShadowWiggle
+ShareScore -OnClick
+ShowTips
+SimpleSoftMask
+SimpleVignetteSettings
+SongAllComboBase
+SongDetailAutoPlayPresenter
+SongInfoChecker
+SongListItem
+SongSelector -Buy -OpenLink -ToSimulateMode
+SongSelectorItem
+SongUpdate
+SongsItem -difficulty -levels -songsId
+SortBySongBase
+SpeedEvent
+SplashScene3.CutInAnimation
+StatsFrameController -Login -Logout -SetPlayerInfo -Sync -ToggleAutoSync -ToggleEditMode -inEditMode -playerName -selfIntro -userIdText
+SubtractBlockPostProcessor
+TextSpacing
+TextSpacingHeightMatcher
+TheChariotEffect -UnlockRetribution
+TipsProvider
+TouchBlockBehavior
+Traduction
+TranslucentSourceControl
+TriFrameCutOutBehavior
+TriGridControl
+TurnToLoad
+TweenInfo -onComplete -onStart
+TweenManager
+TweenOneShootControl
+TweenStateControl
+UiChange
+UnityEngine.UI.MultiLanguageFromTextBase
+UnityEngine.UI.MultiLanguageText
+VignettePlusSettings
+WaveDisplay
+WaveSource
+
+# only their public members. SendMessage, Invoke, StartCoroutine and AnimationEvent run a method by its name, JsonUtility
+# and UnityEvent too through what they load: any of them would get around this list
+[public]
+CloudSaveSummary -Deserialize -FromLocalSave -Serialize
+SettingItemsManager -AddButton -AddSlider -AddToggle
+System.Object -GetType -MemberwiseClone
+System.ValueType
+System.Array
+System.DateTime
+System.TimeSpan
+System.Nullable`1
+System.Collections.Generic.Dictionary`2
+System.Collections.Generic.HashSet`1
+System.Collections.Generic.KeyValuePair`2
+System.Collections.Generic.List`1 +_items +_size
+System.Collections.Generic.Queue`1
+System.Collections.Generic.Stack`1
+UnityEngine.Animation
+UnityEngine.AnimationClip -AddEvent -SetCurve -events
+UnityEngine.AnimationCurve
+UnityEngine.AnimationState
+UnityEngine.Animator
+UnityEngine.AnimatorClipInfo
+UnityEngine.AnimatorStateInfo
+UnityEngine.Application -OpenURL
+UnityEngine.AudioBehaviour
+UnityEngine.AudioClip
+UnityEngine.AudioListener
+UnityEngine.AudioLowPassFilter
+UnityEngine.AudioSettings
+UnityEngine.AudioSource
+UnityEngine.Behaviour
+UnityEngine.Bounds
+UnityEngine.Camera -CopyStereoDeviceProjectionMatrixToNonJittered -GetStereoNonJitteredProjectionMatrix -GetStereoProjectionMatrix -GetStereoViewMatrix -SetStereoProjectionMatrix -SetStereoViewMatrix
+UnityEngine.Canvas
+UnityEngine.CanvasGroup
+UnityEngine.CanvasRenderer
+UnityEngine.Color
+UnityEngine.Color32
+UnityEngine.Component -SendMessage -SendMessageUpwards -BroadcastMessage
+UnityEngine.Font
+UnityEngine.GameObject -SendMessage -SendMessageUpwards -BroadcastMessage
+UnityEngine.Gradient
+UnityEngine.GradientAlphaKey
+UnityEngine.GradientColorKey
+UnityEngine.Graphics
+UnityEngine.ImageConversion
+UnityEngine.Input
+UnityEngine.Keyframe
+UnityEngine.LayerMask
+UnityEngine.LineRenderer
+UnityEngine.Material
+UnityEngine.MaterialPropertyBlock
+UnityEngine.Mathf
+UnityEngine.Matrix4x4
+UnityEngine.Mesh -SetIndexBufferData -SetIndexBufferParams -SetSubMesh -SetSubMeshes -SetVertexBufferData -SetVertexBufferParams
+UnityEngine.MeshFilter
+UnityEngine.MeshRenderer
+UnityEngine.MonoBehaviour -Invoke -InvokeRepeating -StartCoroutine -StartCoroutine_Auto
+UnityEngine.Motion
+UnityEngine.Object
+UnityEngine.ParticleSystem -SetTrails
+UnityEngine.ParticleSystemRenderer
+UnityEngine.QualitySettings
+UnityEngine.Quaternion
+UnityEngine.Random
+UnityEngine.Rect
+UnityEngine.RectInt
+UnityEngine.RectOffset
+UnityEngine.RectTransform
+UnityEngine.RectTransformUtility
+UnityEngine.RenderTexture
+UnityEngine.Renderer
+UnityEngine.Resolution
+UnityEngine.Resources
+UnityEngine.RuntimeAnimatorController
+UnityEngine.SceneManagement.Scene
+UnityEngine.SceneManagement.SceneManager +LoadScene
+UnityEngine.Screen -SetResolution
+UnityEngine.Shader
+UnityEngine.Sprite
+UnityEngine.SpriteMask
+UnityEngine.SpriteRenderer
+UnityEngine.SystemInfo -deviceName -deviceUniqueIdentifier
+UnityEngine.Texture
+UnityEngine.Texture2D
+UnityEngine.Time
+UnityEngine.Touch
+UnityEngine.Transform
+UnityEngine.UICharInfo
+UnityEngine.UILineInfo
+UnityEngine.UIVertex
+UnityEngine.Vector2
+UnityEngine.Vector2Int
+UnityEngine.Vector3
+UnityEngine.Vector3Int
+UnityEngine.Vector4
+UnityEngine.Video.VideoClip
+UnityEngine.Video.VideoPlayer -url
+UnityEngine.EventSystems.UIBehaviour
+UnityEngine.UI.AspectRatioFitter
+UnityEngine.UI.BaseMeshEffect
+UnityEngine.UI.Button -OnPointerClick -OnSubmit -onClick
+UnityEngine.UI.CanvasScaler
+UnityEngine.UI.ColorBlock
+UnityEngine.UI.ContentSizeFitter
+UnityEngine.UI.Graphic
+UnityEngine.UI.GraphicRaycaster
+UnityEngine.UI.GridLayoutGroup
+UnityEngine.UI.HorizontalLayoutGroup
+UnityEngine.UI.HorizontalOrVerticalLayoutGroup
+UnityEngine.UI.Image
+UnityEngine.UI.LayoutElement
+UnityEngine.UI.LayoutGroup
+UnityEngine.UI.LayoutRebuilder
+UnityEngine.UI.Mask
+UnityEngine.UI.MaskableGraphic
+UnityEngine.UI.Outline
+UnityEngine.UI.RawImage
+UnityEngine.UI.RectMask2D
+UnityEngine.UI.ScrollRect
+UnityEngine.UI.Scrollbar -OnPointerDown -OnPointerUp
+UnityEngine.UI.Selectable -OnDeselect -OnPointerDown -OnPointerUp -OnSelect -Select
+UnityEngine.UI.Shadow
+UnityEngine.UI.Text
+UnityEngine.UI.VerticalLayoutGroup
+Lean.Gui.LeanBox
+Lean.Gui.LeanCircle
+Lean.Gui.LeanGuiSprite
+Lean.Gui.LeanLine
+Lean.Gui.LeanPoint
+Lean.Gui.LeanPolygon
+LeTai.Asset.TranslucentImage.TranslucentImage
+LeTai.Asset.TranslucentImage.TranslucentImageSource
+LeTai.TrueShadow.TrueShadow

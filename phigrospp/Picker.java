@@ -12,8 +12,8 @@ import android.provider.OpenableColumns;
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 
-// android's file picker only answers an Activity or a Fragment, so phigrospp.pick (engine.lua) loads this one from the
-// bundle's picker.dex: it opens the picker and keeps the picked file for lua to take once done is set
+// android's file picker only answers an Activity or a Fragment, so phigrospp.pick (android.lua) loads this one from the
+// bundle's java.dex: it opens the picker and keeps the picked file for lua to take once done is set
 @SuppressWarnings("deprecation") // androidx fragments would need the game's activity to be one of theirs
 public class Picker extends Fragment implements Application.ActivityLifecycleCallbacks {
   static final int CAP = 32 << 20;

@@ -679,6 +679,7 @@ export async function patch(
   icon: Icon,
   tell: Tell,
   sdk?: Bytes,
+  dev = false,
 ): Promise<BlobPart[]> {
   const { version, games, files, discord } = unpack(packed);
   if (discord) {
@@ -731,6 +732,7 @@ export async function patch(
       (artwork && Object.hasOwn(ICONS, name.slice(APP.length))),
   );
   Object.assign(info, INFO);
+  if (dev) info.PhigrosppDev = true; // developing() in phigrospp/ios.zig
   delete info.UISupportedDevices;
   info.CFBundleURLTypes = [
     {

@@ -78,14 +78,15 @@ end
 -- a popup of tiles to pick one of, each { icon = one of kit.icon's, label =, colour =, value = }: called like confirm,
 -- it returns the value of the tile tapped, nothing when the player backs out. outside of a coroutine, done(value)
 -- gets it
-function kit.choose(title, choices, done)
+function kit.choose(title, choices, done, sandboxed)
   local cells = {}
+  local box = { title = title, yes = false, grid = { columns = #choices, height = 190, cells = cells }, sandboxed = sandboxed,
+    done = done and function(value) done(value or nil) end }
   for i, choice in ipairs(choices) do
     cells[i] = { icon = kit.icon(choice.icon), label = choice.label, colour = choice.colour,
-      tap = function() kit.close(choice.value) end, on = function() return false end, note = function() return "" end }
+      tap = function() box.close(choice.value) end, on = function() return false end, note = function() return "" end }
   end
-  return kit.confirm({ title = title, yes = false, grid = { columns = #cells, height = 190, cells = cells },
-    done = done and function(value) done(value or nil) end }) or nil
+  return kit.confirm(box) or nil
 end
 
 -- the carousels, rows and chips on screen: frame() runs every frame, until it returns true

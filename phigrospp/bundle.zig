@@ -228,7 +228,7 @@ fn load(f: *anyopaque) error{ TooLarge, OutOfMemory }!struct { []u8, usize } {
 
 // the bundle to run: phigros++/bundle when it can replace the built-in one. sets version, app (the built-in
 // version), native, game, check and bundle (its files by path) on the table on top of the stack
-pub fn open_bundle(L: ?*State, root: [*:0]const u8) Bundle {
+pub fn open_bundle(L: ?*State, root: [*:0]const u8, dev: bool) Bundle {
     var app: Version = undefined;
     var version: Version = undefined;
     var buffer: [600]u8 = undefined;
@@ -287,17 +287,18 @@ pub fn open_bundle(L: ?*State, root: [*:0]const u8) Bundle {
         _ = c.lua_pushlstring(L, data, size);
         c.lua_rawset(L, -3);
     }
-    // third, after the searcher for files: phigros++/mods/ overrides the built-in mods
+    // before the searcher for files, after it on a developer's device: phigros++/mods/ then overrides the built-in mods
+    const place: c.lua_Integer = if (dev) 3 else 2;
     _ = c.lua_getglobal(L, "package");
     _ = c.lua_getfield(L, -1, "searchers");
     var i: c.lua_Integer = @intCast(c.lua_rawlen(L, -1));
-    while (i >= 3) : (i -= 1) {
+    while (i >= place) : (i -= 1) {
         _ = c.lua_rawgeti(L, -1, i);
         c.lua_rawseti(L, -2, i + 1);
     }
     c.lua_pushvalue(L, -3);
     c.lua_pushcclosure(L, search, 1);
-    c.lua_rawseti(L, -2, 3);
+    c.lua_rawseti(L, -2, place);
     c.lua_settop(L, -3);
     c.lua_setfield(L, -2, "bundle");
     return bundle;

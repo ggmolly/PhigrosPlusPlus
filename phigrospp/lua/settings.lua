@@ -12,6 +12,7 @@ local REOPEN = TAG .. "tab" -- the value keeping the tab that was open through a
 local INSET = 72 -- how far right of where the game puts a list a tab's rows go, to sit in the middle of the panel
 local PAGE_INSET = 52 -- how far in from both ends rows put in a game's page go, to line up with what's above them
 local LANGUAGES = { "chinese", "chineseTraditional", "english", "japanese", "korean" }
+local LONGEST = 1000 -- the bytes of a value, as the file is written whole
 local MAIN, OTHERS = "Phigros++", "Mods" -- the tab of rows naming none, and the category there of those naming none
 
 local chunk = loadfile(PATH, "t", {})
@@ -24,8 +25,7 @@ local function save()
   table.sort(labels)
   local lines = { "return {" }
   for _, label in ipairs(labels) do
-    local value = values[label]
-    lines[#lines + 1] = ("  [%q] = %s,"):format(label, type(value) == "string" and ("%q"):format(value) or tostring(value))
+    lines[#lines + 1] = ("  [%q] = %q,"):format(label, values[label])
   end
   lines[#lines + 1] = "}\n"
   phigrospp.write(PATH, table.concat(lines, "\n"))
@@ -50,6 +50,7 @@ local added -- what we added to the settings screen, to keep it in sync and remo
 local built -- what was shown when it was last built: each tab's name and the place of each of its rows shown
 
 local function newTab(name)
+  if type(name) ~= "string" then error("a tab is named by a text", 3) end
   if not tabs[name] then
     tabs[name] = { categories = {} }
     table.insert(tabs, name)
@@ -78,20 +79,30 @@ category(OTHERS, "star")
 
 local made = {} -- the file that made each setting or button and the tab it's in, to find a mod's tab
 
--- the mod a chunk is from, named the same wherever it runs (the bundle, mods/ or installed/), "core" for the core
+-- the mod a chunk is from: "owner/name" once installed, its name in mods/ or the bundle, "core" for the core
 local function owner(source)
-  return source:match("/installed/[^/]+/([^/]+)/") or source:match("mods/([^/]+)/") or source:match("mods/([^/]+)%.lua$")
-    or "core"
+  return phigrospp.repo(source) or source:match("mods/([^/]+)/") or source:match("mods/([^/]+)%.lua$") or "core"
+end
+
+-- a function of a mod the screen calls later, when an error would stop the tabs
+local function callable(fn, what)
+  if fn ~= nil and type(fn) ~= "function" then error(("%s is a function, not a %s"):format(what, type(fn)), 4) end
+  return fn
 end
 
 -- a row of a tab: its label (a function for one that changes) and kind, with key naming a string label in its mod
 local function register(label, options, entry)
   local source = debug.getinfo(3, "S").source
-  entry.label, entry.shown, entry.hint = label, options.shown, options.hint
+  entry.label, entry.shown, entry.hint = label, callable(options.shown, "shown"), options.hint
   if type(label) == "string" then
-    entry.key = owner(source) .. "/" .. label
+    local mod = owner(source)
+    -- a folder of mods/ named as a github owner would have the keys of the owner's mods
+    local own = phigrospp.samuelle.owns(source) and not mod:find("/") and label:gsub("/", "\\") or label
+    entry.key = mod .. "/" .. own
     if taken[entry.key] then error(("%q is already a setting or button"):format(label), 3) end
     taken[entry.key] = true
+  elseif not callable(label, "what it shows") then
+    error("it shows nothing", 3)
   end
   local tab = options.tab or MAIN
   entry.category = options.category or tab == MAIN and OTHERS or nil
@@ -110,18 +121,32 @@ end
 
 -- the getter sets the value too when given one, as if the player had
 function setting(label, default, options)
+  local held = type(default)
+  if held ~= "boolean" and held ~= "number" and held ~= "string" then
+    error(("the default of %q is a %s"):format(tostring(label), held), 2)
+  end
   options = options or {}
   local kind = type(options[1]) == "number" and "slider" or options[1] and "choice" or "toggle"
+  if kind == "toggle" and held ~= "boolean" then error(("%q needs a range or a list"):format(label), 2) end
   local entry = register(label, options, { type = kind, options = options })
   local key = entry.key
-  -- values were once saved by their label alone: the first mod asking for one takes it
-  if values[key] == nil and values[label] ~= nil then
-    values[key], values[label] = values[label], nil
-    saveSoon()
+  -- values were once saved by their label alone, then those of installed mods without their owner: the first mod asking
+  -- for one takes it. with a slash in its label, either would be another mod's key, as when mods/ has one of its name
+  local name = not label:find("/", 1, true) and key:match("^[^/]+/([^/]+)/")
+  local at = name and phigrospp.root .. "/mods/" .. name
+  local other = name and (phigrospp.bundle["mods/" .. name .. ".lua"] or phigrospp.bundle["mods/" .. name .. "/init.lua"]
+    or CS.System.IO.File.Exists(at .. ".lua") or CS.System.IO.Directory.Exists(at))
+  for _, old in ipairs(label:find("/", 1, true) and {} or { label, name and not other and name .. "/" .. label or nil }) do
+    if values[key] == nil and values[old] ~= nil then
+      values[key], values[old] = values[old], nil
+      saveSoon()
+    end
   end
-  if values[key] == nil then values[key] = default end
+  if type(values[key]) ~= held then values[key] = default end
   return function(value)
     if value ~= nil and value ~= values[key] then
+      if type(value) ~= held then error(("%q is a %s, not a %s"):format(label, held, type(value)), 2) end
+      if held == "string" and #value > LONGEST then error(("%q is too long to save"):format(label), 2) end
       values[key] = value
       local item = added and added.items[entry]
       if item then item.Value = value end
@@ -153,8 +178,16 @@ function row(height, draw, options) register(draw, options or {}, { type = "row"
 -- RectTransform as high as the game's list and centred on the screen, font the game's
 function tab(name, shown, draw)
   local t = newTab(name)
-  t.shown, t.draw = shown, draw
+  t.shown, t.draw = callable(shown, "shown"), callable(draw, "draw")
   made[#made + 1] = { source = debug.getinfo(2, "S").source, tab = name }
+end
+
+-- whether Phigros++ has something in a tab, which a mod can't hide or draw then
+function phigrospp.samuelle.ownTab(name)
+  for _, m in ipairs(made) do
+    if m.tab == name and not phigrospp.samuelle.owns(m.source) then return true end
+  end
+  return false
 end
 
 local function shownTabs()
@@ -194,7 +227,7 @@ end
 -- the game's sliders show no value, so it goes in the title
 local function title(entry)
   local label, value = entry.label, values[entry.key]
-  if type(label) == "function" then return text(label()) end
+  if type(label) == "function" then return text(tostring(label())) end
   if entry.type ~= "slider" then return text(label) end
   return text(("%s: %s"):format(label, math.type(value) == "integer" and value or ("%.2f"):format(value)))
 end
@@ -241,7 +274,7 @@ end
 -- redrawn every frame, it only writes what changed
 local function drawBar(fn, b)
   local done, label = fn()
-  done = math.max(0, math.min(1, done))
+  done = math.max(0, math.min(1, tonumber(done) or 0))
   if done ~= b.done then
     b.done = done
     b.fill.anchorMax = { done, 1 }
@@ -251,7 +284,7 @@ local function drawBar(fn, b)
   for side, pair in pairs(b.texts) do
     local s
     if type(label) == "table" then s = label[side] else s = side == "center" and label or nil end
-    s = s or ""
+    s = tostring(s or "")
     if s ~= pair.shown then pair[1].text, pair[2].text, pair.shown = s, s, s end
     if width ~= b.width then pair[2].transform.sizeDelta = { width, 0 } end
   end
@@ -500,16 +533,19 @@ local function list(screen, viewport, content, holder, name, index)
       gameplay.togglePrefab
   local rows, items = {}, {}
   for _, entry in ipairs(ordered(tabs[name])) do
-    local item, follows = addItem(manager, entry)
-    local row = entry.shown and { item = item.gameObject, shown = entry.shown, on = entry.shown() and true or false }
-    if row then
-      rows[#rows + 1] = row
-      item.gameObject:SetActive(row.on)
-    end
-    if type(follows) == "function" then added.items[entry], items[entry] = item, follows
-    elseif type(follows) == "table" then added.bars[entry.label] = follows
-    elseif type(entry.label) == "function" and entry.type ~= "row" then
-      added.titles[entry.label] = { item = item, shown = entry.label(), row = row } -- a label that changes
+    -- a row that can't be made, as a mod can give anything, isn't there: the others are
+    local ok, item, follows = xpcall(addItem, phigrospp.fault, manager, entry)
+    if not ok then print("a row of the settings failed: " .. item) else
+      local row = entry.shown and { item = item.gameObject, shown = entry.shown, on = entry.shown() and true or false }
+      if row then
+        rows[#rows + 1] = row
+        item.gameObject:SetActive(row.on)
+      end
+      if type(follows) == "function" then added.items[entry], items[entry] = item, follows
+      elseif type(follows) == "table" then added.bars[entry.label] = follows
+      elseif type(entry.label) == "function" and entry.type ~= "row" then
+        added.titles[entry.label] = { item = item, shown = tostring(entry.label()), row = row } -- a label that changes
+      end
     end
   end
   added.lists[#added.lists + 1] = { manager = manager, rows = rows, items = items, index = index }
@@ -845,7 +881,7 @@ on("update", function()
             values[key] = math.type(values[key]) == "integer" and math.floor(value + 0.5) or value
             if entry.type == "slider" then added.items[entry]:SetTitle(title(entry)) end
             saveSoon()
-            phigrospp.emit("setting", entry.label, values[key])
+            phigrospp.emit("setting", entry.label, values[key], key)
           end
         end
       end
@@ -855,7 +891,7 @@ on("update", function()
     -- a hidden row's label is only looked at once it shows
     for label, t in pairs(added.titles) do
       if not t.row or t.row.on then
-        local shown = label()
+        local shown = tostring(label())
         if shown ~= t.shown then
           t.shown = shown
           t.item:SetTitle(text(shown))

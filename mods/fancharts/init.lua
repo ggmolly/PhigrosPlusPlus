@@ -119,9 +119,11 @@ end
 
 -- the chart from its site into its folder behind a progress bar, the chapter made again with it
 local function download(chart)
-  local job, why = L.download(chart, function(why) kit.close(why == nil, why) end)
+  local box = { title = chart.title, yes = false, no = "Cancel" }
+  local job, why = L.download(chart, function(why) box.close(why == nil, why) end)
   if not job then return toast(why) end
-  local done, failed = kit.confirm({ title = chart.title, yes = false, no = "Cancel", progress = job.progress })
+  box.progress = job.progress
+  local done, failed = kit.confirm(box)
   if not done then
     if failed then return toast(failed) end
     return job.cancel()
@@ -148,18 +150,17 @@ end
 local function editCopy(chart)
   local pieces, why = L.SITES.phira.pieces(chart)
   if not pieces then return toast(why) end
-  local request, status, body, cancelled
-  coroutine.wrap(function()
-    status, body = phigrospp.wait(function(back) request = phigrospp.fetch("GET", pieces[1], nil, back, 0) end)
-    if not cancelled then kit.close(status == 200) end
-  end)()
-  local got = kit.confirm({ title = chart.title, yes = false, no = "Cancel", progress = function()
+  local request, status, body
+  local box = { title = chart.title, yes = false, no = "Cancel", progress = function()
     local length = request and tonumber(request:GetResponseHeader("Content-Length"))
     return length and request.downloadedBytes / length or 0, "Downloading"
-  end })
-  if got then return phigrospp.emit("edit", body) end
+  end }
+  coroutine.wrap(function()
+    status, body = phigrospp.wait(function(back) request = phigrospp.fetch("GET", pieces[1], nil, back, 0) end)
+    box.close(status == 200)
+  end)()
+  if kit.confirm(box) then return phigrospp.emit("edit", body) end
   if status then return toast(("Phira answered %d"):format(status)) end
-  cancelled = true
   request:Abort()
 end
 

@@ -109,7 +109,7 @@ end
 
 -- the words in a grid of four columns. signingUp asks to confirm they're saved, with a way out
 local function showPhrase(signingUp)
-  return ui.confirm({
+  return ui.safeDialog({
     title = "Your phigros.tools password",
     message = "These 16 words are the password to your phigros.tools profile. Write them down in this order or take "
         .. "a photo of this screen, and keep them private: you need them to use your profile on another device, and "
@@ -209,8 +209,8 @@ end
 -- sync turned on signs up, a changed toggle may change what phigros.tools has (update is defined below)
 local update
 
-on("setting", function(label, value)
-  if label == "Sync to phigros.tools" and value then return coroutine.wrap(join)() end
+on("setting", function(_, value, key)
+  if key == "core/Sync to phigros.tools" and value then return coroutine.wrap(join)() end
   update()
 end)
 
@@ -407,7 +407,7 @@ local function exchangeRecords(list)
   local lines, mine = {}, {}
   for _, r in ipairs(list) do
     mine[r.id .. "\t" .. r.difficulty] = r
-    if phigrospp.replay.unranked(r.id, r.difficulty) ~= r.score then
+    if not phigrospp.replay.unranked(r) then
       local line = ("%s\t%s\t%d\t%.4f\t%d"):format(r.id, r.difficulty, r.score, r.accuracy, r.fc and 1 or 0)
       lines[#lines + 1] = phigrospp.typed(r.id, r.difficulty) == r.score and line .. "\t1" or line
     end
@@ -448,7 +448,9 @@ on("restart", start)
 -- the play joins the ones waiting, for the player's stats on phigros.tools. with modifiers it ranks with, the save
 -- stays as it was
 on("finish", function(result)
-  if not phigrospp.counts() or phigrospp.charts.custom(playing().id) then return end
+  local id = playing().id
+  -- a custom song its mod took away since isn't one anymore, nor one of the game's
+  if not phigrospp.counts() or phigrospp.charts.custom(id) or not song(id) then return end
   local mods = phigrospp.modifiers.play()
   if phigrospp.modifiers.ranked(mods) == 0 then changeSave() end
   if not sync() or not profile or not uploadPlays() then return end
@@ -544,13 +546,13 @@ local function offerSave(fromSite)
   local incoming = ("the save you %s on %s"):format(fromSite and "sent from phigros.tools" or "uploaded",
     os.date("%Y-%m-%d", math.tointeger(tonumber(files.updated)) // 1000))
     .. (there and (" (%s)"):format(describe(there)) or "")
-  local fresh = here.RankingScore == 0
+  local fresh = #records() == 0 -- read from the save, as a mod can change what the game says of it
   -- declining one sent from the site drops it. declining the profile's lets this device's replace it there, except on a
   -- new device, whose save isn't worth it: the offer stays
   local declined = fromSite and "Keeping this device's drops it."
     or fresh and "Nothing of this device's save is uploaded until you choose. You're asked again at the next launch."
     or "Keeping this device's replaces the one on phigros.tools instead."
-  local load = ui.confirm(foreign and {
+  local load = ui.safeDialog(foreign and {
     title = "Bring your save over?", yes = "Bring it over", no = "Sign out",
     message = ("This device's save (%s) belongs to %s, %s can't sync it. Bring over %s, or sign out.")
       :format(describe(here), owned, tag(), incoming),
@@ -620,7 +622,7 @@ end
 -- a profile made on another device, from the code a signed-in device shows (8 letters and digits: this device joins
 -- with a key of its own, named after its model) or from the profile's 16 words. a refused one changes nothing
 function signIn()
-  local ok, typed = ui.confirm({ title = "Sign in to my profile", yes = "Sign in", input = "Code or 16 words",
+  local ok, typed = ui.safeDialog({ title = "Sign in to my profile", yes = "Sign in", input = "Code or 16 words",
     message = "Type the code that Sign in another device shows, in Phigros++ or in Devices on phigros.tools, or the 16 "
       .. "words of your recovery phrase." })
   if not ok then return end
@@ -662,7 +664,7 @@ local function invite()
   local status, body = phigrospp.signed("POST", "/api/invite", "")
   if status ~= 200 then return toast(("Couldn't reach phigros.tools (%d)"):format(status)) end
   local code = json.decode(body).code
-  if ui.confirm({ title = "Sign in another device", yes = "Open in browser", no = "Done",
+  if ui.safeDialog({ title = "Sign in another device", yes = "Open in browser", no = "Done",
         message = "Type this code on phigros.tools, or in Sign in to my profile on another device. It works once, for 10 "
           .. "minutes.",
         grid = { cells = { code:sub(1, 4) .. "  " .. code:sub(5) }, columns = 1 } }) then
@@ -766,8 +768,8 @@ mobileData = setting("Upload over mobile data", true, { tab = TAB, shown = funct
 unlisted = setting("Unlisted profile", false, { tab = TAB, shown = joined, hint = "Left out of the leaderboards" })
 
 -- turned on, the save goes right away
-on("setting", function(label, value)
-  if label == "Upload my save" and value then sendSave() end
+on("setting", function(_, value, key)
+  if key == "core/Upload my save" and value then sendSave() end
 end)
 -- everything at once: the profile as the game has it, every record as the game says them (the site marks them
 -- imported, only replays prove a score, so a kept replay of the exact score goes along and stands in for its record),
@@ -817,7 +819,7 @@ button("Show recovery phrase", function() showPhrase(false) end,
 -- leaving forgets the key on this device: a device that joined with a code is removed from the profile too, the
 -- profile's own key comes back only with its words
 local function signOut()
-  if not ui.confirm({ title = "Sign out of " .. tag() .. "?", danger = true, yes = "Sign out",
+  if not ui.safeDialog({ title = "Sign out of " .. tag() .. "?", danger = true, yes = "Sign out",
         message = profile.linked and "This device stops syncing and leaves your profile. Sign in again with a code "
           .. "from another device." or "This device stops syncing. Signing in again needs your 16 words, so make "
           .. "sure you saved them." }) then

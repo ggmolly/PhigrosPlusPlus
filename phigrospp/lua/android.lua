@@ -140,12 +140,12 @@ end
 local HOOKS = { "frida", "xposed", "lsposed", "substrate" }
 
 -- a tool reading or changing the game from inside it, nil when none is seen: a process tracing it (a debugger or a
--- memory editor attached) or a hooking library loaded in it
+-- memory editor attached) or a hooking library loaded in it, which runs code where a file only being read doesn't
 function phigrospp.tool()
   if phigrospp.read("/proc/self/status"):match("TracerPid:%s*(%d+)") ~= "0" then return "tracer" end
   local maps = phigrospp.read("/proc/self/maps"):lower()
   for _, name in ipairs(HOOKS) do
-    if maps:find(name, 1, true) then return name end
+    if maps:find("\n%S+ ..x[^\n]*" .. name) then return name end
   end
 end
 
@@ -256,36 +256,66 @@ function phigrospp.presence(status)
   discord.presence(DISCORD, status)
 end
 
+-- a class of the bundle's java.dex (the .java files), loaded the first time
+local java = setmetatable({}, { __index = function(classes, name)
+  JNI.PushLocalFrame(16)
+  local Buffer, Loader = JNI.FindClass("java/nio/ByteBuffer"), JNI.FindClass("dalvik/system/InMemoryDexClassLoader")
+  local dex = JNI.CallStaticObjectMethod(Buffer, JNI.GetStaticMethodID(Buffer, "wrap", "([B)Ljava/nio/ByteBuffer;"),
+    { { l = JNI.ToByteArray(il2cpp.bytes(phigrospp.bundle["java.dex"])) } })
+  local loader = JNI.NewObject(Loader, JNI.GetMethodID(Loader, "<init>", "(Ljava/nio/ByteBuffer;Ljava/lang/ClassLoader;)V"),
+    { { l = dex }, { l = call(activity(), "getClassLoader", "()Ljava/lang/ClassLoader;") } })
+  classes[name] = JNI.NewGlobalRef(call(loader, "loadClass", "(Ljava/lang/String;)Ljava/lang/Class;",
+    { jstring("phigrospp." .. name) }))
+  JNI.PopLocalFrame(0)
+  return classes[name]
+end })
+
+-- the game's popup in a window of android's (Prompt.java), the options are samuelle/dialog.lua's
+function phigrospp.prompt(options)
+  local Prompt = java.Prompt
+  JNI.PushLocalFrame(16)
+  local args = { { l = activity() }, { l = JNI.ToByteArray(il2cpp.bytes(options.font)) } }
+  for _, name in ipairs({ "title", "message", "yes", "no", "hint", "cells" }) do
+    args[#args + 1] = { l = options[name] and JNI.NewString(options[name]) or 0 }
+  end
+  table.move({ { i = options.columns }, { z = options.danger }, { f = options.lean } }, 1, 3, #args + 1, args)
+  JNI.CallStaticVoidMethod(Prompt, JNI.GetStaticMethodID(Prompt, "show",
+    ("(Landroid/app/Activity;[B%sIZF)V"):format(("Ljava/lang/String;"):rep(6))), args)
+  JNI.PopLocalFrame(0)
+end
+
+-- whether yes was picked and what was typed, nothing until the player answers
+function phigrospp.prompted()
+  local Prompt = java.Prompt
+  local function get(kind, name, signature)
+    return JNI["GetStatic" .. kind .. "Field"](Prompt, JNI.GetStaticFieldID(Prompt, name, signature))
+  end
+  if not get("Boolean", "done", "Z") then return end
+  return get("Boolean", "yes", "Z"), get("String", "typed", "Ljava/lang/String;")
+end
+
 -- android's file picker, showing the files of the mime types given: the picked file's bytes and name, nothing when
 -- the player backs out, nil and why when it can't be read. it waits for the player, so it's called from a coroutine
--- (a button's function is one). the picker answers the Fragment of the bundle's picker.dex (Picker.java)
-local Picker, picking
+-- (a button's function is one). the picker answers a Fragment (Picker.java)
+local picking
 
 function phigrospp.pick(...)
-  local waiting, main = coroutine.running()
+  local _, main = coroutine.running()
   assert(not main, "phigrospp.pick waits for the player: call it from a button's function or a coroutine")
   if picking then return end -- a second tap before the picker shows
+  local Picker = java.Picker
   JNI.PushLocalFrame(16)
-  if not Picker then
-    local Buffer, Loader = JNI.FindClass("java/nio/ByteBuffer"), JNI.FindClass("dalvik/system/InMemoryDexClassLoader")
-    local dex = JNI.CallStaticObjectMethod(Buffer, JNI.GetStaticMethodID(Buffer, "wrap", "([B)Ljava/nio/ByteBuffer;"),
-      { { l = JNI.ToByteArray(il2cpp.bytes(phigrospp.bundle["picker.dex"])) } })
-    local loader = JNI.NewObject(Loader, JNI.GetMethodID(Loader, "<init>", "(Ljava/nio/ByteBuffer;Ljava/lang/ClassLoader;)V"),
-      { { l = dex }, { l = call(activity(), "getClassLoader", "()Ljava/lang/ClassLoader;") } })
-    Picker = JNI.NewGlobalRef(call(loader, "loadClass", "(Ljava/lang/String;)Ljava/lang/Class;",
-      { jstring("phigrospp.Picker") }))
-  end
   local types = JNI.NewObjectArray(select("#", ...), JNI.FindClass("java/lang/String"), 0)
   for i, mime in ipairs({ ... }) do JNI.SetObjectArrayElement(types, i - 1, JNI.NewStringUTF(mime)) end
   JNI.CallStaticVoidMethod(Picker, JNI.GetStaticMethodID(Picker, "pick", "(Landroid/app/Activity;[Ljava/lang/String;)V"),
     { { l = activity() }, { l = types } })
   JNI.PopLocalFrame(0)
-  picking = waiting
-  return coroutine.yield()
+  return phigrospp.wait(function(back) picking = back end)
 end
 
 on("update", function()
-  if not picking or not JNI.GetStaticBooleanField(Picker, JNI.GetStaticFieldID(Picker, "done", "Z")) then return end
+  local Picker = picking and java.Picker
+  if not Picker or not JNI.GetStaticBooleanField(Picker, JNI.GetStaticFieldID(Picker, "done", "Z")) then return end
   JNI.PushLocalFrame(16)
   local field = JNI.GetStaticFieldID(Picker, "data", "[B")
   local data = JNI.GetStaticObjectField(Picker, field)
@@ -293,8 +323,7 @@ on("update", function()
   data = data ~= 0 and il2cpp.unbytes(JNI.FromByteArray(data)) or nil
   JNI.SetStaticObjectField(Picker, field, 0) -- java keeps no copy
   JNI.PopLocalFrame(0)
-  local waiting = picking
+  local back = picking
   picking = nil
-  local ok, err = coroutine.resume(waiting, data, name)
-  if not ok then print("pick failed: " .. phigrospp.fault(err, waiting)) end
+  back(data, name)
 end)

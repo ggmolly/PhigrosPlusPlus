@@ -6,9 +6,9 @@ local UE = CS.UnityEngine
 local Input, Time, Screen, IO = UE.Input, UE.Time, UE.Screen, CS.System.IO
 local DIR = phigrospp.root .. "/replays"
 local ONLINE = phigrospp.root .. "/online" -- other players' replays downloaded to be watched, until the next load
--- "<song id>\t<difficulty>\t<score>" lines: the best score of each chart played while Lua that neither the release key
--- nor the registry signed ran, or a tool read or changed the game (phigrospp.tool). sync doesn't send a save record of
--- that score to phigros.tools
+-- "<song id>\t<difficulty>\t<score>\t<accuracy>\t<fc>" lines: what a record of each chart got while Lua that neither the
+-- release key nor the registry vouches for ran, or a tool read or changed the game (phigrospp.tool), "-" for what it
+-- didn't get then. sync doesn't send a save record that still has any of it to phigros.tools
 local UNRANKED = phigrospp.root .. "/unranked"
 local SIGNED = 96 -- phigros.tools keeps a replay with its player's key and signature after it
 local file = phigrospp.replayfile
@@ -45,7 +45,14 @@ local clock -- the AudioSource of the song recorded
 local playback, serving, touching, hooks, simulating, enabled, cross, unjudged -- watching
 local followed -- the stream of another player's play being followed: { player =, header =, frames =, over = }
 
-local function folder(id, difficulty) return ("%s/%s.%s"):format(DIR, id, difficulty) end
+-- a mod can change what the game says it plays: a difficulty is two capitals, so no folder is another file's name
+local function folder(id, difficulty)
+  local name = ("%s.%s"):format(id, difficulty)
+  if name:find("[%c/]") or not (difficulty:find("^%u%u$") or difficulty == "Legacy") then
+    error("the song or its difficulty has an unusable name")
+  end
+  return DIR .. "/" .. name
+end
 local function place(id, difficulty, date) return ("%s/%d.pigeon"):format(folder(id, difficulty), date) end
 
 -- the result fields a replay keeps and compares when it's watched (accuracy is kept too, as an f32 for showing)
@@ -103,7 +110,7 @@ local function played()
   for repo, mod in pairs(phigrospp.mods.installed) do
     if mod.enabled then
       files[#files + 1] = ("installed/%s@%s"):format(repo, mod.version)
-      unsigned = unsigned or not phigrospp.mods.signed(repo)
+      unsigned = unsigned or not phigrospp.mods.registry.listed[repo]
     end
   end
   table.sort(files)
@@ -407,13 +414,43 @@ end
 
 local unranked = {}
 if IO.File.Exists(UNRANKED) then
-  for chart, score in phigrospp.read(UNRANKED):gmatch("([^\n]+)\t(%d+)") do unranked[chart] = tonumber(score) end
+  for line in phigrospp.read(UNRANKED):gmatch("[^\n]+") do
+    -- 1.12.2 and older only wrote the score
+    local chart, s, a, c = line:match("^([^\t]+\t[^\t]+)\t([^\t]+)\t?([^\t]*)\t?([^\t]*)$")
+    unranked[chart] = { s = tonumber(s), a = tonumber(a), c = tonumber(c) }
+  end
+end
+
+-- whether every mod a replay was played with ("installed/<repo>@<version>", or a file of the player's own) is one the
+-- catalog reviewed: any other could have made it, of any score
+local function reviewed(files)
+  for name in files:gmatch("[^,]+") do
+    if not phigrospp.mods.registry.listed[name:match("^installed/([^@]+)@")] then return false end
+  end
+  return true
 end
 
 -- the replays of a chart and control of the one being watched, for the picker and the player on screen
 phigrospp.replay = {
-  -- the score of the chart's unranked play (see UNRANKED), nil when it has none
-  unranked = function(id, difficulty) return unranked[id .. "\t" .. difficulty] end,
+  -- whether one of records() still has something that doesn't rank (see UNRANKED)
+  unranked = function(r)
+    local mark = unranked[r.id .. "\t" .. r.difficulty]
+    return mark ~= nil and (mark.s == r.score or mark.a == r.accuracy or mark.c == 1 and r.fc)
+  end,
+  -- the save is getting a better record for a chart: what's better in it, as the game names it (s, a, c)
+  saving = function(id, difficulty, better)
+    played()
+    if not (unsigned or phigrospp.evaluated or phigrospp.tool()) then return end
+    local at = id .. "\t" .. difficulty
+    unranked[at] = unranked[at] or {}
+    for field, value in pairs(better) do unranked[at][field] = value end
+    local lines = {}
+    for chart, mark in pairs(unranked) do
+      lines[#lines + 1] = ("%s\t%s\t%s\t%s\n"):format(chart, mark.s or "-", mark.a and ("%.17g"):format(mark.a) or "-",
+        mark.c or "-")
+    end
+    phigrospp.write(UNRANKED, table.concat(lines))
+  end,
   -- { path =, header = } of every replay of the chart in this version's format, in no particular order
   list = function(id, difficulty)
     local dir, list = folder(id, difficulty), {}
@@ -539,10 +576,11 @@ local blockers, watched
 local function protect(replay)
   watched = replay
   if blockers then return end
-  blockers = {}
+  local all = {}
   for _, saving in ipairs(SAVING) do
-    blockers[#blockers + 1] = hook(saving[1], saving[2], { skip = function() return true end })
+    all[#all + 1] = hook(saving[1], saving[2], { skip = function() return true end })
   end
+  blockers = all
 end
 
 -- the player of the replay watched or whose result shows (false when unknown), nil when none is
@@ -813,22 +851,18 @@ on("finish", function(result)
   end
   if mode ~= "record" then return end
   local chart, mods = playing(), phigrospp.modifiers.ranked(phigrospp.modifiers.play())
-  played()
+  local dir = folder(chart.id, chart.difficulty)
   local tool = phigrospp.tool()
   if tool then phigrospp.emit("tool", tool) end
-  local id = chart.id .. "\t" .. chart.difficulty
-  if (unsigned or phigrospp.evaluated or tool) and result.score > (unranked[id] or -1) then
-    unranked[id] = result.score
-    local lines = {}
-    for c, score in pairs(unranked) do lines[#lines + 1] = ("%s\t%d\n"):format(c, score) end
-    phigrospp.write(UNRANKED, table.concat(lines))
-  end
-  if not record() then return end
+  if not record() or math.type(result.score) ~= "integer" then return end -- a mod can make it infinite
   local h = header(result)
-  IO.Directory.CreateDirectory(folder(chart.id, chart.difficulty))
+  IO.Directory.CreateDirectory(dir)
   -- the best the player had on the chart with these modifiers, which is only what their replays say. so is their
   -- best on a fan chart, among the replays of the same file of it
-  local had = phigrospp.replay.list(chart.id, chart.difficulty)
+  local had = {}
+  for _, r in ipairs(phigrospp.replay.list(chart.id, chart.difficulty)) do
+    if unsigned or reviewed(r.header.files) then had[#had + 1] = r end
+  end
   local best = mods ~= 0 and phigrospp.replay.bests(had)[mods]
   local sharp, beaten = sharper(h), h.site == ""
   for _, r in ipairs(had) do

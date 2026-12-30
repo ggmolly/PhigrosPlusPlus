@@ -79,8 +79,6 @@ jobs:
       - run: gh release create "$GITHUB_REF_NAME" mod.zip mod.zip.sig --generate-notes
         env:
           GH_TOKEN: \${{ github.token }}
-      # the catalog shows the release at once instead of within a quarter of an hour
-      - run: curl -sS -X POST https://phigros.tools/api/catalog
 `,
   };
   for (const [file, text] of Object.entries(files)) {
@@ -115,12 +113,13 @@ function push(source = ".", watch) {
   });
 }
 
-// the core runs eval.lua within a second and prints its results then "eval done"
+// the core runs eval.lua within a second, on a device adb said is a developer's, and prints its results then "eval done"
 function evaluate(code) {
   if (!code) fail(USAGE);
   const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "phigrospp-")), "eval.lua");
   fs.writeFileSync(file, code === "-" ? fs.readFileSync(0) : code);
   adb("logcat", "-c");
+  adb("shell", "setprop debug.phigrospp.dev 1");
   adb("push", "-q", file, `${ROOT}/eval.lua`);
   own(`${ROOT}/eval.lua`);
   const log = spawn("adb", ["logcat", "-s", "phigros++", "-v", "raw"]);

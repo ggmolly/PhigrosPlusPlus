@@ -147,7 +147,8 @@ on("update", function()
       end
     end
   end
-  error(("the song list has no %s %s"):format(wanted.id, wanted.difficulty))
+  print(("the song list has no %s %s"):format(wanted.id, wanted.difficulty))
+  error("the song list lacks the song to play")
 end)
 
 -- while the song list scrolls to Random's pick, nowSong runs ahead of the title it shows: Play would start a song
@@ -543,6 +544,7 @@ hook(CS.Pause, "Update", {
 
 hook(CS.ProgressControl, "LevelOver", {
   before = function()
+    if over and not replaying() then return end -- a mod can end it again
     over = true
     emit("finish", stats())
   end,

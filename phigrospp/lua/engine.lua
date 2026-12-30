@@ -6,7 +6,7 @@ local SceneManager, Scene = UE.SceneManagement.SceneManager, UE.SceneManagement.
 local timers = {}
 
 local function schedule(delay, fn, period)
-  local timer = { at = now() + delay, fn = fn, period = period }
+  local timer = { at = now() + delay, fn = fn, period = period, sandboxed = phigrospp.samuelle.is(fn) }
   timers[#timers + 1] = timer
   return function() timer.cancelled = true end
 end
@@ -20,7 +20,7 @@ local function runTimers()
   local t = now()
   for i = #timers, 1, -1 do
     local timer = timers[i]
-    if not timer.cancelled and t >= timer.at then
+    if not timer.cancelled and t >= timer.at and not (timer.sandboxed and phigrospp.samuelle.held) then
       local ok, err = xpcall(timer.fn, phigrospp.fault)
       if not ok then print("timer failed: " .. err) end
       if ok and timer.period then timer.at = t + timer.period else timer.cancelled = true end
@@ -29,8 +29,8 @@ local function runTimers()
   end
 end
 
--- phigros++/eval.lua (what `mod.mjs eval` sends) runs once in the live state and is removed: an expression's value or
--- a chunk's returns are printed, one level deep for tables, then "eval done" for the script to stop reading the log
+-- on a developer's device, phigros++/eval.lua (what `mod.mjs eval` sends) runs once in the live state and is removed: its
+-- value or returns are printed, one level deep for tables, then "eval done" for the script to stop reading the log
 local EVAL = phigrospp.root .. "/eval.lua"
 
 local function dump(value)
@@ -49,7 +49,7 @@ end
 local function traceback(err) return (debug.traceback(err, 2):gsub("\n%s*%[C%]: in function 'xpcall'.*", "")) end
 
 every(1, function()
-  local file = io.open(EVAL, "rb")
+  local file = phigrospp.dev() and io.open(EVAL, "rb")
   if not file then return end
   local source = file:read("a")
   file:close()
@@ -91,15 +91,17 @@ local clicks = {}
 local running = {} -- the coroutine each button's function last ran in
 local holds = {} -- what phigrospp.hold waits on
 
-function phigrospp.click(button, fn) clicks[button] = fn end
+-- a mod can't give another to a button of the core
+function phigrospp.click(button, fn)
+  local samuelle, old = phigrospp.samuelle, clicks[button]
+  if old and samuelle.is(fn) and not samuelle.is(old) then error("the button is Phigros++'s own", 2) end
+  clicks[button] = fn
+end
 
 -- fn runs, like a click's, once a finger stayed `seconds` where on(x, y) says a point of the screen (pixels) is
 function phigrospp.hold(on, seconds, fn) holds[#holds + 1] = { on = on, seconds = seconds, fn = fn } end
 
-local function resume(co, ...)
-  local ok, err = coroutine.resume(co, ...)
-  if not ok then print("button failed: " .. phigrospp.fault(err, co)) end
-end
+local resume = phigrospp.resume
 
 -- Input.touchCount, read once a frame for the holds and the touch areas
 local counted, touching
@@ -120,7 +122,7 @@ hook(UE.UI.Button, "OnPointerClick", {
 })
 
 on("update", function()
-  if #holds == 0 or touchCount() == 0 then return end
+  if #holds == 0 or phigrospp.samuelle.held or touchCount() == 0 then return end
   local fingers = touches()
   for _, held in ipairs(holds) do
     local still
@@ -305,6 +307,14 @@ end
 local panels, lists, videos, areas, spinners, fields = {}, {}, {}, {}, {}, {}
 local fingers, asking = {}, nil -- the area each finger landed on, and the keyboard ui.ask waits on
 
+-- whether the player is typing, in the keyboard of ui.ask or a text box
+function phigrospp.samuelle.typing()
+  local events = UE.EventSystems.EventSystem.current
+  local picked = events and events.currentSelectedGameObject
+  local box = il2cpp.alive(picked) and picked:GetComponent(UE.UI.InputField) or nil
+  return asking ~= nil or box ~= nil and box.isFocused
+end
+
 -- buttons and dialogs take taps through an EventSystem, which a level has none of
 local function events()
   if UE.EventSystems.EventSystem.current then return end
@@ -326,7 +336,7 @@ on("update", function()
   if asking and asking.keyboard.status ~= 0 then -- not Visible
     local done = asking
     asking = nil
-    resume(done.co, done.keyboard.status == 1 and done.keyboard.text or nil) -- Done
+    done.back(done.keyboard.status == 1 and done.keyboard.text or nil) -- Done
   end
   -- dead areas are only forgotten while a finger is down, which is all they're looked at for
   if #areas == 0 or touchCount() == 0 then return end
@@ -427,8 +437,12 @@ end
 
 on("update", function()
   live(dialogs, drawDialog)
-  if asked[1] and MENUS[scene()] and not CS.Loading.IsActive and not il2cpp.alive(phigrospp.ui.dialog) then
-    local options = table.remove(asked, 1)
+  local at -- the next one, Phigros++'s before those of mods
+  for i, o in ipairs(asked) do
+    if not phigrospp.ui.occupied(o.sandboxed) and (not at or asked[at].sandboxed and not o.sandboxed) then at = i end
+  end
+  if at and MENUS[scene()] and not CS.Loading.IsActive then
+    local options = table.remove(asked, at)
     resume(coroutine.create(function()
       local yes, input = phigrospp.ui.confirm(options)
       if options.done then options.done(yes, input) end
@@ -657,20 +671,40 @@ phigrospp.ui = {
   -- progress = a function returning how much is done (0 to 1) and the message, a bar redrawn every frame }. called
   -- from a coroutine (a button's function is one), it waits for the loading screen and a dialog with a progress to go
   -- and returns whether yes was picked. called from anywhere else, it waits for a menu without another dialog, then
-  -- runs options.done(yes, input) if given
+  -- runs options.done(yes, input) if given. options.close(yes, ...) is then this dialog's own, for what ends by itself
   confirm = function(options)
-    local waiting, main = coroutine.running()
+    local samuelle = phigrospp.samuelle
+    local _, main = coroutine.running()
     if main then
       asked[#asked + 1] = options
       return
     end
-    -- what a progress shows closes the last dialog opened once it ends: one opened over it would take its answer
-    while CS.Loading.IsActive or dialogs[1] and dialogs[#dialogs].progress do
+    local go
+    local dialog = { progress = options.progress, sandboxed = options.sandboxed }
+    -- answers for the player, once. it's gone at the end of the frame only, its buttons can be tapped until then
+    function dialog.close(...)
+      if dialog.answer then return end
+      dialog.answer = table.pack(...)
+      if go then UE.Object.Destroy(go) end
+      for i, d in ipairs(dialogs) do
+        if d == dialog then table.remove(dialogs, i) end
+      end
+      local top = dialogs[#dialogs]
+      phigrospp.ui.dialog = top and top.transform.gameObject
+      if top then phigrospp.ui.dialog:SetActive(true) end
+      if dialog.back then dialog.back() end
+    end
+    options.close = dialog.close
+    -- a mod's with a progress may never end: it only keeps those of mods waiting
+    local function busy(top) return top and top.progress and (options.sandboxed or not top.sandboxed) end
+    while CS.Loading.IsActive or samuelle.held or busy(dialogs[#dialogs]) do
       phigrospp.wait(function(back) after(0, back) end)
     end
-    local go = UE.Object.Instantiate(popup().gameObject)
-    local dialog = { transform = go.transform, progress = options.progress }
+    if dialog.answer then return table.unpack(dialog.answer, 1, dialog.answer.n) end
+    if options.safe then return samuelle.ask(options, phigrospp.find(popup().transform, "ContentCanvas/Box")) end
+    go = UE.Object.Instantiate(popup().gameObject)
     UE.Object.Destroy(go:GetComponent(CS.ConfirmationPopup))
+    dialog.transform = go.transform
     local canvas = phigrospp.find(go.transform, "ContentCanvas")
     local c = canvas:GetComponent(UE.Canvas)
     c.renderMode, c.sortingOrder = 0, 32767 -- over everything, pages included
@@ -678,7 +712,9 @@ phigrospp.ui = {
     shade.transform.anchorMax, shade.raycastTarget = { 1, 1 }, true -- and catches the taps meant for what's under
     shade.transform:SetAsFirstSibling()
     local panel = phigrospp.find(canvas, "Box")
-    for _, name in ipairs({ "Contents", "ContentCover", "Warning" }) do UE.Object.Destroy(phigrospp.find(panel, name).gameObject) end
+    for _, name in ipairs({ "Contents", "ContentCover", "Warning" }) do
+      UE.Object.Destroy(phigrospp.find(panel, name).gameObject)
+    end
     local back = panel:GetComponent(CS.Lean.Gui.LeanPolygon)
     local colour = back.color
     back.color = { colour.r, colour.g, colour.b, 0.95 } -- the game blurs what's under it, a page can't be
@@ -739,8 +775,8 @@ phigrospp.ui = {
       local fill = phigrospp.ui.rect(subtitle, "phigrospp-dialog-fill", { 0, 0 }, { 0, BAR }, { 1, 1, 1, 1 }, { 0, 0 })
       dialog.draw = function()
         local done, text = options.progress()
-        fill.transform.sizeDelta = { width * math.max(0, math.min(1, done)), BAR }
-        message.text = text
+        fill.transform.sizeDelta = { width * math.max(0, math.min(1, tonumber(done) or 0)), BAR }
+        message.text = tostring(text or "")
       end
       height = height + GAP + BAR
     end
@@ -755,16 +791,6 @@ phigrospp.ui = {
       phigrospp.click(button, function() dialog.close(answer, field and field.text) end)
       return t
     end
-    -- once: it's gone at the end of the frame only, its buttons can be tapped until then
-    function dialog.close(...)
-      if dialogs[#dialogs] ~= dialog then return end
-      dialogs[#dialogs] = nil
-      UE.Object.Destroy(go)
-      local under = dialogs[#dialogs]
-      phigrospp.ui.dialog = under and under.transform.gameObject
-      if under then phigrospp.ui.dialog:SetActive(true) end
-      resume(waiting, ...)
-    end
     local yes = choice("OkButton", options.yes or "", true)
     if options.yes == false then yes.gameObject:SetActive(false) end
     if options.danger then phigrospp.find(yes, "Text"):GetComponent(UE.UI.Text).color = phigrospp.ui.danger end
@@ -776,12 +802,30 @@ phigrospp.ui = {
     live(dialogs, function(d) d.transform.gameObject:SetActive(false) end)
     dialogs[#dialogs + 1] = dialog
     phigrospp.ui.dialog = go -- what reads touches itself leaves them alone while it's open
-    return coroutine.yield()
+    phigrospp.wait(function(answered) dialog.back = answered end)
+    return table.unpack(dialog.answer, 1, dialog.answer.n)
+  end,
+  -- a confirm no mod reads, covers nor answers: for a secret, or what only the player may choose. of the options it has
+  -- title, message, yes, no, danger, input, done and a grid of texts
+  safeDialog = function(options)
+    options.safe = true
+    return phigrospp.ui.confirm(options)
+  end,
+  -- whether a dialog is open that another waits for: a mod's may never end, so only those of mods do
+  occupied = function(sandboxed)
+    local top = dialogs[#dialogs]
+    return top ~= nil and (sandboxed or not top.sandboxed)
   end,
   -- closes the dialog shown, its confirm returning what's given
   close = function(...)
     local top = dialogs[#dialogs]
     if top then top.close(...) end
+  end,
+  -- a mod's close: only of its own dialog, the last, so none answers another's for the player
+  closeOwn = function(mod, ...)
+    for i = #dialogs, 1, -1 do
+      if dialogs[i].sandboxed == mod then return dialogs[i].close(...) end
+    end
   end,
   -- fingers on a shape of an overlay canvas: on.began(x, y, finger) as one lands on it, then on.moved and on.ended
   -- with it, x and y in the shape's units from its bottom left. a finger goes to the shape made last under it
@@ -791,14 +835,13 @@ phigrospp.ui = {
   -- the system keyboard holding value, from a coroutine: what was typed, a number when value is one, nil when the
   -- player backs out (or types no number)
   ask = function(hint, value)
-    local co, main = coroutine.running()
+    local _, main = coroutine.running()
     assert(not main, "phigrospp.ui.ask waits for the player: call it from a button's function or a coroutine")
     local number = type(value) == "number"
     local text = number and ("%.14g"):format(value) or value or ""
     local keyboard = UE.TouchScreenKeyboard.Open(text, number and 2 or 0, not number, false, false, false, hint, 0)
     -- 2 is NumbersAndPunctuation, the last 0 no length limit
-    asking = { co = co, keyboard = keyboard }
-    text = coroutine.yield()
+    text = phigrospp.wait(function(back) asking = { back = back, keyboard = keyboard } end)
     if number then return tonumber(text) end
     return text
   end,

@@ -317,7 +317,7 @@ function kit.sideButton(play, slot, sprite, fn)
   return clone
 end
 
-local Page = {}
+local Page = { __metatable = false } -- a mod gets pages, their functions aren't its to replace
 Page.__index = Page
 
 -- a copy of a part of the song list (see PARTS and BUTTONS) where it is on the song list, as the game made it: without

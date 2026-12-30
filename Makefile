@@ -6,7 +6,7 @@ IPA ?= ../apks/Phigros-ios-4.2.0/Phigros.ipa
 # Phigros++ installs as its own app, next to the game
 export PACKAGE := sh.molly.phigrosplusplus
 LIB := build/libphigrospp.so
-DEX := build/picker.dex
+DEX := build/java.dex
 # the discord social sdk's aar (discord's developer portal) unpacked: its library and classes go in the apk
 export DISCORD ?= ../sdks/aar
 # the library of its xcframework's ios-arm64 slice, which phigros.tools puts in the ios game (scripts/ipa.ts)
@@ -14,7 +14,7 @@ export DISCORD_IOS ?= ../sdks/ios/libdiscord_partner_sdk.dylib
 DISCORD_DEX := build/discord.dex
 SPLIT := out/split_config.arm64_v8a.apk
 IOS := build/phigrospp.ios
-SOURCES := $(wildcard phigrospp/* phigrospp/lua/* phigrospp/shaders/* mods/* mods/*/* vendor/lua/* vendor/opus/*/* \
+SOURCES := $(wildcard phigrospp/* phigrospp/lua/* phigrospp/samuelle/* phigrospp/shaders/* mods/* mods/*/* vendor/lua/* vendor/opus/*/* \
 	vendor/ogg/*/* vendor/tremor/* vendor/coo/build.zig vendor/coo/build.zig.zon vendor/coo/src/* vendor/coo/src/*/*) \
 	build.zig build.zig.zon scripts/build-lib.sh scripts/bundle.sh
 
@@ -29,13 +29,13 @@ lib: $(LIB)
 $(LIB): $(SOURCES) $(APKS)/base.apk $(DEX)
 	scripts/build-lib.sh $(APKS)
 
-# the Fragment phigrospp.pick opens android's file picker with, as a dex the bundle carries
-$(DEX): phigrospp/Picker.java
-	rm -rf build/picker
-	javac -Xlint:-options -cp $(ANDROID_PLATFORMS)/*/android.jar -d build/picker $<
-	$(ANDROID_BUILD_TOOLS)/*/d8 --release --min-api 26 --lib $(ANDROID_PLATFORMS)/*/android.jar --output build/picker \
-		build/picker/phigrospp/*.class
-	mv build/picker/classes.dex $@
+# android's file picker and its own dialog (android.lua), as a dex the bundle carries
+$(DEX): $(wildcard phigrospp/*.java)
+	rm -rf build/java
+	javac -Xlint:-options -cp $(ANDROID_PLATFORMS)/*/android.jar -d build/java $^
+	$(ANDROID_BUILD_TOOLS)/*/d8 --release --min-api 26 --lib $(ANDROID_PLATFORMS)/*/android.jar --output build/java \
+		build/java/phigrospp/*.class
+	mv build/java/classes.dex $@
 
 # the library's JNI_OnLoad looks for webrtc's classes too
 $(DISCORD_DEX): $(DISCORD)/libs/discord_partner_sdk.jar $(DISCORD)/libs/libwebrtc.jar
@@ -49,7 +49,7 @@ $(SPLIT): $(LIB) $(DISCORD_DEX) scripts/build-apk.sh scripts/patch_libmain.py sc
 # what patches the game's ipa, on phigros.tools too: the library for each ios game of phigrospp/GAMES and the names
 # the sources may hook. no game file goes in, so CI builds the same (.github/workflows/ios.yml)
 ios: $(IOS)
-HOOKED := $(wildcard phigrospp/*.c phigrospp/*.zig phigrospp/lua/*.lua mods/*.lua mods/*/*.lua)
+HOOKED := $(wildcard phigrospp/*.c phigrospp/*.zig phigrospp/lua/*.lua phigrospp/samuelle/*.lua mods/*.lua mods/*/*.lua)
 $(IOS): $(SOURCES) $(DEX) scripts/build-ios.ts
 	node scripts/build-ios.ts $@ $(HOOKED)
 

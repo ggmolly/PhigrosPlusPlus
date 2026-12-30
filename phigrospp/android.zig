@@ -9,7 +9,9 @@ extern fn eglDestroyContext(display: ?*anyopaque, context: ?*anyopaque) c_uint;
 extern fn snprintf(buffer: [*]u8, size: usize, format: [*:0]const u8, ...) c_int;
 extern fn strcmp(a: [*:0]const u8, b: [*:0]const u8) c_int;
 extern fn strchr(string: [*:0]const u8, char: c_int) ?[*]u8;
-const found_il2cpp = @import("phigrospp.zig").found_il2cpp;
+extern fn __system_property_get(name: [*:0]const u8, value: [*]u8) c_int;
+const phigrospp = @import("phigrospp.zig");
+const found_il2cpp = phigrospp.found_il2cpp;
 const open_log = @import("root").open_log;
 const gles = @import("gles.zig");
 const open_effects = @import("effects.zig").open_effects;
@@ -129,6 +131,12 @@ pub fn boot_platform(root: [*]u8, size: usize) void {
         std.log.err("couldn't hook eglSwapBuffers, charts' effects won't show", .{});
 }
 
+/// whether adb said this is a developer's device (scripts/push.sh and mod.mjs), until it restarts: no app can
+pub fn developing() bool {
+    var value: [92]u8 = undefined; // PROP_VALUE_MAX
+    return __system_property_get("debug.phigrospp.dev", &value) > 0;
+}
+
 // the android helpers are in lua, through jni (phigrospp/lua/android.lua), but for charts' effects
 pub fn open_platform(L: ?*State) void {
     open_effects(L);
@@ -136,7 +144,7 @@ pub fn open_platform(L: ?*State) void {
 }
 
 pub fn hook_code(code: ?*anyopaque, replace: ?*anyopaque, original: ?*?*anyopaque) c_int {
-    return DobbyHook(code, replace, original);
+    return if (phigrospp.long_enough(code)) DobbyHook(code, replace, original) else -1;
 }
 
 // hooks take effect as soon as dobby writes them
