@@ -7,25 +7,39 @@ local C = ui.colours
 local IOS = phigrospp.platform == "ios"
 local TAPTAP = phigrospp.game ~= "4.0.1.2" -- synced with TapTap's global cloud, which closed
 local GAME = "/data/data/com.PigeonGames.Phigros/shared_prefs/com.PigeonGames.Phigros.v2.playerprefs.xml"
+-- on a jailbroken ios device, where the installer's tweak found the save of Phigros
+local TWEAK = os.getenv("PHIGROSPP_GAME_SAVE")
 
--- on a rooted device the PlayerPrefs file of Phigros is copied as root over Phigros++'s own, then the app is killed,
--- since quitting would write its prefs back over it. the copy takes the owner and SELinux label of its folder
+-- the game starts over with the save it now has, as it does after loading one of TapTap's cloud
+local function again()
+  CS.GameInformation.DestroyMainForRestart()
+  UE.SceneManagement.SceneManager.LoadScene("BootScene")
+end
+
+-- unity encodes the names and texts of its android prefs as in urls
+local function decoded(text) return (text:gsub("%%(%x%x)", phigrospp.unhex)) end
+
 local function copy()
-  -- unity strips Application.identifier on android, the app's data folder is named after its package
-  local data = phigrospp.private():match("^(.*)/files$")
-  local app, dir = data:match("[^/]+$"), data .. "/shared_prefs"
-  local to = ("%s/%s.v2.playerprefs.xml"):format(dir, app)
-  local script = ("test -f %s && cp %s %s && chown $(stat -c %%u:%%g %s) %s && chmod 660 %s && chcon $(stat -c %%C %s) %s"
-    .. " && am force-stop %s"):format(GAME, GAME, to, dir, to, to, dir, to, app)
-  if not ui.confirm({ title = "Copy your save from Phigros?", yes = "Copy my save",
-        message = "Records, unlocks and settings are copied with root access and replace those of Phigros++. Phigros "
-          .. "itself is left as it is. Phigros++ closes once it's done, open it again." }) then
-    return
+  if not ui.safeDialog({ title = "Copy your save from Phigros?", yes = "Copy my save",
+        message = "Records, unlocks and settings are copied and replace those of Phigros++, which then goes back to its "
+          .. "title screen. Phigros itself is left as it is." }) then return end
+  if TWEAK then
+    phigrospp.write(phigrospp.private() .. "/bring-save", "") -- the tweak copies the save when it sees this file
+    return after(1, again)
   end
-  io.popen(("su -c '%s'"):format(script)):close()
-  -- still running: the copy didn't happen
-  ui.confirm({ title = "Couldn't copy the save", yes = "OK", no = false,
-    message = "Root access was refused, or Phigros has no save on this device." })
+  local file = io.popen(("su -c 'cat %s'"):format(GAME))
+  local save = file:read("a")
+  file:close()
+  if not save:find("</map>", 1, true) then
+    return ui.confirm({ title = "Couldn't copy the save", yes = "OK", no = false,
+      message = "Root access was refused, or Phigros has no save on this device." })
+  end
+  local prefs = UE.PlayerPrefs
+  prefs.DeleteAll()
+  for name, text in save:gmatch('<string name="(.-)">(.-)</string>') do prefs.SetString(decoded(name), decoded(text)) end
+  for name, number in save:gmatch('<int name="(.-)" value="(.-)"') do prefs.SetInt(decoded(name), tonumber(number)) end
+  prefs.Save()
+  again()
 end
 
 local function taptap()
@@ -54,10 +68,10 @@ local function choose(title, no, message)
   end
   local rooted = not IOS and io.popen("command -v su"):read("l")
   if TAPTAP then
-    table.insert(cells, 1, tile("cloud", "Use TapTap", "From its cloud", rooted and C.white or C.green, taptap))
+    table.insert(cells, 1, tile("cloud", "Use TapTap", "From its cloud", (rooted or TWEAK) and C.white or C.green, taptap))
   end
-  if rooted then
-    table.insert(cells, 1, tile("badge-check", "Copy my save", "With root access", C.green, copy))
+  if rooted or TWEAK then
+    table.insert(cells, 1, tile("badge-check", "Copy my save", rooted and "With root access" or "From Phigros", C.green, copy))
   end
   local chosen = ui.confirm({ title = title, yes = false, no = no, message = message,
     grid = { columns = #cells, height = 190, cells = cells } })
