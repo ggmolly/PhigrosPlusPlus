@@ -77,18 +77,24 @@ end
 -- the chart phigrospp.play starts once the song list of its chapter is there: { id, difficulty, mods, seed, loading }
 local starting
 
+local function holds(chapter, id)
+  local items = chapter.songInfo.songs
+  for i = 0, items._size - 1 do
+    if items._items[i].songsId == id then return true end
+  end
+  return false
+end
+
 -- the code of a chapter holding a song, the one whose song list was last open when it does, a custom one else
 local function chapterOf(id)
   local GI = CS.GameInformation
+  local now = GI.nowChapterCode
+  -- the game makes All Songs when asked for it, its chapters don't list it
+  if now == "AllSong" and holds(GI.main:GetChapterWithCode(now), id) then return now end
   local found
   for i = 0, #GI.main.chapters - 1 do
     local chapter = GI.main.chapters[i]
-    local items = chapter.songInfo.songs
-    for j = 0, items._size - 1 do
-      if items._items[j].songsId == id and (not found or chapter.chapterCode == GI.nowChapterCode) then
-        found = chapter.chapterCode
-      end
-    end
+    if (not found or chapter.chapterCode == now) and holds(chapter, id) then found = chapter.chapterCode end
   end
   return found or phigrospp.charts.chapter(id)
 end
