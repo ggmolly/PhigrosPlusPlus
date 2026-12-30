@@ -953,8 +953,8 @@ for _, method in ipairs({ "SaveBool", "SaveInt", "SaveFloat", "SaveString" }) do
         -- the screen opens on our card again until the game saves another one
         reopen = cards[leaving] and leaving or nil
         if reopen then return true end
-        local index = vanilla(value)
-        if key == "LastChapterSelectorIndex" and index ~= value then
+        if key == "LastChapterSelectorIndex" then
+          local index = vanilla(value)
           if index then pass({ [key] = index }) end -- nil when a mod moved the screen to our card since
           return true
         end
