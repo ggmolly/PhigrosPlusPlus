@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# usage: registry.sh [--keygen | --local], publishes registry.txt (the catalog's mods and their authors' keys) to
-# phigros.tools, signed with the catalog key's seed (PHIGROSPP_CATALOG_KEY, or the file KEY below). --local only
-# writes build/registry.txt and its .sig, --keygen makes the key and prints its public half for phigrospp/lua/mods.lua
+# usage: registry.sh [--keygen | --local], publishes registry.txt (the catalog's releases, reviewed with review.sh, and
+# their authors' keys) to phigros.tools, signed with the catalog key's seed (PHIGROSPP_CATALOG_KEY, or the file KEY
+# below). --local only writes build/registry.txt and its .sig, --keygen makes the key and prints its public half for
+# phigrospp/lua/mods.lua
 set -euo pipefail
 MOD=$(dirname "$(dirname "$(realpath "$0")")")
 KEY=${XDG_CONFIG_HOME:-$HOME/.config}/phigrospp/catalog.key
@@ -31,7 +32,7 @@ node -e '
   const authors = new Set();
   for (const line of lines) {
     if (/^[a-z0-9-]+:[0-9a-f]{64}$/.test(line)) authors.add(line.split(":")[0]);
-    else if (!/^[a-z0-9-]+\/[a-z0-9._-]+$/.test(line)) throw new Error(`registry.txt: ${line} is neither author:key nor author/repo, in lowercase`);
+    else if (!/^[a-z0-9-]+\/[a-z0-9._-]+ [\w.+-]+ [0-9a-f]{128}$/.test(line)) throw new Error(`registry.txt: ${line} is neither author:key nor a release scripts/review.sh wrote`);
   }
   for (const line of lines) {
     if (line.includes("/") && !authors.has(line.split("/")[0])) throw new Error(`registry.txt: ${line} has no author key`);
