@@ -96,7 +96,8 @@ end
 -- the notes of the releases after a version, newest first, nil without any or when phigros.tools can't be reached. from
 -- a coroutine
 local function notesAfter(version)
-  local status, body = phigrospp.request("GET", "/api/releases?after=" .. version)
+  local betas = channel() == "Beta" and "&channel=beta" or ""
+  local status, body = phigrospp.request("GET", "/api/releases?after=" .. version .. betas)
   local list = status == 200 and phigrospp.json.decode(body).notes or {}
   return list[1] and list
 end
