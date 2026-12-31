@@ -20,8 +20,10 @@ local ERRORS = {
     .. "recorded, so it can't be a challenge." },
 }
 -- seconds before the same news of the same player is told again: a request once, however often it's made again
-local QUIET = { request = math.huge, friend = 0, presence = 60, invite = 30, beaten = 0, challenge = 0, settled = 0 }
-local KEPT = { settled = true } -- told once the song ends instead of dropped: phigros.tools kept it for the player
+local QUIET = { request = math.huge, friend = 0, presence = 60, invite = 30, beaten = 0, challenge = 0, settled = 0,
+  match = 0 }
+-- told once the song ends instead of dropped: a challenge settled meanwhile, a tournament's match waiting for the player
+local KEPT = { settled = true, match = true }
 
 local INVISIBLE, SPECTATING = "Appear invisible to my friends", "Allow my friends to spectate me"
 local FRIENDS = { category = "Friends" }
@@ -199,6 +201,13 @@ end
 -- a friend asks the player into their room: the toast joins it, as its link does
 function heard.invite(m)
   tell(m.player, "invite", "invites you to " .. m.name, 10, function()
+    phigrospp.emit("link", "phigrospp://room/" .. m.room)
+  end)
+end
+
+-- a match of the player's tournament opened: the toast joins its room
+function heard.match(m)
+  tell(m.against, "match", ("is your opponent in %s, tap to join your match"):format(m.name), 10, function()
     phigrospp.emit("link", "phigrospp://room/" .. m.room)
   end)
 end
@@ -472,7 +481,7 @@ end
 function F.wake() socket.open() end
 
 screen = require("screen")(F)
-F.open, F.close, F.showing = screen.open, screen.close, screen.showing -- F.rooms opens the rooms', theirs to set
+F.open, F.close, F.showing = screen.open, screen.close, screen.showing -- F.rooms and F.tournaments open the rooms', theirs to set
 
 -- the avatar of the song list opens the screen. without a profile the game slides the player's name out as it does
 on("scene", function(name)

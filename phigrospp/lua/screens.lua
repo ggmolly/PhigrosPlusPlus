@@ -91,7 +91,7 @@ function kit.choose(title, choices, done, sandboxed)
   local box = { title = title, yes = false, grid = { columns = #choices, height = 190, cells = cells }, sandboxed = sandboxed,
     done = done and function(value) done(value or nil) end }
   for i, choice in ipairs(choices) do
-    cells[i] = { icon = kit.icon(choice.icon), label = choice.label, colour = choice.colour,
+    cells[i] = { icon = kit.icon(choice.icon), label = choice.label, colour = choice.colour or WHITE,
       tap = function() box.close(choice.value) end, on = function() return false end, note = function() return "" end }
   end
   return kit.confirm(box) or nil

@@ -4,7 +4,7 @@
 
 local UE = CS.UnityEngine
 local kit, M = phigrospp.ui, phigrospp.modifiers
-local chooser = require("modifiers")
+local chooser, duel = require("modifiers"), require("duel")
 local ROW, STEP = 68, 78 -- a player's row, and from a row to the next
 local LINES, LINE = 3, 36 -- the chat lines shown, and their height
 local QUEUED = 60 -- from a queued chart's row to the next
@@ -15,13 +15,14 @@ local C = kit.colours
 local WHITE, DIM, FAINT, DARK, GOLD, GREEN, RED = C.white, C.dim, C.faint, C.dark, C.gold, C.green, C.red
 local LEVELS = { "EZ", "HD", "IN", "AT" }
 
--- mp is the mod's state (init.lua), room what it can do: send, enter, join, leave, follow, seat, check, shown, and the
--- friends mod
+-- mp is the mod's state (init.lua), room what it can do: send, enter, join, leave, follow, seat, check, shown,
+-- counting, bracket (leaves the room for its tournament), and the friends mod
 return function(mp, room)
   local S = {}
   local V = kit.view("phigrospp-room") -- the canvas over the menu, with the list's panel or the room's
   local H, LEFT, TOP = V.height, V.left, V.top
   local text, icon, tappable, plate, action, back, part = V.text, V.icon, V.tappable, V.plate, V.action, V.back, V.part
+  local match = duel.screen(mp, room, V) -- the right column of a 1v1's room
   local pill -- the host's way back to the room while picking a chart
   local field -- the chat's text box
   local listing, rooms, polling -- the list is open, the rooms it shows (false when they can't be read), its timer
@@ -46,14 +47,23 @@ return function(mp, room)
     listing, polling = false, nil
   end
 
-  -- a room is named first, then given a password or none
+  -- a room is given its mode, a name, then a password or none
   local function create()
+    local picked = kit.choose("Create a room", { { icon = "users", label = "Free play", value = "free" },
+      { icon = "trophy", label = "1v1 picks and bans", value = "duel" } })
+    if not picked then return end
+    local mode
+    if picked == "duel" then
+      local range, count = duel.settings()
+      if not range then return end
+      mode = { t = "duel", range = range, songs = count }
+    end
     local named, name = kit.confirm({ title = "Create a room", input = "Room name", yes = "Next", message = NAMING })
     if not named then return end
     local made, password = kit.safeDialog({ title = "Protect it with a password?", input = "Password", yes = "Create",
       message = "Leave it empty for a room anyone can join, whose matches show on phigros.tools. With a password "
         .. "only the players who have it and invited friends join, and its matches stay between them." })
-    if made then room.enter({ t = "create", name = name, password = password }) end
+    if made then room.enter({ t = "create", name = name, password = password, mode = mode }) end
   end
 
   local function drawList()
@@ -63,10 +73,10 @@ return function(mp, room)
         closeList()
         S.refresh()
       end)
-      V.titles(root, { "Rooms", "Friends" }, "Rooms", function()
+      V.titles(root, { "Rooms", "Friends", "Tournaments" }, "Rooms", function(title)
         closeList()
         S.refresh()
-        room.friends.open()
+        if title == "Friends" then room.friends.open() else room.friends.tournaments() end
       end)
       action(root, { width - 400, TOP + 38 }, 340, "Create a room", create)
     end)
@@ -78,9 +88,10 @@ return function(mp, room)
           if r.locked then icon(row, { 64 + name.preferredWidth, 44 }, 34, "lock", DIM) end
           local chart = r.chart and song(r.chart.id)
           local named = chart and chart.name or r.chart and r.chart.title
-          local playing = r.playing and "Playing" or named and ("%s  %s"):format(named, r.chart.level) or ""
+          local playing = r.playing and "Playing" or named and ("%s  %s"):format(named, r.chart.level)
+            or r.duel and ("1v1  %s  %d songs"):format(duel.text(r.duel.range), r.duel.songs) or ""
           text(row, { wide * 0.45, 44 }, 30, playing, DIM, 3, nil, wide * 0.4)
-          text(row, { wide - 48, 44 }, 40, ("%d/8"):format(r.players), WHITE, 5, { 1, 0.5 }) -- MiddleRight
+          text(row, { wide - 48, 44 }, 40, ("%d/%d"):format(r.players, r.duel and 2 or 8), WHITE, 5, { 1, 0.5 }) -- MiddleRight
         end,
         tap = function(r) room.join(r.id) end })
     end)
@@ -90,8 +101,10 @@ return function(mp, room)
 
   local function leave()
     local r = mp.room
+    local fighting = r.duel and r.duel.phase ~= "waiting" and not room.seat(r, mp.me.id).watching
     if kit.confirm({ title = ("Leave %s?"):format(r.name), yes = "Leave",
-        message = #r.players == 1 and "The room closes when its last player leaves."
+        message = fighting and "You lose the match if you leave now."
+          or #r.players == 1 and "The room closes when its last player leaves."
           or r.host == mp.me.id and "The player who joined after you becomes its host."
           or "You can join it again from the rooms." }) then
       room.leave()
@@ -257,11 +270,15 @@ return function(mp, room)
     end)
 
     -- left of Invite: spectating, and how many watch from a browser
-    part("spectate", ("%s %d"):format(me.watching, r.watchers), function(root)
+    local fixed = r.duel ~= nil and r.duel.phase ~= "waiting" -- a 1v1 keeps its players until it's over
+    local bracket = r.duel and r.duel.bracket -- its two players are the bracket's
+    part("spectate", ("%s %s %d"):format(fixed, me.watching, r.watchers), function(root)
       local x = width - 596
-      action(root, { x, TOP + 38 }, 260, "Spectate", function()
-        room.send({ t = "spectate", spectate = not me.watching })
-      end, me.watching and GOLD)
+      if not bracket then
+        action(root, { x, TOP + 38 }, 260, "Spectate", not fixed and function()
+          room.send({ t = "spectate", spectate = not me.watching })
+        end, me.watching and GOLD)
+      end
       if r.watchers > 0 then
         text(root, { x - 24, TOP }, 30, ("%d watching"):format(r.watchers), DIM, 5, { 1, 0.5 }) -- MiddleRight
       end
@@ -297,11 +314,25 @@ return function(mp, room)
       t.text, t.color = state(r, p)
     end
 
+    -- it scrolls to its newest line, which is right above the text box even while the chat is short
+    part("chat", tostring(mp.chat[#mp.chat]), function(root)
+      local view = LINES * LINE
+      local list = kit.list(root, "phigrospp-room-chat", { LEFT, 164 }, { column, view })
+      local high = math.max(view, #mp.chat * LINE)
+      for i, said in ipairs(mp.chat) do
+        local y = high - (#mp.chat - i + 0.5) * LINE
+        text(list.rows, { 0, -y }, 28, ("%s: %s"):format(said.name, said.text), WHITE, 3, nil, column)
+      end
+      list.content.sizeDelta, list.content.anchoredPosition = { 0, high }, { 0, high - view }
+    end)
+
+    local cx, wide = LEFT + column + 90, math.min(760, width - column - 210)
+    if r.duel then return match.draw(r, cx, wide) end
+
     -- the chart the room is on, at the level and with the modifiers the player picked: a tap on the level goes to
     -- the next one they have
     local chart = r.chart
     local key = chart and ("%d %s %d %s %s"):format(chart.entry, me.level, me.mods, r.playing, host)
-    local cx, wide = LEFT + column + 90, math.min(760, width - column - 210)
     local tall = math.floor(wide * 0.527) -- as wide for its height as the game's covers
     local cy = H - 140 - tall - 46
     part("chart", key or "", function(root)
@@ -399,17 +430,14 @@ return function(mp, room)
           S.refresh()
         end)
       end)
+  end
 
-    -- it scrolls to its newest line, which is right above the text box even while the chat is short
-    part("chat", tostring(mp.chat[#mp.chat]), function(root)
-      local view = LINES * LINE
-      local list = kit.list(root, "phigrospp-room-chat", { LEFT, 164 }, { column, view })
-      local high = math.max(view, #mp.chat * LINE)
-      for i, said in ipairs(mp.chat) do
-        local y = high - (#mp.chat - i + 0.5) * LINE
-        text(list.rows, { 0, -y }, 28, ("%s: %s"):format(said.name, said.text), WHITE, 3, nil, column)
-      end
-      list.content.sizeDelta, list.content.anchoredPosition = { 0, high }, { 0, high - view }
+  -- the seconds before a 1v1's song starts, over its name
+  local function drawCount(r, count)
+    part("top", tostring(count), function(root)
+      local s = song(r.chart.id)
+      text(root, { V.width / 2, H / 2 + 40 }, 220, tostring(count), WHITE, 4, { 0.5, 0.5 })
+      text(root, { V.width / 2, H / 2 - 130 }, 44, s and s.name or r.chart.song, DIM, 4, { 0.5, 0.5 })
     end)
   end
 
@@ -425,7 +453,9 @@ return function(mp, room)
   function S.refresh()
     local r, shown = mp.room, room.shown()
     if r and listing then closeList() end
-    local view = shown and (r and not mp.picking and (mp.waiting and "waiting" or "room") or listing and "list") or nil
+    local count = room.counting()
+    local inside = count and "count" or mp.waiting and "waiting" or r and r.duel and "duel" or "room"
+    local view = shown and (r and not mp.picking and inside or listing and "list") or nil
     -- the song list reads the touches itself: it's turned off under the screen once it filled in and the game's
     -- loading screen, which waits for it, is gone, unless a page or a dialog did already
     local selector = scene() == "SongSelector" and not kit.paging() and not il2cpp.alive(kit.dialog)
@@ -449,10 +479,14 @@ return function(mp, room)
       end)
       return
     end
-    if view == "room" and V.shown() ~= view then room.check() end
+    if (view == "room" or view == "duel") and V.shown() ~= view then room.check() end
     V.show(view)
-    if view == "list" then drawList() elseif view == "waiting" then drawWaiting(mp.waiting) else drawRoom(r) end
+    if view == "list" then drawList()
+    elseif view == "waiting" then drawWaiting(mp.waiting)
+    elseif view == "count" then drawCount(r, count)
+    else drawRoom(r) end
   end
+  room.refresh = S.refresh
 
   -- the chapter screen's tab: the room when in one, else the open rooms
   function S.open()

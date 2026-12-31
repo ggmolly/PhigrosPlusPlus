@@ -2,7 +2,8 @@
 -- pick, and see each other's scores. a fan chart is queued by its file, which every player has to have. a tab on the
 -- chapter screen lists the open rooms of phigros.tools, which carries them over a socket (its server/rooms.ts says
 -- what goes through it) and keeps the matches of the rooms without a password. a play in a room counts like any other.
--- each play is streamed as it's played: a spectator of the room, or a browser watching it, follows one live
+-- each play is streamed as it's played: a spectator of the room, or a browser watching it, follows one live. a room's
+-- host may pick another mode for it, the 1v1 of duel.lua, which the brackets of tournaments.lua are made of
 
 local UE = CS.UnityEngine
 local ui, M = phigrospp.ui, phigrospp.modifiers
@@ -13,6 +14,9 @@ local LEVELS = { EZ = true, HD = true, IN = true, AT = true }
 local charts = phigrospp.charts
 local RETRY, TRIES = 3, 40 -- seconds before a dropped connection is made again, and how many times
 local LOST = 20 -- seconds a match may take to reach its song
+local COUNT = 3 -- seconds a 1v1 counts down before a song
+local POOL = 5 -- seconds before a 1v1's room is told the charts unlocked again
+local AWAY = 30 -- seconds a 1v1's player may leave the app for during a song
 local KEPT = 100 -- the chat lines kept, the oldest go first
 local NO_PROFILE = { "Rooms need a phigros.tools profile",
   "Turn on Sync to phigros.tools in the settings' Profile page, then come back." }
@@ -34,16 +38,19 @@ local scores = setting("Show the room's scores while playing", true, { category 
 
 -- me: the player phigros.tools knows this device as, room: the room as the server last sent it, chat: what was said
 -- since joining ({ name =, text = }), picking: its host is away from its screen to pick a chart, waiting: the player
--- followed while none of their play came yet
+-- followed while none of their play came yet, heard: when the server last sent the room
 local mp = { chat = {} }
-local screen
-local board = require("board")
+local screen, tournaments
+local board, duel = require("board"), require("duel")
 local asked, password -- the password last typed, and the one the room was entered with
 local socket, tries = nil, 0
 local entering -- the id of the room being joined (it may ask a password), true while one is made
 local tried -- whether the last join came with a password
 local checked -- the chart, and the level picked, this game last said it has or not
-local match -- the match being played: { at =, started =, done =, sent = notes judged as last sent, frames = those sent }
+-- the match being played: { at =, started =, done =, sent = notes judged as last sent, frames = those sent, count = the
+-- seconds before a 1v1's song starts, paused =, seen = when it was last looked at, away = the seconds spent away }
+local match
+local pooled = 0 -- when the charts unlocked were last told
 -- the player of the match this spectator watches: { id =, parts = those heard, started = once their play shows }
 local spectating
 local function say(why) ui.confirm({ title = why[1], message = why[2], yes = "OK", no = false }) end
@@ -138,6 +145,16 @@ local function check()
   if chart then send({ t = "able", able = charts.has(chart.id, mine.level, chart.file) }) end
 end
 
+-- a 1v1 draws its charts among those both players have unlocked
+local function tellPool(room)
+  for _, id in ipairs(room.duel.told) do
+    if id == mp.me.id then return end
+  end
+  if now() - pooled < POOL then return end
+  pooled = now()
+  send(duel.pool())
+end
+
 -- the server gave the seat away before the connection was back: the room is joined again as it was left
 local function rejoin(room)
   join(room.id, password)
@@ -148,7 +165,7 @@ end
 function heard.room(m)
   local room, was = m.room, mp.room
   if mp.lost and not room then return rejoin(was) end
-  mp.room = room
+  mp.room, mp.heard = room, now()
   phigrospp.emit("room", room)
   if not room then
     if spectating then follow(nil) end
@@ -160,7 +177,7 @@ function heard.room(m)
   if entering == true or entering == room.id then entering = nil end
   -- a room just entered takes the screen from the friends
   if not was or was.id ~= room.id then
-    mp.chat, checked, password = {}, nil, asked
+    mp.chat, checked, password, pooled = {}, nil, asked, 0
     friends.close()
   end
   if mp.lost then
@@ -174,6 +191,7 @@ function heard.room(m)
     checked = key
     check()
   end
+  if room.duel and not mine.watching then tellPool(room) end
   -- a game that plays for the room without a match was restarted during it (the server kept its place): it gave up
   if mine.playing and not match then send({ t = "quit" }) end
   -- the play followed ended once its player doesn't play any more, their last frames came before. one that ended
@@ -198,10 +216,20 @@ end
 
 -- everyone plays the room's chart at the level and with the modifiers they picked
 function heard.start(m)
-  local mine = seat(mp.room, mp.me.id)
-  match, mp.picking = { at = now(), sent = -1, frames = 0 }, false
-  screen.refresh()
-  phigrospp.play(mp.room.chart.id, mine.level, mine.mods, m.seed)
+  local mine, chart = seat(mp.room, mp.me.id), mp.room.chart
+  local count = mp.room.duel and COUNT
+  local this = { at = now() + (count or 0), sent = -1, frames = 0, count = count }
+  match, mp.picking = this, false
+  local function go()
+    if match ~= this then return end
+    screen.refresh()
+    if not this.count then return phigrospp.play(chart.id, mine.level, mine.mods, m.seed) end
+    after(1, function()
+      this.count = this.count > 1 and this.count - 1 or nil
+      go()
+    end)
+  end
+  go()
 end
 
 function heard.chat(m)
@@ -234,6 +262,10 @@ end
 -- a song list's Play adds the chart to the room's queue instead of starting it, until the room starts it for
 -- everyone. false when rooms can't play it
 local function queue(info, level)
+  if mp.room.duel then
+    say({ "This room draws its charts", "A 1v1 plays the charts its two players pick and ban." })
+    return false
+  end
   local difficulty = level < #info.levels and info.levels[level]
   mp.picking = false
   -- a fan chart goes with its file's hash and its title, for the games that don't have it
@@ -331,6 +363,24 @@ on("song", function()
   if scores() then board.open(false) end
 end)
 
+on("pause", function()
+  if match then match.paused = true end
+end)
+
+on("resume", function()
+  if match then match.paused = false end
+end)
+
+-- a 1v1's player who leaves the app, or its pause menu open, too long gives the song up: the other waits for them. no
+-- frame runs in the background, so a gap since the last call is time away too
+local function wandered()
+  local t = os.time()
+  local gap = t - (match.seen or t)
+  match.seen = t
+  if match.paused or gap > 1 then match.away = (match.away or 0) + gap end
+  return (match.away or 0) > AWAY
+end
+
 -- what was played since the last part of the stream, which waits for the connection like the rest: a part missing
 -- would break what the others watch
 local function stream()
@@ -344,6 +394,12 @@ every(0.5, function()
     send({ t = "quit" })
     match = nil
     return screen.refresh()
+  end
+  if match and match.started and not match.done and mp.room.duel and wandered() then
+    send({ t = "quit" })
+    match = nil
+    toast(("You were away for more than %d seconds, this song counts as left"):format(AWAY))
+    return phigrospp.leave()
   end
   if not (match or spectating) or not mp.room then return end
   if match and not match.done and playing() then
@@ -390,13 +446,18 @@ end)
 -- shown: whether the room's screen has its place, in a menu while no match is played. a menu's scene is still the
 -- active one in the frame its objects die leaving it (its class is named as the scene)
 screen = require("screen")(mp, { send = send, enter = enter, join = visit, leave = leave, follow = follow, seat = seat,
-  check = check, friends = friends, shown = function()
-    return MENUS[scene()] and UE.Object.FindObjectOfType(CS[scene()]) and not match
-      and (not spectating or mp.waiting) and not friends.showing()
+  check = check, friends = friends, bracket = function(id)
+    leave()
+    tournaments.show(id)
+  end, counting = function() return match and match.count end, shown = function()
+    return MENUS[scene()] and UE.Object.FindObjectOfType(CS[scene()]) and (not match or match.count)
+      and (not spectating or mp.waiting) and not friends.showing() and not tournaments.showing()
   end })
 
 friends.rooms = screen.open -- the friends' screen goes to the rooms', which leave their place while it shows
 on("friends", function() screen.refresh() end)
+tournaments = require("tournaments")(friends, screen.refresh)
+friends.tournaments = tournaments.open
 
 on("scene", function(name)
   if name == "ChapterSelector" then ui.shortcut("users", screen.open) end

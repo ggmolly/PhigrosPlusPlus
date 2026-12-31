@@ -1,0 +1,634 @@
+-- tournaments: brackets of 1v1 matches (duel.lua), each played in a room of its own. designed by srxomoiden (the brief
+-- of github.com/srxomoiden/phigros-tournament-mod). phigros.tools keeps them and opens the matches (its
+-- server/tournaments.ts), this lists the player's own, enters and hosts them, and draws the bracket
+
+local UE = CS.UnityEngine
+local kit, json, D = phigrospp.ui, phigrospp.json, require("duel")
+local C = kit.colours
+local WHITE, DIM, FAINT, GOLD, GREEN, RED = C.white, C.dim, C.faint, C.gold, C.green, C.red
+local API = "/api/tournaments"
+local LISTED, SHOWN = 10, 4 -- seconds between two reads of the player's tournaments, and of the one shown
+local GAP = 16 -- between the buttons at the bottom right
+local COLUMN, MATCH, EVERY, HEAD = 440, { 400, 100 }, 120, 60 -- the bracket's
+local OWN = { 1, 0.84, 0.4, 0.28 } -- the player's own matches
+local CAPS, WAITS = { 4, 8, 16, 32, 64, 128 }, { 5, 10, 15, 20, 30 }
+local CARDS = { [3] = 5, [5] = 7 } -- the charts drawn for a match, by its songs
+local SEEDINGS = { rks = "By RKS", random = "Random" }
+-- why the server refused
+local REFUSED = {
+  hosting = "You already host a tournament", full = "This tournament is full", closed = "Its entries are closed",
+  few = "A tournament starts with 2 players or more", now = "No song can be replayed right now",
+  late = "The next match already began", cap = "More players than that already joined",
+  unknown = "No tournament has this code", slow = "Wait a moment before trying again",
+}
+local WON = { bye = "No opponent", absent = "Didn't show up", left = "Their opponent left", staff = "A staff decision",
+  score = "On total score", tiebreak = "On the tiebreak", acc = "On total accuracy" }
+local DECIDED = { lose = "%s made %s lose", song = "%s had a song replayed", match = "%s had the match replayed" }
+
+local function tagOf(player) return ("%s#%04d"):format(player.name, player.number) end
+
+-- how many players each round has for this many, the first round first
+local function sizes(players)
+  local list, size = { 2 }, 2
+  while size < players do
+    size = size * 2
+    table.insert(list, 1, size)
+  end
+  return list
+end
+
+-- a song's name in a column of a dialog, which doesn't cut it
+local function brief(name)
+  return utf8.len(name) > 16 and name:sub(1, utf8.offset(name, 16) - 1) .. "..." or name
+end
+
+local function minutes(ms) return ("%d min"):format(math.max(1, math.ceil(ms / 60000))) end
+
+-- friends is that mod, whose screen and the rooms' take turns with this one. changed() runs when it opens or closes
+return function(friends, changed)
+  local T = {}
+  local V = kit.view("phigrospp-tournaments")
+  local text, action, part = V.text, V.action, V.part
+  local at -- what shows: "list", "edit", "one" or "manage", nil while closed
+  local mine -- the player's tournaments, false when they can't be read
+  local id, view -- the tournament shown, and what the server last said of it
+  local me, names -- the player in it ({ id =, host =, staff =, entrant = }), and its players' names by id
+  local draft -- the settings being edited, with the id of the tournament they're of unless it's a new one
+  local swapping -- the player to swap with the next one tapped
+  local bracket -- its list, to keep where it's scrolled when it's drawn again
+  local polling -- stops the reads
+
+  local function refused(status, body)
+    local code = status >= 400 and status < 500 and json.decode(body).code
+    kit.confirm({ title = status == 0 and "phigros.tools can't be reached" or REFUSED[code]
+      or "That can't be done any more", yes = "OK", no = false })
+  end
+
+  local function ask(method, path, body, done)
+    phigrospp.signed(method, API .. path, json.encode(body), function(status, answer)
+      if status ~= 200 then return refused(status, answer) end
+      done(json.decode(answer))
+    end)
+  end
+
+  local function take(v)
+    local tag = phigrospp.tag()
+    view, names, me = v, {}, { host = tagOf(v.host) == tag }
+    for _, player in ipairs(v.staff) do me.staff = me.staff or tagOf(player) == tag end
+    for _, entrant in ipairs(v.players) do
+      names[entrant.player.id] = entrant.player.name
+      if tagOf(entrant.player) == tag then me.entrant, me.id = entrant, entrant.player.id end
+    end
+    T.refresh()
+  end
+
+  local function poll(seconds, fetch)
+    if polling then polling() end
+    polling = fetch and every(seconds, fetch)
+    if fetch then fetch() end
+  end
+
+  local function fetchMine()
+    phigrospp.signed("POST", API .. "/mine", "", function(status, body)
+      mine = status == 200 and json.decode(body)
+      T.refresh()
+    end)
+  end
+
+  -- the code of a tournament the player hosts or helps with
+  local function codeOf()
+    for _, each in ipairs(mine or {}) do
+      if each.id == id then return each.code end
+    end
+  end
+
+  local function fetchOne()
+    local wanted = id
+    phigrospp.request("GET", API .. "/" .. wanted, nil, function(status, body)
+      if id ~= wanted or at ~= "one" and at ~= "manage" then return end
+      if status == 200 then return take(json.decode(body)) end
+      if status ~= 404 then return end
+      toast("This tournament doesn't exist")
+      T.open()
+    end)
+  end
+
+  local function change(m)
+    local wanted = id
+    ask("PATCH", "/" .. wanted, m, function(v)
+      if id == wanted then take(v) end
+    end)
+  end
+
+  -- a dialog asking first
+  local function sure(title, message, yes, m)
+    if kit.confirm({ title = title, message = message, yes = yes, danger = true }) then change(m) end
+  end
+
+  local function toRoom(room) phigrospp.emit("link", "phigrospp://room/" .. room) end
+
+  -- enters with the charts unlocked, then says how many each round could draw
+  local function enter(code)
+    local pool = D.pool()
+    ask("PUT", "/join", { code = code, IN = pool.IN, AT = pool.AT }, function(v)
+      T.show(v.id)
+      take(v)
+      local lines = {}
+      for _, size in ipairs(sizes(v.cap)) do
+        lines[#lines + 1] = ("%s: %d"):format(D.round(size), me.entrant.charts[tostring(size)])
+      end
+      kit.confirm({ title = "You're in " .. v.name, yes = "OK", no = false,
+        message = "Songs you have in each round's range:\n" .. table.concat(lines, "\n") })
+    end)
+  end
+
+  local function joinWithCode()
+    local ok, code = kit.confirm({ title = "Join a tournament", input = "Code", yes = "Join",
+      message = "Type the code its host gave you." })
+    if ok and code:find("%S") then enter(code) end
+  end
+
+  -- the buttons at the bottom right, the first one at the right: { label, fn, colour }
+  local function buttons(root, list)
+    local x = V.width - V.left
+    for _, each in ipairs(list) do
+      local wide = math.max(190, 64 + #each[1] * 17)
+      x = x - wide
+      action(root, { x, 100 }, wide, each[1], each[2], each[3])
+      x = x - GAP
+    end
+  end
+
+  -- the player's tournaments -----------------------------------------------------------------------------------------
+
+  local function create()
+    local range, songs = D.settings()
+    if not range then return end
+    draft = { name = "", cap = 64, seeding = "rks", wait = 10, third = false, rounds = {} }
+    for _, size in ipairs(sizes(CAPS[#CAPS])) do
+      draft.rounds[tostring(size)] = { range = range, songs = size <= 4 and 5 or songs }
+    end
+    at = "edit"
+    T.refresh()
+  end
+
+  local function status(t)
+    if t.next then
+      return ("%s against %s"):format(D.round(t.next.size, t.next.third), t.next.against.name), GREEN
+    end
+    if t.state == "open" then return ("Entries open, %d/%d"):format(t.players, t.cap), WHITE end
+    if t.state == "seeded" then return "Bracket drawn", WHITE end
+    if t.state == "running" then return "Running", WHITE end
+    return t.winner and "Won by " .. t.winner.name or t.state == "done" and "Over" or "Cancelled", DIM
+  end
+
+  local function drawList()
+    local tag = phigrospp.tag()
+    part("top", tostring(tag), function(root)
+      V.back(root, T.close)
+      V.titles(root, { "Rooms", "Friends", "Tournaments" }, "Tournaments", function(title)
+        T.close()
+        if title == "Rooms" then friends.rooms() else friends.open() end
+      end)
+      if not tag then
+        return text(root, { V.width / 2, V.height / 2 }, 44, "Tournaments need a phigros.tools profile, turn on Sync in "
+          .. "the settings", DIM, 4, { 0.5, 0.5 }) -- MiddleCenter
+      end
+      text(root, { V.left, 62 }, 28, "1v1 and tournaments were designed by srxomoiden", DIM)
+      buttons(root, { { "Create", create }, { "Join with a code", joinWithCode, GREEN } })
+    end)
+    if not tag then return end
+    local keys = { tostring(mine) }
+    for i, t in ipairs(mine or {}) do
+      keys[i] = t.id .. t.name .. status(t)
+    end
+    part("list", table.concat(keys, "\n"), function(root)
+      V.rows(root, { bottom = 130, height = 88, items = mine or mine == false and {} or nil,
+        empty = mine and "You're in no tournament yet" or "phigros.tools can't be reached",
+        row = function(row, t, wide)
+          text(row, { 48, 44 }, 40, t.name, WHITE, 3, nil, wide * 0.5)
+          local says, colour = status(t)
+          text(row, { wide - 48, 44 }, 30, says, colour, 5, { 1, 0.5 }, wide * 0.42) -- MiddleRight
+        end,
+        tap = function(t) T.show(t.id) end })
+    end)
+  end
+
+  -- its settings -----------------------------------------------------------------------------------------------------
+
+  local function pick(title, values, icon, label)
+    local choices = {}
+    for i, value in ipairs(values) do choices[i] = { icon = icon, label = label:format(value), value = value } end
+    return kit.choose(title, choices)
+  end
+
+  local function save()
+    local body, editing = draft, draft.id
+    local function done(v)
+      draft = nil
+      T.show(v.id)
+      take(v)
+    end
+    if not editing then return ask("POST", "", body, done) end
+    body.t, body.id = "settings", nil
+    ask("PATCH", "/" .. editing, body, done)
+    body.id = editing
+  end
+
+  local function drawEdit()
+    local d = draft
+    local rows = {
+      { "Name", d.name ~= "" and d.name or "After you", function()
+        local ok, name = kit.confirm({ title = "Name the tournament", input = "Name", value = d.name, yes = "OK",
+          message = "In 32 characters at most, or leave it empty to name it after you." })
+        if ok then d.name = name end
+      end },
+      { "Players", tostring(d.cap), function() d.cap = pick("How many players at most?", CAPS, "users", "%d") or d.cap end },
+      { "Bracket", SEEDINGS[d.seeding], function() d.seeding = d.seeding == "rks" and "random" or "rks" end },
+      { "Wait for a missing player", d.wait .. " minutes", function()
+        d.wait = pick("How long to wait?", WAITS, "clock", "%d minutes") or d.wait
+      end },
+      { "Third place match", d.third and "On" or "Off", function() d.third = not d.third end },
+    }
+    for _, size in ipairs(sizes(d.cap)) do
+      local round = d.rounds[tostring(size)]
+      rows[#rows + 1] = { D.round(size), ("%s, %d songs"):format(D.text(round.range), round.songs), function()
+        local range, songs = D.settings(D.text(round.range))
+        if range then round.range, round.songs = range, songs end
+      end }
+    end
+    part("top", tostring(d.id), function(root)
+      V.back(root, function()
+        at, draft = d.id and "one" or "list", nil
+        T.refresh()
+      end)
+      text(root, { 220, V.top }, 56, d.id and "Settings" or "Create a tournament")
+      buttons(root, { { d.id and "Save" or "Create", save, GREEN } })
+    end)
+    local keys = {}
+    for i, row in ipairs(rows) do keys[i] = row[2] end
+    part("list", table.concat(keys, "\n"), function(root)
+      V.rows(root, { bottom = 130, height = 76, items = rows,
+        row = function(row, each, wide)
+          text(row, { 40, 38 }, 34, each[1])
+          text(row, { wide - 40, 38 }, 32, each[2], GOLD, 5, { 1, 0.5 }, wide * 0.5) -- MiddleRight
+        end,
+        tap = function(each)
+          each[3]()
+          T.refresh()
+        end })
+    end)
+  end
+
+  -- its players, before it starts ------------------------------------------------------------------------------------
+
+  -- the first round this player has too few songs for
+  local function short(entrant)
+    for _, size in ipairs(sizes(view.size > 0 and view.size or view.cap)) do
+      local has = entrant.charts[tostring(size)]
+      if has < CARDS[view.rounds[tostring(size)].songs] then return ("%d songs for %s"):format(has, D.round(size)) end
+    end
+  end
+
+  local function manage(entrant)
+    local player = entrant.player
+    if swapping then
+      change({ t = "swap", a = swapping, b = player.id })
+      swapping = nil
+      return
+    end
+    local choices = { { icon = "x", label = "Remove", colour = RED, value = "remove" } }
+    if me.host and player.id ~= me.id then
+      local helps = false
+      for _, each in ipairs(view.staff) do helps = helps or each.id == player.id end
+      choices[2] = { icon = "crown", label = helps and "Remove from staff" or "Make staff", colour = GOLD,
+        value = helps and "off" or "on" }
+    end
+    if me.host and view.state == "seeded" then
+      choices[#choices + 1] = { icon = "refresh-cw", label = "Swap with", value = "swap" }
+    end
+    local chosen = kit.choose(tagOf(player), choices)
+    if chosen == "remove" then
+      sure(("Remove %s?"):format(player.name), nil, "Remove", { t = "remove", player = player.id })
+    elseif chosen == "swap" then
+      swapping = player.id
+      toast("Tap the player to swap them with")
+    elseif chosen then
+      change({ t = "staff", player = player.id, on = chosen == "on" })
+    end
+  end
+
+  local function invite()
+    local code = codeOf()
+    local chosen = kit.choose("Code " .. code, { { icon = "send", label = "Share", colour = GREEN, value = "share" },
+      { icon = "refresh-cw", label = "New code", value = "code" } })
+    if chosen == "share" then
+      phigrospp.share(("Join %s in Phigros++: https://phigros.tools/tournaments/%s?code=%s"):format(view.name, id, code))
+    elseif chosen then
+      ask("PATCH", "/" .. id, { t = "code" }, fetchMine)
+    end
+  end
+
+  local function edit()
+    draft = { id = id, name = view.name, cap = view.cap, seeding = view.seeding, wait = view.wait, third = view.third,
+      rounds = {} }
+    local last
+    -- rounds of a higher cap start as the first one
+    for _, size in ipairs({ 2, 4, 8, 16, 32, 64, 128 }) do
+      last = view.rounds[tostring(size)] or last
+      draft.rounds[tostring(size)] = { range = last.range, songs = last.songs }
+    end
+    at = "edit"
+    T.refresh()
+  end
+
+  local function drawAgain()
+    local seeding = kit.choose("Draw the bracket again", { { icon = "trophy", label = "By RKS", value = "rks" },
+      { icon = "refresh-cw", label = "Random", value = "random" } })
+    if seeding then change({ t = "seed", seeding = seeding }) end
+  end
+
+  local function lobbyButtons()
+    local open, code, list = view.state == "open", codeOf(), {}
+    local function add(label, fn, colour) list[#list + 1] = { label, fn, colour } end
+    local function sends(t) return function() change({ t = t }) end end
+    if me.host and open then
+      add("Close entries", #view.players > 0 and sends("close"), #view.players > 0 and GREEN)
+      add("Settings", edit)
+    elseif me.host then
+      add("Start", sends("start"), GREEN)
+      add("Draw again", drawAgain)
+      add("Reopen entries", sends("reopen"))
+    end
+    if code and open then add("Invite", me.host and invite) end
+    if me.entrant then
+      add("Leave", function() sure(("Leave %s?"):format(view.name), nil, "Leave", { t = "leave" }) end)
+    elseif open then
+      add("Join", code and function() enter(code) end or joinWithCode, not me.host and GREEN)
+    end
+    if me.host then
+      add("Cancel", function()
+        sure(("Cancel %s?"):format(view.name), "It ends for all its players.", "End it", { t = "cancel" })
+      end)
+    end
+    return list
+  end
+
+  local function drawLobby()
+    local helps, code = me.host or me.staff, codeOf()
+    local keys = { view.state, tostring(code) }
+    for i, each in ipairs(view.players) do
+      keys[i + 2] = ("%s %s %s %s"):format(each.player.id, each.seed, each.rks, short(each) or "")
+    end
+    part("actions", ("%s %s %s %s"):format(view.state, code, me.entrant ~= nil, #view.players > 0), function(root)
+      if code then text(root, { V.left, 62 }, 32, "Code " .. code, GOLD) end
+      buttons(root, lobbyButtons())
+    end)
+    part("list", table.concat(keys, "\n"), function(root)
+      V.rows(root, { bottom = 130, height = 80, items = view.players, empty = "Nobody joined yet",
+        row = function(row, each, wide)
+          text(row, { 40, 40 }, 34, each.seed and tostring(each.seed) or "-", DIM)
+          V.player(row, { 110, 40 }, 56, each.player, each == me.entrant and GOLD or WHITE)
+          text(row, { wide - 40, 40 }, 32, ("%.2f"):format(each.rks), WHITE, 5, { 1, 0.5 }) -- MiddleRight
+          local lacks = (helps or each == me.entrant) and short(each)
+          if lacks then text(row, { wide - 180, 40 }, 26, lacks, RED, 5, { 1, 0.5 }) end
+        end,
+        tap = helps and manage or nil })
+    end)
+  end
+
+  -- the bracket ------------------------------------------------------------------------------------------------------
+
+  local function sizeOf(m) return math.floor(view.size / 2 ^ (m.round - 1)) end
+
+  local function result(m)
+    local cells = { "", names[m.a], names[m.b] }
+    for _, round in ipairs(m.result and m.result.rounds or {}) do
+      local s = song(round.song .. ".0") or song(round.song)
+      cells[#cells + 1] = brief(s and s.name or round.song)
+      for _, player in ipairs({ m.a, m.b }) do
+        local play = round.plays[player]
+        cells[#cells + 1] = play and (play.zero and "left" or ("%.2f%%"):format(play.accuracy)) or "-"
+      end
+    end
+    if m.result then
+      cells[#cells + 1] = "Total"
+      for _, player in ipairs({ m.a, m.b }) do cells[#cells + 1] = ("%.2f%%"):format(m.result.totals[player]) end
+    end
+    local lines = { WON[m.why] }
+    for _, each in ipairs(view.decisions) do
+      if each.round == m.round and each.slot == m.slot then
+        lines[#lines + 1] = DECIDED[each.what]:format(each.by.name, each.player and each.player.name)
+          .. os.date(", %H:%M", math.floor(each.at / 1000))
+      end
+    end
+    kit.confirm({ title = names[m.winner] .. " wins", message = table.concat(lines, "\n"), yes = "OK", no = false,
+      grid = { columns = 3, height = 56, cells = cells } })
+  end
+
+  -- what a match may be asked: watched or joined, its result, given up, and what its staff decides
+  local function tapped(m)
+    if not (m.a and m.b) then return end
+    local on, plays = m.state == "open" or m.state == "live", me.id == m.a or me.id == m.b
+    local choices = {}
+    local function add(icon, label, colour, value)
+      choices[#choices + 1] = { icon = icon, label = label, colour = colour, value = value }
+    end
+    local function loses(player, title, message)
+      return function() sure(title, message, "Yes", { t = "lose", round = m.round, slot = m.slot, player = player }) end
+    end
+    local function replays(what) return function() change({ t = "replay", round = m.round, slot = m.slot, what = what }) end end
+    if on then add(plays and "play" or "eye", plays and "Join" or "Watch", GREEN, function() toRoom(m.room) end) end
+    if m.winner then add("trophy", "Result", GOLD, function() result(m) end) end
+    if on and plays then add("x", "Give up", RED, loses(me.id, "Give up this match?", "Your opponent wins it.")) end
+    if (me.host or me.staff) and not plays and view.state ~= "cancelled" and m.state ~= "pending" then
+      for _, player in ipairs({ m.a, m.b }) do
+        if player ~= m.winner or #choices > 0 then
+          add("x", ("Make %s lose"):format(names[player]), RED, loses(player, ("Make %s lose?"):format(names[player])))
+        end
+      end
+      if m.state == "live" then add("refresh-cw", "Replay the song", WHITE, replays("song")) end
+      if m.state ~= "open" then add("refresh-cw", "Replay the match", WHITE, replays("match")) end
+    end
+    if #choices < 2 then return choices[1] and choices[1].value() end
+    local chosen = kit.choose(("%s against %s"):format(names[m.a], names[m.b]), choices)
+    if chosen then chosen() end
+  end
+
+  local function drawMatch(rows, m, down)
+    local on = m.state == "open" or m.state == "live"
+    local own = me.id and (m.a == me.id or m.b == me.id)
+    local shape = kit.bar(rows, "phigrospp-tournaments-match", { (m.round - 1) * COLUMN + 30, -down }, MATCH, own and OWN or FAINT)
+    V.tappable(shape, function() tapped(m) end)
+    for i, player in ipairs({ m.a or false, m.b or false }) do
+      local y = MATCH[2] - 26 - (i - 1) * 48
+      local says = player and names[player] or m.state == "done" and "-" or ""
+      text(shape.transform, { 28 - (i - 1) * 8, y }, 28, says, (not m.winner or m.winner == player) and WHITE or DIM, 3, nil, 230)
+      if player and m.result then
+        text(shape.transform, { MATCH[1] - 18 - (i - 1) * 8, y }, 26, ("%.2f%%"):format(m.result.totals[player]),
+          (not m.winner or m.winner == player) and WHITE or DIM, 5, { 1, 0.5 }) -- MiddleRight
+      end
+    end
+    if on then text(shape.transform, { MATCH[1] - 26, MATCH[2] / 2 }, 26, "Live", GREEN, 5, { 1, 0.5 }) end
+  end
+
+  local function drawBracket()
+    local keys, playing = { tostring(me.id) }, nil
+    for i, m in ipairs(view.matches) do
+      keys[i + 1] = ("%s %s %s %s %s"):format(m.a, m.b, m.state, m.winner, m.ended)
+      local own = me.id and (m.a == me.id or m.b == me.id)
+      if own and (m.state == "open" or m.state == "live") then playing = m.room end
+    end
+    local helps = (me.host or me.staff) and view.state == "running"
+    part("actions", ("%s %s"):format(playing, helps), function(root)
+      local list = {}
+      if playing then list[1] = { "Join your match", function() toRoom(playing) end, GREEN } end
+      if helps then
+        list[#list + 1] = { "Manage", function()
+          at = "manage"
+          T.refresh()
+        end }
+      end
+      if me.host and view.state == "running" then
+        list[#list + 1] = { "Cancel", function()
+          sure(("Cancel %s?"):format(view.name), "Its matches stop and it ends for all its players.", "End it",
+            { t = "cancel" })
+        end }
+      end
+      buttons(root, list)
+    end)
+    part("list", table.concat(keys, "\n"), function(root)
+      local place = bracket and il2cpp.alive(bracket.content) and bracket.content.anchoredPosition
+      local x, y = place and place.x or 0, place and place.y or 0
+      local size = { V.width - 2 * V.left, V.top - 84 - 130 }
+      bracket = kit.list(root, "phigrospp-tournaments-bracket", { V.left, 130 }, size)
+      bracket.transform:GetComponent(UE.UI.ScrollRect).horizontal = true
+      local wide = 0
+      for i, players in ipairs(sizes(view.size)) do
+        text(bracket.rows, { (i - 1) * COLUMN + 24, -HEAD / 2 }, 32, D.round(players), GOLD)
+        wide = i * COLUMN
+      end
+      local high = 0
+      for _, m in ipairs(view.matches) do
+        local down = HEAD + ((m.third and 0 or m.slot) + 0.5) * EVERY * 2 ^ (m.round - 1) - MATCH[2] / 2
+        if m.third then
+          down = down + MATCH[2] + HEAD
+          text(bracket.rows, { (m.round - 1) * COLUMN + 24, -down + HEAD / 2 }, 28, D.round(2, true), DIM)
+        end
+        drawMatch(bracket.rows, m, down)
+        high = math.max(high, down + MATCH[2] + 20)
+      end
+      bracket.content.sizeDelta, bracket.content.anchoredPosition = { math.max(0, wide - size[1]), high }, { x, y }
+    end)
+  end
+
+  -- the matches being played, those that need someone first
+  local function drawManage()
+    local list, keys = {}, {}
+    for _, m in ipairs(view.matches) do
+      local live = m.live
+      if live then
+        local here, says, rank = {}, D.round(sizeOf(m), m.third), 3
+        for _, player in ipairs(live.here) do here[player] = true end
+        local missing = not here[m.a] and m.a or not here[m.b] and m.b
+        if missing then
+          rank, says = 1, "Waiting for " .. names[missing] .. (live.left and ", " .. minutes(live.left) .. " left" or "")
+        elseif live.phase == "settling" then
+          rank, says = 2, "A player left the song"
+        elseif m.state == "open" then
+          says = says .. ", getting ready"
+        end
+        list[#list + 1] = { m = m, rank = rank, says = says }
+      end
+    end
+    table.sort(list, function(a, b)
+      if a.rank ~= b.rank then return a.rank < b.rank end
+      if a.m.round ~= b.m.round then return a.m.round < b.m.round end
+      return a.m.slot < b.m.slot
+    end)
+    for i, each in ipairs(list) do keys[i] = ("%s %s %s"):format(each.m.room, each.m.state, each.says) end
+    part("actions", "", function() end)
+    part("list", "manage" .. table.concat(keys, "\n"), function(root)
+      V.rows(root, { height = 88, items = list, empty = "No match is being played",
+        row = function(row, each, wide)
+          text(row, { 40, 44 }, 34, ("%s against %s"):format(names[each.m.a], names[each.m.b]), WHITE, 3, nil, wide * 0.5)
+          text(row, { wide - 40, 44 }, 28, each.says, each.rank < 3 and GOLD or DIM, 5, { 1, 0.5 }, wide * 0.42)
+        end,
+        tap = function(each) tapped(each.m) end })
+    end)
+  end
+
+  local STATES = { open = "Entries open", seeded = "Bracket drawn", running = "Running", done = "Over", cancelled = "Cancelled" }
+
+  local function drawOne()
+    if not view then
+      part("top", "", function(root) V.back(root, T.open) end)
+      return part("list", "", function(root) V.rows(root, { height = 88 }) end)
+    end
+    local under = ("%s · %d/%d players · %s · %d minutes to show up"):format(STATES[view.state], #view.players, view.cap,
+      SEEDINGS[view.seeding], view.wait)
+    part("top", ("%s %s %s"):format(at, view.name, under), function(root)
+      V.back(root, function()
+        if at == "one" then return T.open() end
+        at = "one"
+        T.refresh()
+      end)
+      text(root, { 220, V.top + 14 }, 48, view.name)
+      text(root, { 220, V.top - 38 }, 26, under, DIM)
+    end)
+    if at == "manage" then return drawManage() end
+    if view.started then drawBracket() else drawLobby() end
+  end
+
+  -- the screen -------------------------------------------------------------------------------------------------------
+
+  function T.refresh()
+    if not at then return V.hide() end
+    -- the lobby and the bracket are two panels, one after the other
+    V.show(at == "one" and view and view.started and "bracket" or at)
+    if at == "list" then drawList() elseif at == "edit" then drawEdit() else drawOne() end
+  end
+
+  function T.showing() return at ~= nil end
+
+  function T.open()
+    at, id, view = "list", nil, nil
+    friends.close()
+    changed()
+    if phigrospp.tag() then poll(LISTED, fetchMine) end
+    T.refresh()
+  end
+
+  function T.show(wanted)
+    if id ~= wanted then id, view, bracket, swapping = wanted, nil, nil, nil end
+    at = "one"
+    friends.close()
+    changed()
+    if phigrospp.tag() then fetchMine() end
+    poll(SHOWN, fetchOne)
+    T.refresh()
+  end
+
+  function T.close()
+    if not at then return end
+    poll()
+    at, id, view, draft = nil, nil, nil, nil
+    changed()
+    T.refresh()
+  end
+
+  -- a link opens a tournament, and enters it first with its code (phigrospp://tournament/<id>/<code>)
+  on("link", function(url)
+    local wanted, code = url:match("^phigrospp://tournament/(%w+)/?(%w*)")
+    if not wanted then return end
+    T.show(wanted:upper())
+    if code ~= "" then enter(code) end
+  end)
+
+  on("scene", T.close)
+  on("room", function(room)
+    if room then T.close() end
+  end)
+
+  return T
+end

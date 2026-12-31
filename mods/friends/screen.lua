@@ -71,9 +71,9 @@ return function(F)
     else
       part("top", tostring(tag), function(root)
         V.back(root, S.close)
-        V.titles(root, { "Rooms", "Friends" }, "Friends", function()
+        V.titles(root, { "Rooms", "Friends", "Tournaments" }, "Friends", function(title)
           S.close()
-          F.rooms()
+          if title == "Rooms" then F.rooms() else F.tournaments() end
         end)
         if not tag then
           return text(root, { width / 2, V.height / 2 }, 44, "Friends need a phigros.tools profile, turn on Sync in "
