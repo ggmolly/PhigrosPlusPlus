@@ -21,10 +21,25 @@ hide(" ", { 0xa0 }, { 0x115f, 0x1160 }, { 0x2000, 0x200a }, { 0x202f }, { 0x205f
 hide("'", { 0x22 }, { 0x201c, 0x201f }, { 0xff02 }, { 0x2033, 0x2036 }, { 0x275d, 0x275e }, { 0x301d, 0x301f }, { 0x2ba }, { 0x2dd },
   { 0x2ee }, { 0x5f4 })
 
--- what a mod.json asks: { id =, why = } each, an id being "links" or "network:<host>". raises what's wrong with it
+-- why a mod needing a version of Phigros++ (nil when it says none) can't run on this one, nil when it can. a beta of a
+-- version has what the version has
+function samuelle.outdated(needs)
+  local number = phigrospp.versionNumber
+  if not needs or number(phigrospp.version:match("^[%d.]+")) >= number(needs) then return nil end
+  return ("it needs Phigros++ %s, update Phigros++ first"):format(needs)
+end
+
+-- what a mod.json asks: { id =, why = } each, an id being "links" or "network:<host>". raises what's wrong with it, or
+-- when it needs a newer Phigros++
 function samuelle.asks(manifest)
   local asks = {}
-  for name, asked in pairs(manifest and phigrospp.json.decode(manifest).permissions or {}) do
+  manifest = manifest and phigrospp.json.decode(manifest) or {}
+  if manifest.needs and not tostring(manifest.needs):find("^%d+%.%d+%.%d+$") then
+    error("its mod.json needs an unusable version of Phigros++", 0)
+  end
+  local old = samuelle.outdated(manifest.needs)
+  if old then error(old, 0) end
+  for name, asked in pairs(manifest.permissions or {}) do
     local why = type(asked.why) == "string" and utf8.len(asked.why) and asked.why or ""
     why = why:gsub("[%c<>]", " "):gsub(utf8.charpattern, HIDDEN):gsub(" +", " "):match("^ ?(.-) ?$")
     name = tostring(name):gsub("[^%w_-]", "?")

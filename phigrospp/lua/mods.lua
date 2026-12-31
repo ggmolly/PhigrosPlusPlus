@@ -9,12 +9,13 @@ local DIR = phigrospp.root .. "/installed"
 local INDEX, REGISTRY, STAGING = DIR .. "/.index", DIR .. "/.registry", DIR .. "/.new"
 local TRASH, STARTS = DIR .. "/.old", DIR .. "/.starts"
 local GRANTED = DIR .. "/.granted" -- "<repo> <permission>" lines, what the player let each mod do (samuelle/permissions.lua)
-local LISTING, LATEST = DIR .. "/.listing", DIR .. "/.latest"
+local LISTING, LATEST = DIR .. "/.listing", DIR .. "/.releases"
 local FRESH = 300 -- seconds phigros.tools' answer is kept for before it's asked again
 -- signs the registry of the catalog's reviewed releases and their authors' keys (scripts/registry.sh), never the release key
 local CATALOG_KEY = phigrospp.unhex("98a336735cc2490bd43ac42080c0e360e6dc8ab23c6a189cae9c5c0f97e6b5d1")
 local REGISTRY_DOMAIN, MOD_DOMAIN = "phigros++ mods v1\0", "phigros++ mod v1\0" -- a signature is only good for one use
 local ASSET_CAP, UNPACKED_CAP, FILES_CAP = 32 << 20, 64 << 20, 512
+local NEEDS = '"needs"%s*:%s*"(%d+%.%d+%.%d+)"' -- in a mod.json
 
 -- installed[repo] ("owner/name" in lowercase) = { repo =, version = its tag, file = "mod.zip" or "mod.lua", size = on
 -- the device, key = the hex key its release was signed with, enabled =, error = why it didn't load, granted =
@@ -42,11 +43,13 @@ for line in stored(GRANTED) do
   if mods.installed[repo] then mods.installed[repo].granted[id] = true end
 end
 
--- the latest release github gave for a repo and when: { time =, release = }, kept in a file as a reload forgets
+-- the latest release github gave for a repo and when: { time =, release = }, kept in a file as a reload forgets. what
+-- the release needs ends its line, when it says so
 local asked = {}
 for line in stored(LATEST) do
-  local repo, time, version, file, size = line:match("^(%S+) (%d+) (%S+) (%S+) (%d+)$")
-  asked[repo] = { time = tonumber(time), release = { repo = repo, version = version, file = file, size = tonumber(size) } }
+  local repo, time, version, file, size, needs = line:match("^(%S+) (%d+) (%S+) (%S+) (%d+) (%S*)$")
+  asked[repo] = { time = tonumber(time), release = { repo = repo, version = version, file = file, size = tonumber(size),
+    needs = needs ~= "" and needs or nil } }
 end
 
 -- where a mod's files are
@@ -67,7 +70,8 @@ local function save()
   phigrospp.write(GRANTED, table.concat(lines))
   lines = {}
   for repo, a in pairs(asked) do
-    lines[#lines + 1] = ("%s %d %s %s %d\n"):format(repo, a.time, a.release.version, a.release.file, a.release.size)
+    lines[#lines + 1] = ("%s %d %s %s %d %s\n"):format(repo, a.time, a.release.version, a.release.file, a.release.size,
+      a.release.needs or "")
   end
   table.sort(lines)
   phigrospp.write(LATEST, table.concat(lines))
@@ -107,15 +111,23 @@ local function accept(text, signature)
   return true
 end
 
--- phigros.tools' listing isn't trusted: only what it says of the registry's releases is kept
+-- phigros.tools' listing isn't trusted: only what it says of the registry's releases is kept. the mods needing a version
+-- of Phigros++ are apart, where the games before 1.14.0, which would install them, don't look
 local function list(body)
+  local listing = phigrospp.json.decode(body)
   mods.catalog = {}
-  for _, mod in ipairs(phigrospp.json.decode(body).mods) do
-    local reviewed = mods.registry.listed[mod.repo]
-    if reviewed and reviewed.version == mod.version then
-      mods.catalog[#mods.catalog + 1], mods.catalog[mod.repo] = mod, mod
+  for _, part in ipairs({ listing.mods, listing.needing or {} }) do
+    for _, mod in ipairs(part) do
+      local reviewed = mods.registry.listed[mod.repo]
+      if reviewed and reviewed.version == mod.version then
+        mods.catalog[#mods.catalog + 1], mods.catalog[mod.repo] = mod, mod
+      end
     end
   end
+  table.sort(mods.catalog, function(a, b)
+    if a.stars ~= b.stars then return a.stars > b.stars end
+    return a.repo < b.repo
+  end)
 end
 
 -- both are kept, so the catalog shows offline and after a reload. the listing's file starts with when it was asked
@@ -325,9 +337,14 @@ function mods.latest(repo, done, age)
     local file = sizes["mod.zip"] and "mod.zip" or sizes["mod.lua"] and "mod.lua"
     if not file then return done(nil, "its latest release has no mod.zip or mod.lua") end
     if not answer.tag_name:find("^[%w._+-]+$") then return done(nil, "its latest release has an unusable tag") end
-    asked[repo] = { time = os.time(), release = { repo = repo, version = answer.tag_name, file = file, size = sizes[file] } }
-    save()
-    done(asked[repo].release)
+    local release = { repo = repo, version = answer.tag_name, file = file, size = sizes[file] }
+    phigrospp.fetch("GET", ("https://raw.githubusercontent.com/%s/%s/mod.json"):format(repo, release.version), nil,
+      function(code, manifest)
+        release.needs = code == 200 and manifest:match(NEEDS) or nil
+        asked[repo] = { time = os.time(), release = release }
+        save()
+        done(release)
+      end)
   end)
 end
 
@@ -393,14 +410,18 @@ local function builtin(name)
   return phigrospp.bundle["mods/" .. name .. ".lua"] or phigrospp.bundle["mods/" .. name .. "/init.lua"]
 end
 
+-- what the mod.json of a mod's folder asks, see samuelle.asks
+local function asks(dir)
+  local manifest = dir .. "mod.json"
+  return phigrospp.samuelle.asks(IO.File.Exists(manifest) and phigrospp.read(manifest) or nil)
+end
+
 -- a mod of mods/, sandboxed as it will be once installed. who puts one there by hand grants what it asks
 local function runLocal(name)
   local root = phigrospp.root .. "/mods/"
   local alone, dir = IO.File.Exists(root .. name .. ".lua"), root .. name .. "/"
-  local manifest, granted = not alone and dir .. "mod.json", {}
-  for _, ask in ipairs(phigrospp.samuelle.asks(manifest and IO.File.Exists(manifest) and phigrospp.read(manifest) or nil)) do
-    granted[ask.id] = true
-  end
+  local granted = {}
+  for _, ask in ipairs(alone and {} or asks(dir)) do granted[ask.id] = true end
   local file = alone and root .. name .. ".lua" or dir .. "init.lua"
   return assert(phigrospp.samuelle.load(".mods/" .. name, dir, file, granted))(name, file)
 end
@@ -447,8 +468,9 @@ function mods.start()
   table.sort(repos)
   for _, repo in ipairs(repos) do
     local dir, name = mods.folder(repo), repo:match("[^/]+$")
-    local why
-    local ok = xpcall(function()
+    -- its mod.json was fine once installed, but Phigros++ can go back to an older version
+    local current, why = pcall(asks, dir)
+    local ok = current and xpcall(function()
       -- settings are kept under the repository's name, which would open those of ours
       if name == "core" or builtin(name) then error("a mod of Phigros++ itself has its name", 0) end
       assert(phigrospp.samuelle.load(repo, dir, dir .. "init.lua", mods.installed[repo].granted))()

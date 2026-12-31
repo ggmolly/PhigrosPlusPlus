@@ -9,7 +9,8 @@ import os from "node:os";
 import path from "node:path";
 
 const ROOT = "/sdcard/Android/data/sh.molly.phigrosplusplus/files/phigros++";
-const API = "https://github.com/ggmolly/PhigrosPlusPlus/releases/latest/download/api.lua";
+const LATEST = "https://github.com/ggmolly/PhigrosPlusPlus/releases/latest";
+const API = `${LATEST}/download/api.lua`;
 const SCRIPT = "https://raw.githubusercontent.com/ggmolly/PhigrosPlusPlus/main/scripts/mod.mjs";
 const USAGE = `usage:
   mod.mjs new <name>                         a mod's folder, ready for git, its editor and its releases
@@ -42,9 +43,11 @@ async function types(dir) {
   fs.writeFileSync(path.join(dir, ".phigrospp/api.lua"), await response.text());
 }
 
-function scaffold(name) {
+async function scaffold(name) {
   if (!name) fail(USAGE);
   if (fs.existsSync(name)) fail(`${name} already exists`);
+  const latest = await fetch(LATEST, { method: "HEAD" }); // goes to releases/tag/v<version>
+  if (!latest.ok) fail(`${LATEST}: ${latest.status}`);
   const files = {
     "init.lua": `local loud = setting("Say hello", true, { tab = "${name}" })
 
@@ -58,6 +61,7 @@ What your mod does, in a sentence or two: the catalog shows this as its descript
 
 ![](preview.gif)
 `,
+    "mod.json": `{ "needs": "${path.basename(latest.url).slice(1)}" }\n`,
     ".luarc.json": `{ "runtime.version": "Lua 5.4", "workspace.library": [".phigrospp"] }\n`,
     ".gitignore": ".phigrospp/\nmod.zip*\n",
     ".github/workflows/release.yml": `# a release of the mod for each tag pushed, signed with the MOD_KEY secret (node mod.mjs keygen)
