@@ -3,8 +3,11 @@
 import { openAsBlob, readFileSync } from "node:fs";
 import { hookable } from "./ipa.ts";
 
+// never hooked, only named as if they were: the Stats button's label, and a class typeof() takes
+const NAMESAKES = ["Setting$$Stats", "UnityEngine.Transform$$.ctor"];
+
 const [ipa, pack, older] = process.argv.slice(2);
 const game = await openAsBlob(ipa);
-const had = new Set(await hookable(game, new Uint8Array(readFileSync(older).subarray(64))));
+const had = new Set([...NAMESAKES, ...(await hookable(game, new Uint8Array(readFileSync(older).subarray(64))))]);
 for (const method of await hookable(game, new Uint8Array(readFileSync(pack))))
   if (!had.has(method)) console.log(method);
