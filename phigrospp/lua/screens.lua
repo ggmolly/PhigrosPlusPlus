@@ -83,6 +83,124 @@ function kit.checkbox(parent, name, font, pos, size, label, checked, fn)
   return tick, wide + size * 1.7
 end
 
+local THUMB, TRACK, REACH = { 18, 52 }, 8, 80 -- REACH: how high the track takes fingers
+local BUTTON, VALUE, OVER = 60, 120, 90 -- the - and + of a value, the room between them, and their middle over the track
+
+-- a track with a thumb per value, so two of them are a range (api.lua has the options). pos is its bottom left corner
+function kit.slider(parent, name, font, pos, width, options)
+  local min, max, step, colour = options.min, options.max, options.step or 1, options.colour or WHITE
+  local values, thumbs, labels = table.move(options.values, 1, #options.values, 1, {}), {}, {}
+  local root = kit.group(parent, name)
+  root.anchoredPosition = pos
+  local middle, long = REACH / 2, width - THUMB[1]
+  kit.rect(root, name .. "-track", { 0, middle }, { width, TRACK }, { 1, 1, 1, 0.15 })
+  local fill = kit.rect(root, name .. "-fill", { 0, middle }, { 0, TRACK }, colour)
+
+  local function draw()
+    local x = {}
+    for i, value in ipairs(values) do
+      x[i] = THUMB[1] / 2 + (value - min) / (max - min) * long
+      local thumb, label = thumbs[i].transform, labels[i]
+      thumb.anchoredPosition = { x[i], middle }
+      if label then label.text = options.text(value) end
+    end
+    local from = #x > 1 and x[1] or 0 -- one value fills from the start, several between them
+    fill.transform.anchoredPosition, fill.transform.sizeDelta = { from, middle }, { x[#x] - from, TRACK }
+  end
+
+  local function move(i, value)
+    value = math.max(values[i - 1] or min, math.min(values[i + 1] or max, value))
+    if value == values[i] then return end
+    values[i] = value
+    draw()
+    options.change(table.unpack(values))
+  end
+
+  local wide = 2 * BUTTON + VALUE
+  for i = 1, #values do
+    thumbs[i] = kit.rect(root, name .. "-thumb", { 0, middle }, THUMB, colour, { 0.5, 0.5 })
+    if options.text then
+      local left = #values > 1 and (i - 1) * (width - wide) / (#values - 1) or (width - wide) / 2
+      local y = middle + OVER
+      labels[i] = kit.text(root, name .. "-value", font, { left + wide / 2, y }, { 0, 0 }, 40, 4, { 0.5, 0.5 })
+      for sign, x in pairs({ [-1] = left, [1] = left + BUTTON + VALUE }) do
+        local plate = kit.rect(root, name .. "-step", { x, y }, { BUTTON, BUTTON }, FAINT)
+        kit.rect(plate.transform, name .. "-icon", { BUTTON / 2, BUTTON / 2 }, { 32, 32 }, WHITE, { 0.5, 0.5 }).sprite =
+          kit.icon(sign < 0 and "minus" or "plus")
+        kit.tappable(plate, function() move(i, values[i] + sign * step) end)
+      end
+    end
+  end
+  draw()
+
+  local list = root:GetComponentInParent(CS.UnityEngine.UI.ScrollRect, true) -- stays still under a drag, when it's in one
+  local finger, held -- the finger dragging, and the thumb it holds
+  local function drag(x, _, id)
+    if id ~= finger then return end
+    local value = min + math.floor((x - THUMB[1] / 2) / long * (max - min) / step + 0.5) * step
+    if not held then
+      local nearest = math.huge
+      for i, at in ipairs(values) do
+        local away = math.abs(value - at)
+        if away < nearest or away == nearest and value > at then nearest, held = away, i end
+      end
+      -- thumbs on each other: the way the finger goes will say which one it holds
+      if value == values[held] and value == values[held + 1] then held = nil end
+    end
+    if held then move(held, value) end
+  end
+  kit.touch(kit.rect(root, name .. "-area", { 0, middle }, { width, REACH }, { 0, 0, 0, 0 }), {
+    began = function(x, y, id)
+      if finger then return end
+      finger, held = id, nil
+      if list then list.enabled = false end
+      drag(x, y, id)
+    end,
+    moved = drag,
+    ended = function(_, _, id)
+      if id ~= finger then return end
+      finger = nil
+      if list then list.enabled = true end
+    end,
+  })
+  return { height = options.text and middle + OVER + BUTTON / 2 or REACH, set = function(...)
+    values = { ... }
+    draw()
+  end }
+end
+
+-- slanted plates side by side filling size, the one picked lit: options.choices are { label =, value = }, and
+-- options.change(value) runs as another is tapped. pos is its bottom left corner. returns what picks a value from code
+function kit.segments(parent, name, font, pos, size, options)
+  local count, colour, high = #options.choices, options.colour or WHITE, size[2]
+  local lean, between = high * CS.SettingItemsManager.InverseSlope, 16
+  local wide = (size[1] - lean - (count - 1) * between) / count
+  local picked, plates = options.value, {}
+
+  local function pick(value)
+    picked = value
+    for i, choice in ipairs(options.choices) do
+      local plate, lit = plates[i], choice.value == value
+      plate.shape.color, plate.label.color = lit and colour or FAINT, lit and DARK or WHITE
+    end
+  end
+
+  for i, choice in ipairs(options.choices) do
+    local shape = kit.bar(parent, name, { pos[1] + lean + (i - 1) * (wide + between), pos[2] + high }, { wide, high }, FAINT)
+    local label = kit.text(shape.transform, name .. "-label", font, { (wide - lean) / 2, high / 2 }, { 0, 0 },
+      options.size or 32, 4, { 0.5, 0.5 }) -- MiddleCenter
+    label.text = choice.label
+    plates[i] = { shape = shape, label = label }
+    kit.tappable(shape, function()
+      if choice.value == picked then return end
+      pick(choice.value)
+      options.change(choice.value)
+    end)
+  end
+  pick(picked)
+  return pick
+end
+
 -- a popup of tiles to pick one of, each { icon = one of kit.icon's, label =, colour =, value = }: called like confirm,
 -- it returns the value of the tile tapped, nothing when the player backs out. outside of a coroutine, done(value)
 -- gets it

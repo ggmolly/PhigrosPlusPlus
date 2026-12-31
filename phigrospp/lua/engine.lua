@@ -355,16 +355,17 @@ on("update", function()
   if #areas == 0 or touchCount() == 0 then return end
   live(areas, keep)
   if #areas == 0 then return end
-  local all, busy = UE.Input.touches, il2cpp.alive(phigrospp.ui.dialog)
+  local all, dialog = UE.Input.touches, il2cpp.alive(phigrospp.ui.dialog) and phigrospp.ui.dialog.transform
   for i = 0, #all - 1 do
     local touch = all[i]
     local id, phase, px, py = touch.m_FingerId, touch.m_Phase, touch.m_Position.x, touch.m_Position.y
     if phase == 0 then -- Began
       fingers[id] = nil
-      for a = busy and 0 or #areas, 1, -1 do
+      for a = #areas, 1, -1 do
         local area = areas[a]
         local x, y, hit = inside(area.transform, px, py)
-        if hit and area.transform.gameObject.activeInHierarchy and not phigrospp.ui.toasted(px, py) then
+        if hit and area.transform.gameObject.activeInHierarchy and not phigrospp.ui.toasted(px, py)
+          and (not dialog or area.transform:IsChildOf(dialog)) then
           fingers[id] = area
           if area.on.began then resume(coroutine.create(area.on.began), x, y, id) end
           break
@@ -701,7 +702,9 @@ phigrospp.ui = {
   -- { icon = a Sprite, label =, colour =, tap = what a tap runs, on = whether it's lit and note = the text under
   -- its label, both functions asked every frame } in rows grid.height high, grid.about = a function asked every frame
   -- for the card under the grid { icon =, colour =, label =, note =, text = } (no = false only, it's where no would
-  -- be), input = a text box's placeholder, its text returned after the choice (value = its text to start from),
+  -- be), body = a function(root, font, width) drawing pieces between the message and the grid, up from root's bottom
+  -- left, and returning how high they are,
+  -- input = a text box's placeholder, its text returned after the choice (value = its text to start from),
   -- progress = a function returning how much is done (0 to 1) and the message, a bar redrawn every frame }. called
   -- from a coroutine (a button's function is one), it waits for the loading screen and a dialog with a progress to go
   -- and returns whether yes was picked. called from anywhere else, it waits for a menu without another dialog, then
@@ -762,6 +765,13 @@ phigrospp.ui = {
     message.text, message.horizontalOverflow = options.message, 0 -- Wrap
     -- without a message its line is only kept for the one a progress bar writes
     local height = (options.message or options.progress) and math.max(LINE, message.preferredHeight) or 0
+    local body, under
+    if options.body then
+      message.alignment = 0 -- UpperLeft
+      body = phigrospp.ui.group(subtitle, "phigrospp-dialog-body")
+      height = height + GAP + options.body(body, message.font, subtitle.rect.m_Width - 150)
+      under = height
+    end
     if options.grid then
       local cells, columns, high = options.grid.cells, options.grid.columns, options.grid.height or ROW
       local rows, width = math.ceil(#cells / columns), subtitle.rect.m_Width / columns
@@ -817,6 +827,7 @@ phigrospp.ui = {
       end
       height = height + GAP + BAR
     end
+    if body then body.anchoredPosition = { 0, height - under } end
     subtitle.sizeDelta = { subtitle.sizeDelta.x, height }
     panel.sizeDelta = { panel.sizeDelta.x, AROUND + height }
     local function answered(answer) dialog.close(answer, field and field.text) end

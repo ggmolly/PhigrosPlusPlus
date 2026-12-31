@@ -64,7 +64,7 @@ local PHIGROSPP = "asset base64 busy counts drawn feature find frameRate game ap
   .. "targetFrameRate texture thermal time unbase64 unhex unlocked version viewport wait webp zoom"
 local UI = "againButton ask avatar bar barButton carousel checkbox chip clone colour colours cover danger fit field group header "
   .. "HEADER hud icon list menuFont overlay page paging panel place player rect resultButton roles rows scoreFont screen "
-  .. "shortcut sideButton slide spinner switch tappable text toasted touch view"
+  .. "segments shortcut sideButton slide slider spinner switch tappable text toasted touch view"
 local REPLAY = "action bests button chunk feed follow list marks takeover"
 local CHARTS = "getter has manifest music private source"
 local MODIFIERS = "fits lanes list multiplier names pick play random ranked strip total"

@@ -462,6 +462,7 @@ Pages over the song list are made of copies of its own parts, so they look and m
 ---@field no? string|false # false leaves only yes
 ---@field danger? boolean # makes yes red
 ---@field grid? { cells: (string|ConfirmTile)[], columns: integer, height: number, about: (fun(): ConfirmAbout)? } # aligned columns, one is centered. about, asked every frame, is drawn under them where no would be (no = false)
+---@field body? fun(root: Unity, font: Unity, width: number): number # draws pieces of your own between the message and the grid, from `root`'s bottom left, and returns how high they are
 ---@field input? string # a text box's placeholder: its text is returned second
 ---@field value? string # the text box's text to start from
 ---@field lines? boolean # the keyboard's enter starts a line instead of answering yes
@@ -1400,6 +1401,60 @@ function ui.spinner(parent, name, pos, size, colour) end
 ---@return fun(on: boolean) tick
 ---@return number width
 function ui.checkbox(parent, name, font, pos, size, label, checked, fn) end
+
+---@class SliderOptions
+---@field min number
+---@field max number
+---@field step? number # 1 when left out
+---@field values number[] # where its thumbs start, from the lowest: one is a slider, two a range
+---@field text? fun(value: number): string # writes each value over the track, between a - and a +. The track is alone without it
+---@field change fun(...: number) # gets every value as one moves
+---@field colour? Colour # the thumbs', white when left out
+
+---@class Slider
+---@field height number
+---@field set fun(...: number) # moves the thumbs, without running `change`
+
+---A track with a thumb for each of its values, in a screen or a popup's `body`. A thumb is dragged, or moved by a step
+---with the - and + around its value, and never crosses another one. `pos` is its bottom left corner.
+---```lua
+---local low, high = 13, 15
+---local ok = ui.confirm({ title = "Which levels?", yes = "OK", body = function(root, font, width)
+---  return ui.slider(root, "my-range", font, { 0, 0 }, width, { min = 1, max = 18, values = { low, high }, text = tostring,
+---    change = function(from, to) low, high = from, to end }).height
+---end })
+---```
+---@param parent Unity
+---@param name string
+---@param font Unity
+---@param pos Vector
+---@param width number
+---@param options SliderOptions
+---@return Slider slider
+function ui.slider(parent, name, font, pos, width, options) end
+
+---@class SegmentsOptions
+---@field choices { label: string, value: any }[]
+---@field value any # the one picked at first
+---@field change fun(value: any)
+---@field colour? Colour # the picked one's plate, white when left out
+---@field size? number # the labels', 32 when left out
+
+---Slanted plates side by side to pick one of, the picked one lit, in a screen or a popup's `body`. They share `size`
+---from its bottom left corner, `pos`. Returns what picks a value from code, without running `change`.
+---```lua
+---local pick = ui.segments(parent, "my-sort", font, { 60, 800 }, { 600, 72 }, { value = "date",
+---  choices = { { label = "Date", value = "date" }, { label = "Score", value = "score" } },
+---  change = function(value) print("sorted by", value) end })
+---```
+---@param parent Unity
+---@param name string
+---@param font Unity
+---@param pos Vector
+---@param size Vector
+---@param options SegmentsOptions
+---@return fun(value: any) pick
+function ui.segments(parent, name, font, pos, size, options) end
 
 -- # The device
 
