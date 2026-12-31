@@ -59,6 +59,14 @@ function kit.header(area, font, label, icon, note)
   line.anchorMin, line.anchorMax, line.anchoredPosition, line.sizeDelta = { 0, 0 }, { 1, 0 }, { x, LINE }, { right - x, 3 }
 end
 
+-- a section's header, y down a slanted list as wide as given
+function kit.heading(parent, y, width, font, label, icon, note)
+  local area = kit.rect(parent, "phigrospp-heading", { -y * CS.SettingItemsManager.InverseSlope, -y }, { width, kit.HEADER },
+    { 0, 0, 0, 0 }, { 0, 1 })
+  kit.header(area.transform, font, label, icon, note)
+  return area
+end
+
 -- a checkbox ending at pos, its box before its label, both `size` high: fn runs when either is tapped. returns what
 -- ticks it or not, and how wide it is
 function kit.checkbox(parent, name, font, pos, size, label, checked, fn)
@@ -89,8 +97,10 @@ function kit.choose(title, choices, done, sandboxed)
   return kit.confirm(box) or nil
 end
 
--- the carousels, rows and chips on screen: frame() runs every frame, until it returns true
+-- the carousels, rows, chips and documents on screen: { transform =, frame = }, frame() runs every frame until it
+-- returns true
 local framed = {}
+function kit.everyFrame(item) framed[#framed + 1] = item end
 on("update", function()
   for i = #framed, 1, -1 do
     if not il2cpp.alive(framed[i].transform) or framed[i].frame() then table.remove(framed, i) end
@@ -169,6 +179,7 @@ function kit.carousel(parent, name, pos, size, options)
     draw()
     local nearest = math.max(1, math.min(count, math.floor(at + 0.5)))
     if nearest == picked then return end
+    if picked then kit.sound("tick") end
     picked = nearest
     if options.select then options.select(picked) end
   end
@@ -200,12 +211,14 @@ function kit.carousel(parent, name, pos, size, options)
         local middle, width = span(i)
         if math.abs(x - middle) < width / 2 then
           if i ~= picked then return carousel.go(i) end
-          return options.tap and options.tap(i)
+          if not options.tap then return end
+          kit.sound("tap")
+          return options.tap(i)
         end
       end
     end,
   })
-  framed[#framed + 1] = carousel
+  kit.everyFrame(carousel)
   carousel.frame()
   return carousel
 end
@@ -291,7 +304,7 @@ function kit.rows(parent, name, font, pos, size, options)
   end
 
   if options.more then
-    framed[#framed + 1] = rows
+    kit.everyFrame(rows)
     load()
   elseif options.items then
     add(options.items)
@@ -332,8 +345,18 @@ function kit.chip(under, name, value, row)
     return shown == 1
   end
   frame()
-  framed[#framed + 1] = { transform = t, frame = frame }
+  kit.everyFrame({ transform = t, frame = frame })
   return label
+end
+
+-- writes a value in a text on one line, cut and ending with "..." when it's wider than box
+function kit.cut(text, value, box)
+  text.text = value
+  -- preferredWidth is the text's width on one line, whatever its box
+  while text.preferredWidth > box and #value > 0 do
+    value = value:sub(1, utf8.offset(value, -1) - 1)
+    text.text = value:gsub("%s+$", "") .. "..."
+  end
 end
 
 function kit.view(name)
@@ -346,11 +369,7 @@ function kit.view(name)
     t.text, t.color, t.supportRichText = value, colour or WHITE, false
     if box then
       t.horizontalOverflow, t.verticalOverflow = 0, 0 -- Wrap, Truncate
-      -- preferredWidth is the text's width on one line, whatever the box
-      while t.preferredWidth > box and #value > 0 do
-        value = value:sub(1, utf8.offset(value, -1) - 1)
-        t.text = value:gsub("%s+$", "") .. "..."
-      end
+      kit.cut(t, value, box)
     end
     return t
   end
@@ -398,7 +417,8 @@ function kit.view(name)
   -- the back arrow of the top bar, in a square easier to tap than itself. it covers the menu's own top left button,
   -- which shows through the panel
   function V.back(root, fn)
-    V.tappable(kit.rect(root, name .. "-back", { 20, V.top }, { 130, 110 }, { 0, 0, 0, 0 }), fn)
+    V.tappable(kit.rect(root, name .. "-back", { 20, V.top }, { 130, 110 }, { 0, 0, 0, 0 }), fn, "back")
+    kit.onBack(root, fn)
     V.icon(root, { 37, V.top }, 56, "arrow-left")
   end
 

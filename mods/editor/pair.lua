@@ -150,7 +150,8 @@ function Pair.open(canvas, width, font, link)
   -- the editor's lane and timeline read fingers themselves: the panel takes them
   kit.touch(panel.transform, { began = function() end, moved = function() end, ended = function() end })
   local back = kit.rect(panel.transform, "editor-pair-back", { 20, 1080 - 66 }, { 130, 110 }, { 0, 0, 0, 0 })
-  tappable(back, panel.close)
+  tappable(back, panel.close, "back")
+  kit.onBack(panel.transform, panel.close)
   kit.rect(panel.transform, "editor-pair-arrow", { 60, 1080 - 66 }, { 56, 56 }, C.white).sprite = kit.icon("arrow-left")
   label(panel.transform, font, { 220, 1080 - 66 }, 56, "Pair with a browser")
   shown = { panel = panel, font = font, width = width, link = link }

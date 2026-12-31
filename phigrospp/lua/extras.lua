@@ -265,9 +265,7 @@ local function disc()
       pixels[#pixels + 1] = string.char(255, 255, 255, math.floor(255 * math.min(1, math.max(0, edge)) + 0.5))
     end
   end
-  local texture = UE.Texture2D(n, n, 4, false) -- RGBA32, without mipmaps
-  texture:LoadRawTextureData(il2cpp.bytes(table.concat(pixels)))
-  texture:Apply(false, true)
+  local texture = phigrospp.raster(n, n, table.concat(pixels))
   loaded.disc = UE.Sprite.Create(texture, { 0, 0, n, n }, { 0.5, 0.5 }, n)
   made[#made + 1], made[#made + 2] = texture, loaded.disc
   return loaded.disc

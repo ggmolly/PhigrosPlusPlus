@@ -128,7 +128,7 @@ function setting(label, default, options)
   options = options or {}
   local kind = type(options[1]) == "number" and "slider" or options[1] and "choice" or "toggle"
   if kind == "toggle" and held ~= "boolean" then error(("%q needs a range or a list"):format(label), 2) end
-  local entry = register(label, options, { type = kind, options = options })
+  local entry = register(label, options, { type = kind, options = options, default = default })
   local key = entry.key
   -- values were once saved by their label alone, then those of installed mods without their owner: the first mod asking
   -- for one takes it. with a slash in its label, either would be another mod's key, as when mods/ has one of its name
@@ -339,9 +339,10 @@ local function dropdown(arrow, font, fontSize, options, current, pick)
     UE.Object.Destroy(canvas.gameObject)
     icon.localEulerAngles = { 0, 0, -90 }
   end
+  ui.onBack(t, close)
   icon.localEulerAngles = { 0, 0, 90 }
   local outside = ui.rect(t, "outside", { 0, 0 }, { 20000, 20000 }, { 0, 0, 0, 0 }, { 0.5, 0.5 })
-  ui.tappable(outside, close)
+  ui.tappable(outside, close, "back")
   local width, bars = 0, {}
   for i, option in ipairs(options) do
     local lit = option == current
@@ -510,6 +511,28 @@ local function ordered(t)
   return sorted
 end
 
+-- whether two values of a setting are the same: the game's sliders give theirs back in single precision
+local function alike(a, b)
+  return a == b or math.type(a) == "float" and string.pack("f", a) == string.pack("f", b)
+end
+
+-- the last row of a tab, while one of its settings isn't what it was made with: items has them
+local function defaultsRow(tabName, items)
+  return { type = "link", label = "Back to defaults", shown = function()
+    for entry in pairs(items) do
+      if not alike(values[entry.key], entry.default) then return true end
+    end
+  end, fn = function()
+    if not phigrospp.ui.confirm({ title = "Back to defaults", yes = "Reset", danger = true,
+      message = ("Every setting of the %s tab goes back to what it was when you first saw it."):format(tabName) }) then return end
+    -- given to the rows rather than saved: they're then read as if the player had changed them
+    for entry in pairs(items) do added.items[entry].Value = entry.default end
+  end }
+end
+
+-- the game's own settings pages a tab name puts its rows into: the page's index, and the block the rows go above
+local PAGES = { Profile = { index = 1, above = "Account" } } -- above the cloud save login
+
 -- the first n entries of a C# array followed by `extra`, as a lua list (which becomes a new array when set)
 local function entries(array, n, extra)
   local list = {}
@@ -531,8 +554,10 @@ local function list(screen, viewport, content, holder, name, index)
   manager.viewport, manager.content, manager.itemsHolder = viewport, content, holder
   manager.buttonPrefab, manager.sliderPrefab, manager.togglePrefab = gameplay.buttonPrefab, gameplay.sliderPrefab,
       gameplay.togglePrefab
-  local rows, items = {}, {}
-  for _, entry in ipairs(ordered(tabs[name])) do
+  local rows, items, sorted = {}, {}, ordered(tabs[name])
+  -- the profile's uploads and sync aren't to change all at once
+  if not PAGES[name] then sorted[#sorted + 1] = defaultsRow(name, items) end
+  for _, entry in ipairs(sorted) do
     -- a row that can't be made, as a mod can give anything, isn't there: the others are
     local ok, item, follows = xpcall(addItem, phigrospp.fault, manager, entry)
     if not ok then print("a row of the settings failed: " .. item) else
@@ -552,8 +577,6 @@ local function list(screen, viewport, content, holder, name, index)
   return manager, added.lists[#added.lists]
 end
 
--- the game's own settings pages a tab name puts its rows into: the page's index, and the block the rows go above
-local PAGES = { Profile = { index = 1, above = "Account" } } -- above the cloud save login
 local PAGE_GAP = 50 -- the space the Profile page leaves between its blocks
 
 -- puts a block of a page below its home (where the game has it), on the page's slant

@@ -87,15 +87,16 @@ end)
 
 -- the game's Button calls listeners we can't make from lua, so clicks on buttons we made are caught here. a button's
 -- function runs in a coroutine, so it can wait for a choice in a dialog (phigrospp.ui.confirm)
-local clicks = {}
+local clicks = {} -- by button: { fn =, sound = }
 local running = {} -- the coroutine each button's function last ran in
 local holds = {} -- what phigrospp.hold waits on
 
--- a mod can't give another to a button of the core
-function phigrospp.click(button, fn)
+-- a mod can't give another to a button of the core. sound is one of ui.sound's, "tap" when left out, false for a
+-- button of the game that still does (and sounds) as it did
+function phigrospp.click(button, fn, sound)
   local samuelle, old = phigrospp.samuelle, clicks[button]
-  if old and samuelle.is(fn) and not samuelle.is(old) then error("the button is Phigros++'s own", 2) end
-  clicks[button] = fn
+  if old and samuelle.is(fn) and not samuelle.is(old.fn) then error("the button is Phigros++'s own", 2) end
+  clicks[button] = { fn = fn, sound = sound == nil and "tap" or sound }
 end
 
 -- fn runs, like a click's, once a finger stayed `seconds` where on(x, y) says a point of the screen (pixels) is
@@ -116,7 +117,8 @@ hook(UE.UI.Button, "OnPointerClick", {
     local click, co = clicks[clicked], running[clicked]
     -- a function still waiting (for an answer, a dialog) isn't started again by a second tap
     if not click or not clicked:IsInteractable() or co and coroutine.status(co) == "suspended" then return end
-    running[clicked] = coroutine.create(click)
+    if click.sound then phigrospp.ui.sound(click.sound) end
+    running[clicked] = coroutine.create(click.fn)
     resume(running[clicked])
   end,
 })
@@ -173,6 +175,14 @@ local images = {}
 function phigrospp.texture(bytes)
   local texture = phigrospp.asset(UE.Texture2D(2, 2))
   UE.ImageConversion.LoadImage(texture, il2cpp.bytes(bytes))
+  return texture
+end
+
+-- a Texture2D of RGBA bytes, from its bottom left. whoever asks for it destroys it
+function phigrospp.raster(width, height, pixels)
+  local texture = UE.Texture2D(width, height, 4, false) -- RGBA32, without mipmaps
+  texture:LoadRawTextureData(il2cpp.bytes(pixels))
+  texture:Apply(false, true) -- its pixels on the gpu only
   return texture
 end
 
@@ -261,12 +271,12 @@ local function tile(parent, font, cell, pos, size)
   end
 end
 
--- grid.about's card under a grid of `rows` rows `high` each: an icon, a label with its note and a text, centered on the
--- icon in the space left of yes. it starts on the panel's slanted edge, as the grid's bottom row does
-local function about(parent, font, describe, rows, high)
+-- grid.about's card under a dialog's message and grid, `height` high: an icon, a label with its note and a text,
+-- centered on the icon in the space left of yes. it goes left with the panel's edges, as the grid's rows do
+local function about(parent, font, describe, height, slope)
   local ui = phigrospp.ui
   local MIDDLE, WIDE, ICON, INDENT, LABEL = -109, 820, 80, 104, 44 -- MIDDLE: under the grid, from the popup's layout
-  local x = (MIDDLE - 60 - (rows - 1) * high) * CS.SettingItemsManager.InverseSlope
+  local x = (MIDDLE - height) * slope
   local icon = ui.rect(parent, "phigrospp-dialog-about-icon", { x, MIDDLE }, { ICON, ICON }, { 1, 1, 1, 1 }, { 0, 0.5 })
   local label = ui.text(parent, "phigrospp-dialog-about-label", font, { 0, 0 }, { WIDE - INDENT, LABEL }, 32, 0, { 0, 1 })
   local text = ui.text(parent, "phigrospp-dialog-about-text", font, { 0, 0 }, { WIDE - INDENT, 70 }, 26, 0, { 0, 1 })
@@ -302,6 +312,9 @@ local function popup()
   assert(prefab, "the game's confirmation popup isn't loaded")
   return prefab
 end
+
+-- what android's back closes when no dialog is open, the last one shown first: { transform =, leave = }
+local screens = {}
 
 -- the panels, lists, videos, touch areas, spinners and text boxes of phigrospp.ui that are on screen
 local panels, lists, videos, areas, spinners, fields = {}, {}, {}, {}, {}, {}
@@ -456,16 +469,28 @@ on("update", function()
   end
   live(videos, playVideo)
   live(fields, readField)
+  -- a song has no back: a finger playing near the edge makes the gesture
+  if (dialogs[1] or screens[1]) and scene() ~= "Level" and not phigrospp.samuelle.held and UE.Input.GetKeyDown(27) then -- Escape
+    live(screens, keep)
+    local top = dialogs[#dialogs] or screens[#screens]
+    if top then
+      phigrospp.ui.sound("back")
+      resume(coroutine.create(top.leave))
+    end
+  end
 end)
+
+local SOUNDS = { tap = 0, back = 1, tick = 4 } -- SEPlayer's, as the game's own buttons and song list play them
 
 -- the Phigros++ screens (replay player and picker): canvases over everything, pieces placed in screen pixels from the
 -- bottom left, and icons (icons.lua)
--- EZ, HD, IN and AT are what a level's plate is drawn in
+-- EZ, HD, IN and AT are what a level's plate is drawn in, perfect, good and bad their windows and what hit them
 phigrospp.ui = {
   colours = { white = { 1, 1, 1, 1 }, dim = { 1, 1, 1, 0.5 }, faint = { 1, 1, 1, 0.08 }, dark = { 0.02, 0.13, 0.17, 1 },
     gold = { 1, 0.82, 0.3, 1 }, green = { 0.6, 0.92, 0.55, 1 }, red = { 1, 0.5, 0.5, 1 }, EZ = { 0.29, 0.66, 0.29, 1 },
     HD = { 0.23, 0.47, 0.75, 1 }, IN = { 0.77, 0.23, 0.2, 1 }, AT = { 0.29, 0.29, 0.32, 1 },
-    SP = { 0.45, 0.45, 0.45, 1 } },
+    SP = { 0.45, 0.45, 0.45, 1 }, perfect = { 1, 0.925, 0.627, 1 }, good = { 0.635, 0.933, 1, 1 },
+    bad = { 0.886, 0.412, 0.427, 1 } },
   -- "#rrggbb" or "#rrggbbaa" as a colour
   colour = function(hex)
     local colour = { 0, 0, 0, 1 }
@@ -510,10 +535,19 @@ phigrospp.ui = {
     t.anchorMin, t.anchorMax, t.sizeDelta = { 0, 0 }, { 0, 0 }, { 0, 0 }
     return t
   end,
+  -- a sound of the game's menus, by its name in SOUNDS. a song keeps its own sounds only
+  sound = function(name)
+    if scene() ~= "Level" then CS.SEPlayer.Play:Invoke(SOUNDS[name]) end
+  end,
+  -- android's back runs leave as long as transform lives and nothing opened over it
+  onBack = function(transform, leave)
+    live(screens, keep)
+    screens[#screens + 1] = { transform = transform, leave = leave }
+  end,
   -- makes a graphic a button running fn
-  tappable = function(shape, fn)
+  tappable = function(shape, fn, sound)
     shape.raycastTarget = true
-    phigrospp.click(shape.gameObject:AddComponent(UE.UI.Button), fn)
+    phigrospp.click(shape.gameObject:AddComponent(UE.UI.Button), fn, sound)
   end,
   rect = function(parent, name, pos, size, colour, pivot)
     local image = phigrospp.ui.place(parent, name, UE.UI.Image, pos, size, pivot)
@@ -562,14 +596,14 @@ phigrospp.ui = {
     return field
   end,
   -- a copy of a button of the game beside it, moved by offset ({ x, y }), running fn instead of what the original does
-  clone = function(original, offset, fn)
+  clone = function(original, offset, fn, sound)
     local t = original.transform
     local clone = UE.Object.Instantiate(t.gameObject, t.parent, false)
     clone.name = "phigrospp-" .. t.name
     clone.transform.anchoredPosition = { t.anchoredPosition.x + offset[1], t.anchoredPosition.y + offset[2] }
     local button = clone:GetComponent(UE.UI.Button)
     button.onClick = UE.UI.Button.ButtonClickedEvent()
-    phigrospp.click(button, fn)
+    phigrospp.click(button, fn, sound)
     return clone
   end,
   danger = { 0.9, 0.27, 0.33, 1 }, -- the red of buttons that delete
@@ -722,6 +756,7 @@ phigrospp.ui = {
     -- the message wraps, the grid's cells go under it in aligned columns, and the panel grows to fit all of them (430
     -- high with a line)
     local LINE, ROW, GAP, INPUT, BAR = 44, 64, 24, 3 * 44 + 40, 12
+    local AROUND = 430 - LINE -- the panel's height without what's between its title and its buttons
     local subtitle = phigrospp.find(panel, "SubTitle")
     local message = subtitle:GetComponent(UE.UI.Text)
     message.text, message.horizontalOverflow = options.message, 0 -- Wrap
@@ -730,6 +765,10 @@ phigrospp.ui = {
     if options.grid then
       local cells, columns, high = options.grid.cells, options.grid.columns, options.grid.height or ROW
       local rows, width = math.ceil(#cells / columns), subtitle.rect.m_Width / columns
+      local first = height + GAP + high / 2 -- how far down the first row's middle is
+      height = height + GAP + rows * high
+      -- the panel's bottom is as far left of its top however high it is, and what's in it goes left with its edges
+      local slope = back.Points:get_Item(0).x / (AROUND + height)
       local paints = {}
       -- the message keeps the top of the subtitle, the cells fill the space added under it
       message.alignment = 0 -- UpperLeft
@@ -737,8 +776,7 @@ phigrospp.ui = {
         local row = (i - 1) // columns
         local pos = { (i - 1) % columns * width, (rows - 1 - row) * high }
         if type(cell) == "table" then
-          -- tiles fill the width, so each row goes left with the panel's slanted edges
-          pos[1] = pos[1] - row * high * CS.SettingItemsManager.InverseSlope
+          pos[1] = pos[1] - (first + row * high) * slope
           paints[#paints + 1] = tile(subtitle, message.font, cell, pos, { width - GAP / 2, high - GAP / 2 })
         elseif cell then
           -- one column has nothing to line up with, so it's centered
@@ -749,14 +787,13 @@ phigrospp.ui = {
       end
       if options.grid.about then
         assert(options.no == false, "ui.confirm: a grid's about shows where no would be, set no = false")
-        paints[#paints + 1] = about(subtitle, message.font, options.grid.about, rows, high)
+        paints[#paints + 1] = about(subtitle, message.font, options.grid.about, height, slope)
       end
       if #paints > 0 then
         dialog.draw = function()
           for _, paint in ipairs(paints) do paint() end
         end
       end
-      height = height + GAP + rows * high
     end
     local field
     if options.input then
@@ -781,14 +818,17 @@ phigrospp.ui = {
       height = height + GAP + BAR
     end
     subtitle.sizeDelta = { subtitle.sizeDelta.x, height }
-    panel.sizeDelta = { panel.sizeDelta.x, 430 - LINE + height }
+    panel.sizeDelta = { panel.sizeDelta.x, AROUND + height }
+    local function answered(answer) dialog.close(answer, field and field.text) end
+    -- back is no, or yes when it's the only way out
+    function dialog.leave() answered(options.no == false) end
     local function choice(name, label, answer)
       local t = phigrospp.find(panel, "Operations/" .. name)
       local text = phigrospp.find(t, "Text"):GetComponent(UE.UI.Text)
       text.text, text.color = label, { 1, 1, 1, 1 } -- the popup greys its yes until its own checks pass
       local button = t:GetComponent(UE.UI.Button)
       button.onClick, button.interactable = UE.UI.Button.ButtonClickedEvent(), true -- the popup can start it disabled
-      phigrospp.click(button, function() dialog.close(answer, field and field.text) end)
+      phigrospp.click(button, function() answered(answer) end, answer and "tap" or "back")
       return t
     end
     local yes = choice("OkButton", options.yes or "", true)
@@ -802,7 +842,7 @@ phigrospp.ui = {
     live(dialogs, function(d) d.transform.gameObject:SetActive(false) end)
     dialogs[#dialogs + 1] = dialog
     phigrospp.ui.dialog = go -- what reads touches itself leaves them alone while it's open
-    phigrospp.wait(function(answered) dialog.back = answered end)
+    phigrospp.wait(function(resumed) dialog.back = resumed end)
     return table.unpack(dialog.answer, 1, dialog.answer.n)
   end,
   -- a confirm no mod reads, covers nor answers: for a secret, or what only the player may choose. of the options it has
@@ -846,3 +886,56 @@ phigrospp.ui = {
     return text
   end,
 }
+
+-- the lines of ui.hud on each side, { label = its Text, shown = } in the order they were asked for, and their canvas.
+-- they go when the song is left
+local LINES = { left = {}, right = {} }
+local over, paused
+
+-- the lines showing go down from under the pause button on the left, from under what mods/hud.lua draws on the right
+local function stack(side, u)
+  local x, y = side == "left" and 36 * u or UE.Screen.width - 40 * u, 920 * u
+  for _, line in ipairs(LINES[side]) do
+    if line.shown then
+      line.label.transform.anchoredPosition = { x, y }
+      y = y - 38 * u
+    end
+  end
+end
+
+-- a line of text over the song on a side ("left" or "right"): say(text, colour) shows it, say() clears it
+function phigrospp.ui.hud(side)
+  local ui, line = phigrospp.ui, {}
+  table.insert(LINES[side], line)
+  return function(text, colour)
+    if not playing() then return end
+    local u, shown = UE.Screen.height / 1080, text ~= nil
+    if not over then
+      over = ui.overlay("phigrospp-hud", 32000)
+      over:SetActive(not paused)
+    end
+    line.label = line.label or ui.text(over.transform, "phigrospp-hud-line", ui.scoreFont(), { 0, 0 }, { 0, 0 }, 28 * u,
+      side == "left" and 3 or 5) -- MiddleLeft, MiddleRight
+    line.label.text, line.label.color = text or "", colour or ui.colours.white
+    if line.shown == shown then return end
+    line.shown = shown
+    stack(side, u)
+  end
+end
+
+-- the pause menu blurs the game's own texts, these would stay sharp over it
+on("pause", function()
+  paused = true
+  if over then over:SetActive(false) end
+end)
+on("resume", function()
+  paused = false
+  if over then over:SetActive(true) end
+end)
+
+on("leave", function()
+  over, paused = nil, false
+  for _, lines in pairs(LINES) do
+    for _, line in ipairs(lines) do line.label, line.shown = nil, nil end
+  end
+end)

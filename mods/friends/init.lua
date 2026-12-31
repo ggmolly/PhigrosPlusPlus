@@ -483,7 +483,7 @@ on("scene", function(name)
     if not phigrospp.tag() then return end
     bar._playerIdAppear = true -- which the game turns off right after: the name stays in
     screen.open()
-  end)
+  end, false)
 end)
 
 return F

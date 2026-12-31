@@ -13,8 +13,8 @@ local verified, points = false, true
 local shortcuts -- the last tab kit.shortcut made on this chapter screen, and how many there are
 
 -- a copy of a tab of the chapter screen showing a Lucide icon
-local function tab(original, offset, icon, fn)
-  local copy = kit.clone(original, offset, fn)
+local function tab(original, offset, icon, fn, sound)
+  local copy = kit.clone(original, offset, fn, sound)
   local image = find(copy.transform, "Image")
   image.sizeDelta = { 44, 44 } -- like the game's icons
   image:GetComponent(UE.UI.Image).sprite = kit.icon(icon)
@@ -78,22 +78,27 @@ function kit.roles(parent, name, face, pos, size, roles)
   return group, x
 end
 
--- a player from the middle of their left side: avatar, name in ink, number and role tags (over the name with above,
--- then left out of the width returned). the avatar is as see-through as the ink
-function kit.player(parent, name, face, pos, size, player, ink, above)
+-- a player from the middle of their left side: avatar, name in ink (cut to fit box), number and role tags (over the
+-- name with above, then left out of the width returned). the avatar is as see-through as the ink
+function kit.player(parent, name, face, pos, size, player, ink, above, box)
   ink = ink or WHITE
   kit.avatar(parent, name .. "-avatar", pos, size, player.avatar).color = { 1, 1, 1, ink[4] }
-  local function text(x, high, value, colour)
-    local t = kit.text(parent, name .. "-text", face, { x, pos[2] }, { 0, 0 }, high, 3) -- MiddleLeft
+  local function text(high, value, colour)
+    local t = kit.text(parent, name .. "-text", face, { 0, 0 }, { 0, 0 }, high, 3) -- MiddleLeft
     t.supportRichText, t.text, t.color = false, value, colour
-    return x + t.preferredWidth
+    return t
   end
-  local left = pos[1] + size * 1.375
-  local right = text(left, size * 0.625, player.name, ink)
-  right = text(right + size * 0.15, size * 0.47, ("#%04d"):format(player.number), { ink[1], ink[2], ink[3], 0.5 })
-  local at = above and { left + 4, pos[2] + size * 0.58 } or { right + size * 0.375, pos[2] }
-  local tags, wide = kit.roles(parent, name .. "-roles", face, at, size * (above and 0.385 or 0.53), player.roles)
-  return (tags and not above and at[1] + wide or right) - pos[1]
+  local called = text(size * 0.625, player.name, ink)
+  local number = text(size * 0.47, ("#%04d"):format(player.number), { ink[1], ink[2], ink[3], 0.5 })
+  local tags, wide = kit.roles(parent, name .. "-roles", face, { 0, 0 }, size * (above and 0.385 or 0.53), player.roles)
+  local left, gap, tagGap = pos[1] + size * 1.375, size * 0.15, size * 0.375
+  local beside = tags and not above and tagGap + wide or 0
+  if box then kit.cut(called, player.name, box - size * 1.375 - gap - number.preferredWidth - beside) end
+  local right = left + called.preferredWidth + gap
+  called.transform.anchoredPosition, number.transform.anchoredPosition = { left, pos[2] }, { right, pos[2] }
+  right = right + number.preferredWidth
+  if tags then tags.anchoredPosition = above and { left + 4, pos[2] + size * 0.58 } or { right + tagGap, pos[2] } end
+  return right + beside - pos[1]
 end
 
 local function row(root, entry, width, bar)
@@ -103,10 +108,11 @@ local function row(root, entry, width, bar)
     local t = kit.text(root, "phigrospp-leaderboard-text", font, { x, ROW / 2 }, { 0, 0 }, 40, 5, -- MiddleRight
       { 1, 0.5 })
     t.text, t.color = value, ink
+    return t.preferredWidth
   end
   text(100, tostring(entry.rank))
-  kit.player(root, "phigrospp-leaderboard", font, { 124, ROW / 2 }, 64, player, ink)
-  text(width - 48, points and ("%.0f"):format(entry.points) or ("%.2f"):format(entry.rks))
+  local value = text(width - 48, points and ("%.0f"):format(entry.points) or ("%.2f"):format(entry.rks))
+  kit.player(root, "phigrospp-leaderboard", font, { 124, ROW / 2 }, 64, player, ink, nil, width - 48 - value - 32 - 124)
 end
 
 local function more(count)
@@ -126,7 +132,8 @@ local function open()
   local width, height = canvas.rect.m_Width, canvas.rect.m_Height
   screen = kit.panel(canvas, "phigrospp-leaderboard", function() screen = nil end)
   local root = screen.transform
-  tab(find(canvas, "Collection"), { 0, 0 }, "arrow-left", screen.close).transform:SetParent(root, false)
+  tab(find(canvas, "Collection"), { 0, 0 }, "arrow-left", screen.close, "back").transform:SetParent(root, false)
+  kit.onBack(root, screen.close)
 
   local middle = height - 66 -- of the tabs at the top
   kit.text(root, "phigrospp-leaderboard-title", font, { 220, middle }, { 0, 0 }, 56, 3, { 0, 0.5 }).text = "Leaderboard"

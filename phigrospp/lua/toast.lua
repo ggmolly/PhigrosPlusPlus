@@ -1,13 +1,10 @@
--- toast(message, options): a message at the bottom left of the screen in any scene, slanted like the game's bars. it
--- slides in, stays `seconds` (4 when not given, 10 at most) and slides out, or goes as soon as it's tapped. three show
--- at once, the newest on top, the next ones wait their turn. none shows over a song, unless an editor holds it: they
--- wait for it to end. one saying what another on screen or waiting already says isn't made. options is the seconds, or
--- { seconds =, icon = one of phigrospp.ui.icon's or avatar = a player's (the game's key of it), tap = what a tap runs }.
--- returns a function dismissing it
+-- toast(message, options): a message at the bottom left of the screen, see api.lua. a reload shows them again, but the
+-- ones whose tap runs something
 
 local UE = CS.UnityEngine
 local kit = phigrospp.ui
 local FONT = "Source Han Sans & Saira Hybrid-Regular" -- the game's, loaded with its first menu
+local KEPT = phigrospp.root .. "/toasts" -- those a reload found, and when
 local SECONDS, LONGEST, SHOWN = 4, 10, 3
 local HIGH, GAP, BOTTOM = 76, 12, 124 -- a one line toast, between two, and under the lowest: the chapter screen's news
 local PAD, TEXT, WIDEST = 40, 30, 900 -- around the text, its size, and where it wraps
@@ -83,6 +80,27 @@ function toast(message, options)
   waiting[#waiting + 1] = t
   return function() leave(t) end
 end
+
+if phigrospp.exists(KEPT) then
+  local kept = phigrospp.json.decode(phigrospp.read(KEPT))
+  -- an older Phigros++ gone back to leaves them there until the next update
+  if os.time() - kept.time < 60 then
+    for _, t in ipairs(kept.toasts) do toast(t.message, t) end
+  end
+  phigrospp.remove(KEPT)
+end
+
+on("unload", function()
+  local kept = {}
+  for _, list in ipairs({ shown, waiting }) do
+    for _, t in ipairs(list) do
+      if not (t.tap or t.leaving) then
+        kept[#kept + 1] = { message = t.message, seconds = t.seconds, icon = t.icon, avatar = t.avatar }
+      end
+    end
+  end
+  if kept[1] then phigrospp.write(KEPT, phigrospp.json.encode({ time = os.time(), toasts = kept })) end
+end)
 
 -- whether a point of the screen (pixels) is on a toast, for what reads the touches itself
 function kit.toasted(x, y)

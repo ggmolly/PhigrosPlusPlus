@@ -320,7 +320,7 @@ function now() end
 ---A message at the bottom left of the screen, for 4 seconds unless told: three show at once, the next ones wait their
 ---turn. Never over a song, unless `phigrospp.preview` holds it: one made meanwhile shows once it's left. One saying
 ---what another on screen or waiting says isn't made, whatever its icon. A tap dismisses a toast, and so does the
----function it returns.
+---function it returns. A reload shows it again, unless it has a `tap`.
 ---```lua
 ---toast("Saved")
 ---toast("Saved", 8)
@@ -495,7 +495,7 @@ local Page = {}
 ---@return GameObject
 function Page:part(name) end
 
----The back button closes the page.
+---The back button closes the page, and so does Android's back.
 ---```lua
 ---local page = phigrospp.ui.page()
 ---page:back() -- the back arrow slides it out
@@ -632,7 +632,7 @@ function View.plate(parent, pos, size, colour, fontSize, label, ink) end
 ---@return LeanPolygon
 function View.action(parent, pos, width, label, fn, lit) end
 
----The back arrow.
+---The back arrow, whose `fn` Android's back runs too.
 ---```lua
 ---view.part("all", "", function(root) view.back(root, view.hide) end)
 ---```
@@ -647,7 +647,8 @@ function View.back(root, fn) end
 ---```
 ---@param shape Unity
 ---@param fn fun()
-function View.tappable(shape, fn) end
+---@param sound? "tap"|"back"
+function View.tappable(shape, fn, sound) end
 
 ---A checkbox ending at `pos`.
 ---```lua
@@ -728,8 +729,8 @@ function View.titles(root, titles, own, pick) end
 local ui = {}
 phigrospp.ui = ui
 
----What they're drawn in, and a level's plate.
----@type { white: Colour, dim: Colour, faint: Colour, dark: Colour, gold: Colour, green: Colour, red: Colour, EZ: Colour, HD: Colour, IN: Colour, AT: Colour }
+---What they're drawn in, a level's plate, and the judgements of the timing bar and the result screen's stats.
+---@type { white: Colour, dim: Colour, faint: Colour, dark: Colour, gold: Colour, green: Colour, red: Colour, EZ: Colour, HD: Colour, IN: Colour, AT: Colour, perfect: Colour, good: Colour, bad: Colour }
 ui.colours = {}
 
 ---A `"#rrggbb"` or `"#rrggbbaa"` hex string as a colour.
@@ -767,8 +768,9 @@ function ui.icon(name) end
 ---@param button Unity
 ---@param offset Vector
 ---@param fn fun()
+---@param sound? "tap"|"back" # as `ui.tappable`'s
 ---@return GameObject
-function ui.clone(button, offset, fn) end
+function ui.clone(button, offset, fn, sound) end
 
 ---A copy of a play button left of it, showing a sprite. The copies line up in the order of their `slot`, closing up
 ---the slots no button took (chapter 8's screen has no replays button). It fades in and out with the play button.
@@ -807,6 +809,19 @@ function ui.barButton(icon, label, fn) end
 ---@param fn fun()
 function ui.resultButton(label, fn) end
 
+---A `ui.resultButton` starting the chart just played another way, given to `fn`. It isn't there when that can't be: in
+---a room, a challenge mode run, a replay's result or a chart the song list doesn't have yet. When the story goes on from
+---the result screen, a tap only says so.
+---```lua
+---on("scene", function(name)
+---  if name ~= "LevelOver" then return end
+---  ui.againButton("Hard Rock", function(chart) phigrospp.play(chart.id, chart.difficulty, 16) end)
+---end)
+---```
+---@param label string
+---@param fn fun(chart: Chart)
+function ui.againButton(label, fn) end
+
 ---A switch like a song screen's Mirror one, after it and those already there: lit while `lit` says so, `fn` runs on
 ---a tap. `label` is its text, or a function giving it each frame. One that would reach the buttons left of Play
 ---starts a line under Mirror. Only a song screen has them: asked for on another one, it's an error.
@@ -843,7 +858,7 @@ function ui.page() end
 ---The game's popup. From a button's function or a coroutine, it waits for the game's loading screen and a popup with a
 ---`progress` to go, then for the choice, and returns true for yes. From anywhere else (`on("update")`, a socket's
 ---message...), it waits for a menu without a popup, one after the other, and gives the choice to `done`. The song list is
----off under it.
+---off under it. Android's back answers no, or yes when `no` is false.
 ---```lua
 ---if ui.confirm({ title = "Delete replay", message = "...", yes = "Delete", danger = true }) then end
 ---on("room", function(room)
@@ -989,13 +1004,15 @@ function ui.rect(parent, name, pos, size, colour, pivot) end
 ---@return RectTransform group
 function ui.group(parent, name) end
 
----Makes a graphic (`ui.rect`, `ui.text`...) a button running `fn` when tapped.
+---Makes a graphic (`ui.rect`, `ui.text`...) a button running `fn` when tapped, with the sound the game's own buttons
+---make: `"back"` is the one of those that leave. It makes none during a song.
 ---```lua
 ---ui.tappable(ui.rect(parent, "my-tap", { 0, 0 }, { 200, 80 }, { 0, 0, 0, 0 }), function() toast("Tapped") end)
 ---```
 ---@param shape Unity
 ---@param fn fun()
-function ui.tappable(shape, fn) end
+---@param sound? "tap"|"back" # "tap" when left out
+function ui.tappable(shape, fn, sound) end
 
 ---A Text in white, placed like `ui.place`, its text overflowing its box. `alignment` is a TextAnchor.
 ---```lua
@@ -1094,6 +1111,22 @@ function ui.screen(name, order) end
 ---@param order integer # canvases of a higher order are drawn over
 ---@return GameObject
 function ui.overlay(name, order) end
+
+---A line of text over the song: on the left under the pause button, or on the right under the score and what shows
+---there. The lines of every mod are stacked, they hide while the song is paused and go when it's left. Ask for the line
+---once as the mod loads, then call it at any time of a song: outside of one it does nothing. A restart in place (the
+---`restart` event) keeps what it says.
+---```lua
+---local say = ui.hud("left")
+---on("song", function(chart) say(chart.name) end)
+---on("hit", function(hit)
+---  if hit.judgement == "miss" then say("Missed", ui.colours.red) end
+---end)
+---on("restart", function() say() end) -- clears it
+---```
+---@param side "left"|"right"
+---@return fun(text?: string, colour?: Colour) say # shows the text, white unless given a colour, or clears it without one
+function ui.hud(side) end
 
 ---The dialog shown (`ui.confirm`, `ui.choose`), dead or nil when none is: what reads touches itself leaves them alone
 ---while it's open.
@@ -1204,8 +1237,9 @@ function ui.avatar(parent, name, pos, size, key) end
 ---@param player Player
 ---@param ink? Colour # the name's, white when left out. The avatar is as see-through as it
 ---@param above? boolean # the role tags go over the name, smaller, instead of after the number
+---@param box? number # the width all of it fits in: a long name is cut and ends with "..."
 ---@return number width
-function ui.player(parent, name, font, pos, size, player, ink, above) end
+function ui.player(parent, name, font, pos, size, player, ink, above, box) end
 
 ---The header `category` draws, for a tab or a screen drawing its own rows. It fills `area`, as wide as the slanted rows
 ---under it and `ui.HEADER` high.
@@ -1725,7 +1759,8 @@ function phigrospp.replay.feed(data) end
 ---@param fn fun()
 function phigrospp.replay.button(icon, fn) end
 
----The goods, bads and misses of the replay being watched, in order, `t` in seconds into the chart.
+---The goods, bads and misses of the replay being watched, or else of the play going on or just ended, in order, `t` in
+---seconds into the chart.
 ---```lua
 ---for _, mark in ipairs(phigrospp.replay.marks()) do
 ---  print(mark.t, mark.judgement) --> 42.5	miss

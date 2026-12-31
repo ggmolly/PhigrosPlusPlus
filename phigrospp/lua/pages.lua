@@ -16,7 +16,6 @@ local UNLOCKED = { RecordInfo = true, SelectedLevel = true, UnlockInfo = false, 
 -- the list: rows step down and left along the song list's slant, the selected one is a bigger row between the halves
 local STEP, SLANT = 100, 26.8
 local UP, DOWN = { -796.5, 128.9 }, { -809.0, 84.9 } -- where the selected row's copies sit, hidden by the masks
-local TICK = 4 -- the sound (SEPlayer's) the song list plays for each row reaching the middle
 local SIDE_GAP = 12 -- as wide as the stripe between the chapter screen's tabs
 -- kit.switch's: from a switch's text to the next one's, how far its background goes past its text, from a line to
 -- the next
@@ -339,7 +338,12 @@ function Page:part(name)
 end
 
 -- the back button closing the page, the play button running fn
-function Page:back() phigrospp.click(self:part("back"):GetComponent(UE.UI.Button), function() self:close() end) end
+function Page:back()
+  local back = self:part("back")
+  local function close() self:close() end
+  phigrospp.click(back:GetComponent(UE.UI.Button), close, "back")
+  kit.onBack(back.transform, close)
+end
 
 function Page:play(fn)
   local play = self:part("play")
@@ -370,7 +374,7 @@ local function placeRows(p)
   end
   local shown = math.max(1, math.min(l.count, math.floor(l.value + 0.5) + 1))
   if shown ~= l.shown then
-    if l.shown then CS.SEPlayer.Play:Invoke(TICK) end
+    if l.shown then kit.sound("tick") end
     l.shown = shown
     l.options.selected(l.selected, shown)
     l.options.select(shown)
