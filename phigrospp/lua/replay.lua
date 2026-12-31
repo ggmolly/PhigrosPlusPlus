@@ -12,8 +12,8 @@ local ONLINE = phigrospp.root .. "/online" -- other players' replays downloaded 
 local UNRANKED = phigrospp.root .. "/unranked"
 local SIGNED = 96 -- phigros.tools keeps a replay with its player's key and signature after it
 local file = phigrospp.replayfile
-local SEEK_SPEED = 1024 -- recorded frames per screen frame while seeking or judging a replay before it plays, at most
-local SEEK_TIME = 0.008 -- seconds of a screen frame they may take
+local SEEK_TIME = 0.008 -- seconds of a screen frame the recorded frames may take while seeking
+local JUDGE_TIME = 0.05 -- the same while a replay is judged before it plays, only a progress bar moves then
 local STARTED = 1e-4 -- seconds of song time, the game holds it at 1e-5 until its music plays
 local JUMPED = 0.5 -- seconds between two frames that only a jump of the song makes
 local DELAY = 2 -- seconds of a followed stream kept ahead of what plays, so frames coming late don't stall it
@@ -37,7 +37,7 @@ local audio = control and control.audioSource -- and its music player
 local parts -- the components judging the song, see judging()
 local armed, watchNext -- the replay the next song start watches
 local whose -- the name#number of the player of the replay started by watch()
-local judged = {} -- the replays (by path) played through once since the game started, see on("song")
+local judged = {} -- the replays (by path) whose marks are known since the game started, see on("song")
 -- the play's recorder (from its song or restart to leaving it), its hits' timing, and the play just kept until its
 -- result screen compares it with the record
 local rec, timed, kept
@@ -337,7 +337,7 @@ local function simulate(p, n)
   local _, fingers, judge, notes = table.unpack(judging())
   local score = level.scoreControl
   simulating = true
-  local stop = now() + SEEK_TIME
+  local stop = now() + (p.judging and JUDGE_TIME or SEEK_TIME)
   settle(p)
   for _ = 1, n do
     if now() > stop then break end
@@ -383,7 +383,7 @@ end
 -- at its end. JudgeControl only judges once the music plays, which happens on its own clock, so until then k is 1
 local function plan(p)
   local left = math.min(#p.frames, p.target or math.huge) - p.cursor
-  local k = p.target and math.min(SEEK_SPEED, left) or 0
+  local k = p.target and left or 0
   if not (p.target or p.paused or p.starved) then
     -- as much of the song as the screen frame lasted: a frame each when the screen runs at the recorded rate (see
     -- on("song")), more when it can't go that fast, none while a frame the player's game took long over lasts
@@ -786,13 +786,17 @@ on("restart", function()
   if mode == "record" then rec, timed = file.recorder(), { sum = 0, n = 0 } end
 end)
 
--- the play's timing accuracy as phigros.tools counts it (timingAccuracy of coo's src/judge/root.zig): taps and holds hit, a
--- hold by its head, 100 when all are on time and 0 at the edge of a bad of normal play (challenge mode too) or Easy
+-- a hit's timing accuracy as phigros.tools counts it (timingAccuracy of coo's src/judge/root.zig), a play's is their average:
+-- 1 on time, 0 at the edge of a bad of normal play (challenge mode too) or Easy. nil unless a tap or a hold's head is hit
 local TIMED = { tap = true, hold = true }
+function phigrospp.replay.timing(hit)
+  if not TIMED[hit.note] or hit.judgement == "miss" then return nil end
+  return 1 - math.abs(hit.offset or 0) / (phigrospp.modifiers.play() & 2 ~= 0 and 308 or 220) -- EZ
+end
+
 on("hit", function(hit)
-  if mode ~= "record" or not TIMED[hit.note] or hit.judgement == "miss" then return end
-  local bad = phigrospp.modifiers.play() & 2 ~= 0 and 308 or 220 -- EZ
-  timed.sum, timed.n = timed.sum + 1 - math.abs(hit.offset or 0) / bad, timed.n + 1
+  local timing = mode == "record" and phigrospp.replay.timing(hit)
+  if timing then timed.sum, timed.n = timed.sum + timing, timed.n + 1 end
 end)
 
 -- the best timing accuracy among the plays of the best score of each chart, set of modifiers and fan chart file. a
@@ -872,6 +876,7 @@ on("finish", function(result)
   local path, data = place(chart.id, chart.difficulty, h.date), rec:encode(h)
   phigrospp.write(path, data)
   print(("replay: %s, %d frames, %d bytes"):format(path, rec:count(), #data))
+  judged[path] = true -- the player (player.lua) kept its marks as it was played
   phigrospp.emit("replays", path)
   if mods == 0 then
     kept = { path = path, score = h.score, chart = chart, sharp = sharp }
@@ -944,7 +949,7 @@ on("scene", function(name)
   -- chapter 8's Play plays the picks too, from its button's tap
   if name == "Chapter8SelectMusic" then
     phigrospp.click(UE.Object.FindObjectOfType(CS.Chapter8SelectMusicControl).playButton,
-      function() phigrospp.modifiers.start() end)
+      function() phigrospp.modifiers.start() end, false)
   end
 end)
 

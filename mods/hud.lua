@@ -3,16 +3,15 @@
 local UE = CS.UnityEngine
 
 -- same colours as phigros.tools (web/src/components/primitives.tsx)
-
-local hex = phigrospp.ui.colour
+local hex, colours = phigrospp.ui.colour, phigrospp.ui.colours
 
 local PHI, FC, WHITE, GREY = hex("#f5f25b"), hex("#4f8df5"), { 1, 1, 1, 1 }, hex("#a0a0a0")
 
 -- windows in ms, read from the game when a song starts and again when they change (a practice's challenge timing)
 local JUDGE = {
-  perfect = { colour = hex("#ffeca0") },
-  good = { colour = hex("#a2eeff") },
-  bad = { colour = hex("#e2696d") },
+  perfect = { colour = colours.perfect },
+  good = { colour = colours.good },
+  bad = { colour = colours.bad },
 }
 
 -- sizes are in canvas units (the score font is 50) or relative to the score font size
@@ -86,7 +85,7 @@ end
 local PLAYING = "During a song"
 local showGrade = setting("Grade preview", true, { category = PLAYING, hint = "The grade your score is heading to" })
 local showAccuracy = setting("Accuracy", true, { category = PLAYING })
-local showCounts = setting("Judgement counts", false, { category = PLAYING, hint = "How many Perfect, Good, Bad and Miss" })
+local showCounts = setting("Judgement counts", false, { category = PLAYING, hint = "Your Perfect, your Good, then Bad and Miss together" })
 local showBar = setting("Timing bar", true, { category = PLAYING, hint = "How early or late each of your taps is" })
 local barSize = setting("Timing bar size", 1.0, { 0.5, 2, step = 0.25, unit = "x", shown = showBar, category = PLAYING })
 local hud
@@ -249,8 +248,7 @@ local function refresh(self)
   local exact = count > 0 and (p + 0.65 * g) / count or 1
   local accuracy = math.floor(exact * 10000) -- in hundredths of a percent, as shown
   -- the grade if the rest of the chart goes like it went so far
-  local pace = 900000 * exact + (fc and 100000 or 100000 * self.maxcombo / count)
-  local rank = count > 0 and grade(math.floor(pace + 0.5), fc) or ""
+  local rank = count > 0 and grade(phigrospp.score(p, g, fc and count or self.maxcombo, count), fc) or ""
 
   if accuracy == hud.accuracy and rank == hud.rank then return end
   local moved, renamed = accuracy ~= hud.accuracy, rank ~= hud.rank
@@ -287,3 +285,8 @@ end)
 
 -- a jump of the song can come with another score (a replay going back)
 on("jump", function() judged = true end)
+
+-- the arrow of the timing bar starts again from the middle
+on("restart", function()
+  if hud then hud.average = 0 end
+end)

@@ -383,3 +383,6 @@ phigrospp.charts.getter(function(id, _, hash)
     toast(("%s has another version of this chart than the one asked for"):format(source.name))
   end
 end)
+
+-- for the result screen (mods/results): the fan chart of a song's id, nil for any other song
+return { chart = function(id) return have[id] end, retime = L.retime }

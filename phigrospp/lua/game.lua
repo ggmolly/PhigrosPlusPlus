@@ -322,15 +322,16 @@ local function where(note, line, at)
   return point.x, point.y
 end
 
--- the score with the hit being judged: the game's judging methods count it, then its Update adds it to _score and
--- maxcombo
-local function score(s)
-  local combo = math.max(s.maxcombo, s._combo)
-  return math.floor((900000 * (s.perfect + 0.65 * s.good) + 100000 * combo) / chart.notes + 0.5)
+-- what the game scores perfects, goods and a longest combo among that many notes. challenge mode has no combo part
+function phigrospp.score(perfect, good, combo, notes)
+  local accuracy = (perfect + 0.65 * good) / notes
+  local score = stage.progressControl._inChallengeMode and 1000000 * accuracy
+    or 900000 * accuracy + 100000 * combo / notes
+  return math.floor(score + 0.5)
 end
 
 -- offset is in ms, positive when late, nil for a miss. note: the kind of note, t: its time in the chart. x, y: where
--- it is on screen. score: the play's score with this hit
+-- it is on screen. score: the play's score with this hit, which the game's Update only adds to maxcombo later
 for method, judgement in pairs({ Perfect = "perfect", Good = "good", Bad = "bad", Miss = "miss" }) do
   hook(CS.ScoreControl, method, {
     after = function(self, code, judgeTime, at)
@@ -338,7 +339,8 @@ for method, judgement in pairs({ Perfect = "perfect", Good = "good", Bad = "bad"
       local note, line = judged()
       local x, y = where(note, line, at)
       emit("hit", { judgement = judgement, offset = offset, combo = self._combo, note = KINDS[note.type], t = note.realTime,
-        score = score(self), x = x, y = y, id = math.floor(code) })
+        score = phigrospp.score(self.perfect, self.good, math.max(self.maxcombo, self._combo), chart.notes),
+        x = x, y = y, id = math.floor(code) })
     end,
   })
 end

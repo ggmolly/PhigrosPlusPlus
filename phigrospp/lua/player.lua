@@ -14,11 +14,12 @@ local rect, icon = kit.rect, kit.icon
 
 local ui -- the player of the current song, rebuilt with each song scene
 local shownUntil, dragging = 0, nil
--- the goods (blue, like in the game), bads and misses of each replay watched, by path: { frame, t, judgement } marked
--- on the seek bar where they happened. they fill in as the replay plays or seeks, and stay for the next time
+-- the goods (blue, like in the game), bads and misses of each replay watched and each play recorded, by path:
+-- { t, judgement } marked on the seek bar where they happened. they stay for the next time
 local RED = { 1, 0.36, 0.36, 1 }
 local MARK = { good = { 0.63, 0.88, 1, 1 }, bad = RED, miss = RED }
 local marks = {}
+local live -- those of the song being played, { marks =, judgements = }, until its replay has a path
 local extras = {} -- the buttons mods add after the player's own: { icon, press }
 
 -- a note a replay doesn't hit perfect glows in its judgement's colour from the start, as on phigros.tools
@@ -42,8 +43,12 @@ local manager, glowSprite
 local glows = {} -- note id -> its glow, a child of its note
 local function eye() return coloured() and "eye" or "eye-off" end
 
--- the marks of the replay watched, in the order they happened: { t = song time, judgement = "good", "bad" or "miss" }
-function replay.marks() return marks[replay.state().path] or {} end
+-- the marks of the replay watched, or else of the play going on or just ended, in the order they happened:
+-- { t = song time, judgement = "good", "bad" or "miss" }
+function replay.marks()
+  local state = replay.state()
+  return state and (marks[state.path] or {}) or live.marks
+end
 
 -- one more button in the player's row: name is an icon's or svg paths (see phigrospp.ui.icon), a tap runs press()
 function replay.button(name, press) extras[#extras + 1] = { icon = name, press = press } end
@@ -58,8 +63,7 @@ local function frameAt(t)
   return low
 end
 
--- the frames the next mistake button stops at, in order: before the bads and misses, or the goods without any.
--- seeking marks a note again a frame off, so the marks aren't always sorted
+-- the frames the next mistake button stops at, in order: before the bads and misses, or the goods without any
 local function mistakes()
   local times, goods, stops = {}, {}, {}
   for _, m in ipairs(replay.marks()) do
@@ -67,7 +71,6 @@ local function mistakes()
     list[#list + 1] = m.t
   end
   if #times == 0 then times = goods end
-  table.sort(times)
   for i, t in ipairs(times) do
     if i == 1 or t - times[i - 1] > LEAD then stops[#stops + 1] = frameAt(t - LEAD) end
   end
@@ -111,11 +114,10 @@ local function build()
   rect(parent, "phigrospp-seek", { p.bar.x, barY }, { barWidth, 8 * u }, { 1, 1, 1, 0.3 })
   p.fill = rect(parent, "phigrospp-seek-fill", { p.bar.x, barY }, { 0, 8 * u }, { 1, 1, 1, 0.9 }).transform
   p.fillSize = { 0, 8 * u } -- reused, the bridge copies it
-  p.addMark = function(m)
-    local x = p.bar.x + p.bar.width * m.frame / #replay.state().frames
+  for _, m in ipairs(replay.marks()) do
+    local x = p.bar.x + p.bar.width * frameAt(m.t) / #replay.state().frames
     rect(parent, "phigrospp-seek-mark", { x - u, barY }, { 2 * u, 24 * u }, MARK[m.judgement])
   end
-  for _, m in ipairs(marks[replay.state().path] or {}) do p.addMark(m) end
 
   local size, gap, rowY = 72 * u, 150 * u, 120 * u
   local names = { "skip-back", "rewind", "play", "fast-forward", "speed", "judgements", p.stops[1] and "skip-forward" }
@@ -199,8 +201,8 @@ end
 
 -- while the replay is judged before it plays (see replay.lua), the song's background covers it, dimmed. the game
 -- loads that background in the meantime, the cover stays dark until then
-local cover, art, drawn
-local function judging()
+local cover, art, drawn, progress
+local function judging(state)
   local width, height, u = Screen.width, Screen.height, Screen.height / 1080
   if not il2cpp.alive(cover) then
     cover, drawn = overlay("phigrospp-judging"), false
@@ -208,7 +210,11 @@ local function judging()
       { 0.08, 0.08, 0.08, 1 }, { 0.5, 0.5 })
     label(cover.transform, "phigrospp-judging-text", { width / 2, height / 2 }, { 0, 0 }, 56 * u, 4,
       { 0.5, 0.5 }).text = "Preparing..." -- MiddleCenter
+    local left, y = width * 0.35, height / 2 - 70 * u
+    rect(cover.transform, "phigrospp-judging-bar", { left, y }, { width * 0.3, 8 * u }, { 1, 1, 1, 0.3 })
+    progress = rect(cover.transform, "phigrospp-judging-fill", { left, y }, { 0, 8 * u }, { 1, 1, 1, 0.9 }).transform
   end
+  progress.sizeDelta = { width * 0.3 * state.cursor / state.target, 8 * u }
   if drawn then return end
   local sprite = UE.Object.FindObjectOfType(CS.LevelControl).background:GetComponent(UE.SpriteRenderer).sprite
   if not sprite then return end
@@ -272,7 +278,7 @@ end
 
 on("update", function()
   local state = replay.state()
-  if state and state.judging then return judging() end
+  if state and state.judging then return judging(state) end
   if cover then
     if il2cpp.alive(cover) then UE.Object.Destroy(cover) end
     cover = nil
@@ -325,23 +331,33 @@ on("scene", function(name)
   if name ~= "LevelOver" or replay.by() == nil then return end
   local over = UE.Object.FindObjectOfType(CS.LevelOverControl)
   local retry = over.retryButton:GetComponent(UE.RectTransform)
-  kit.text(retry, "phigrospp-replay-text", over.songsName.font, { retry.rect.m_Width + 24, retry.rect.m_Height / 2 },
-    { 0, 0 }, 40, 3).text = title() -- MiddleLeft
+  local text = kit.text(retry, "phigrospp-replay-text", over.songsName.font, { 0, retry.rect.m_Height / 2 }, { 0, 0 }, 40, 3)
+  text.text = title() -- MiddleLeft
+  text.transform.anchoredPosition = { kit.besideRetry(retry, text.preferredWidth), retry.rect.m_Height / 2 }
 end)
 
--- a chord's notes judged alike at once share one mark
+local function fresh() live = { marks = {}, judgements = {} } end
+fresh()
+on("restart", fresh)
+
+-- a replay judged before it plays gets its marks then, again from none when it was left meanwhile
+on("song", function()
+  fresh()
+  local state = replay.state()
+  if state and state.judging and state.path then
+    marks[state.path], judgements[state.path] = live.marks, live.judgements
+  end
+end)
+
+-- the play just recorded opens without being judged first. a replay deleted from the page is told too
+on("replays", function(path)
+  if playing() then marks[path], judgements[path] = live.marks, live.judgements end
+end)
+
+-- a replay has all of its marks once it plays, whatever is judged again by going back in it
 on("hit", function(hit)
   local state = replay.state()
-  if not state or not state.path or hit.judgement == "perfect" then return end
-  judgements[state.path] = judgements[state.path] or {}
-  judgements[state.path][hit.id] = hit.judgement
-  local list = marks[state.path] or {}
-  marks[state.path] = list
-  local frame = math.max(state.cursor, 1)
-  local m = { frame = frame, t = state.frames[frame].t, judgement = hit.judgement }
-  for _, seen in ipairs(list) do
-    if seen.frame == m.frame and seen.judgement == m.judgement then return end
-  end
-  list[#list + 1] = m
-  if ui and il2cpp.alive(ui.go) then ui.addMark(m) end
+  if hit.judgement == "perfect" or state and not state.judging then return end
+  live.judgements[hit.id] = hit.judgement
+  live.marks[#live.marks + 1] = { t = phigrospp.time(), judgement = hit.judgement }
 end)

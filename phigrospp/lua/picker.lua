@@ -298,16 +298,20 @@ local function show(id, difficulty, entries, with)
     local function turn()
       local any = false
       for _, entry in ipairs(entries) do any = any or entry.modded == to end
-      if not any then return toast(("No replays %s modifiers of this chart yet"):format(to and "with" or "without")) end
+      if not any then
+        return toast(s.asked[to] and ("No replays %s modifiers of this chart yet"):format(to and "with" or "without")
+          or "phigros.tools can't be reached")
+      end
       modded = to
       s.tick()
       s.refill()
     end
     if s.asked[to] then return turn() end
-    s.asked[to] = true
+    s.asked[to] = true -- a second tap doesn't ask twice
     coroutine.wrap(function()
-      local list = online(id, difficulty, to)
+      local list, reached = online(id, difficulty, to)
       if gone(s) then return end
+      s.asked[to] = reached -- asked again by the next tap
       table.move(list, 1, #list, #entries + 1, entries)
       turn()
     end)()
@@ -405,50 +409,62 @@ end
 
 local beside -- where the last button of the result screen ends, right of its retry one
 
+-- where a piece that wide starts on the result screen, right of its retry button and of those already there
+function kit.besideRetry(retry, wide)
+  local left = (beside or retry.rect.m_Width) + RESULT_GAP
+  beside = left + wide
+  return left
+end
+
 -- a slanted button of the result screen, right of its retry one and of those already there: it hides with retry
 function kit.resultButton(label, fn)
   local over = UE.Object.FindObjectOfType(CS.LevelOverControl)
   local retry = over.retryButton:GetComponent(UE.RectTransform)
   local high = retry.rect.m_Height
-  local left = (beside or retry.rect.m_Width) + RESULT_GAP
-  local shape = kit.bar(retry, "phigrospp-result-button", { left, high }, { 0, high }, kit.colours.faint)
+  local shape = kit.bar(retry, "phigrospp-result-button", { 0, high }, { 0, high }, kit.colours.faint)
   local text = kit.text(shape.transform, "Text", over.songsName.font, { 0, 0 }, { 0, 0 }, 30, 4, -- MiddleCenter
     { 0.5, 0.5 })
   text.text = label
   local wide = text.preferredWidth + 2 * RESULT_PAD
-  shape.transform.sizeDelta = { wide, high }
+  shape.transform.anchoredPosition, shape.transform.sizeDelta = { kit.besideRetry(retry, wide), high }, { wide, high }
   text.transform.anchoredPosition = { (wide - high * CS.SettingItemsManager.InverseSlope) / 2, high / 2 }
-  beside = left + wide
   kit.tappable(shape, fn)
 end
 
 local inRoom
 on("room", function(room) inRoom = room ~= nil end)
 
+local again -- the chart just played, nil when its result screen can't start it again: a room's, a challenge run's
+on("finish", function()
+  local run = UE.Object.FindObjectOfType(CS.ProgressControl)._inChallengeMode
+  again = not (inRoom or run or replaying()) and playing() or nil
+end)
+
+-- a button of the result screen running fn(chart), which starts the chart just played another way. the tutorial and
+-- the story's own plays aren't in a song list yet
+function kit.againButton(label, fn)
+  if not again or not phigrospp.unlocked(again.id, again.difficulty) then return end
+  kit.resultButton(label, function()
+    local over = UE.Object.FindObjectOfType(CS.LevelOverControl)
+    if over._unlockBossSong or over.petrichorEnteredBaselineChallenge then
+      return toast("The story goes on from the arrow of this screen, the song list has the rest")
+    end
+    fn(again)
+  end)
+end
+
 local recorded -- the replay of the play that just ended, until its result screen shows
 on("replays", function(path)
   if playing() then recorded = path end -- a replay deleted from the page is told too
 end)
 
-local function watchPlay(path)
-  local over = UE.Object.FindObjectOfType(CS.LevelOverControl)
-  if over._unlockBossSong or over.petrichorEnteredBaselineChallenge then
-    return toast("The story goes on from the arrow of this screen, the replay waits in the song list")
-  end
-  replay.watch(path, phigrospp.tag())
-end
-
 on("scene", function(name)
-  selector, clock, loading, playable, beside = nil, nil, false, nil, nil
+  selector, clock, loading, playable = nil, nil, false, nil
+  if name ~= "LevelOver" then beside = nil end -- the player's text is already beside retry
   if name == "SongSelector" then selector = UE.Object.FindObjectOfType(CS.SongSelector) end
-  local path = name == "LevelOver" and not inRoom and recorded
+  local path = name == "LevelOver" and recorded
   recorded = nil
-  if not path then return end
-  local h = phigrospp.replayfile.header(phigrospp.read(path))
-  -- the tutorial and the story's own plays aren't in a song list yet
-  if h.challenge == 0 and phigrospp.unlocked(h.id, h.difficulty) then
-    kit.resultButton("Watch replay", function() watchPlay(path) end)
-  end
+  if path then kit.againButton("Watch replay", function() replay.watch(path, phigrospp.tag()) end) end
 end)
 
 on("update", function()
