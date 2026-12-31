@@ -20,6 +20,7 @@ local REFUSED = {
   few = "A tournament starts with 2 players or more", now = "No song can be replayed right now",
   late = "The next match already began", cap = "More players than that already joined",
   unknown = "No tournament has this code", slow = "Wait a moment before trying again",
+  banned = "You are banned from phigros.tools", ["no-profile"] = "Tournaments need a phigros.tools profile",
 }
 local WON = { bye = "No opponent", absent = "Didn't show up", left = "Their opponent left", staff = "A staff decision",
   score = "On total score", tiebreak = "On the tiebreak", acc = "On total accuracy" }
@@ -129,6 +130,10 @@ return function(friends, changed)
 
   -- enters with the charts unlocked, then says how many each round could draw
   local function enter(code)
+    if not phigrospp.tag() then
+      return kit.confirm({ title = REFUSED["no-profile"], yes = "OK", no = false,
+        message = "Turn on Sync to phigros.tools in the settings' Profile page, then come back." })
+    end
     local pool = D.pool()
     ask("PUT", "/join", { code = code, IN = pool.IN, AT = pool.AT }, function(v)
       T.show(v.id)
@@ -292,19 +297,21 @@ return function(friends, changed)
 
   local function manage(entrant)
     local player = entrant.player
-    if swapping then
+    if swapping and entrant.rks then
       change({ t = "swap", a = swapping, b = player.id })
       swapping = nil
       return
     end
-    local choices = { { icon = "x", label = "Remove", colour = RED, value = "remove" } }
+    local choices = {}
+    if entrant.rks then choices[1] = { icon = "x", label = "Remove", colour = RED, value = "remove" } end
     if me.host and player.id ~= me.id then
       local helps = false
       for _, each in ipairs(view.staff) do helps = helps or each.id == player.id end
-      choices[2] = { icon = "crown", label = helps and "Remove from staff" or "Make staff", colour = GOLD,
+      choices[#choices + 1] = { icon = "crown", label = helps and "Remove from staff" or "Make staff", colour = GOLD,
         value = helps and "off" or "on" }
     end
-    if me.host and view.state == "seeded" then
+    if #choices == 0 then return end
+    if me.host and entrant.rks and view.state == "seeded" then
       choices[#choices + 1] = { icon = "refresh-cw", label = "Swap with", value = "swap" }
     end
     local chosen = kit.choose(tagOf(player), choices)
@@ -361,9 +368,10 @@ return function(friends, changed)
       add("Reopen entries", sends("reopen"))
     end
     if code and open then add("Invite", me.host and invite) end
-    if me.entrant then
+    if me.entrant or me.staff then
       add("Leave", function() sure(("Leave %s?"):format(view.name), nil, "Leave", { t = "leave" }) end)
-    elseif open then
+    end
+    if open and not me.entrant then
       add("Join", code and function() enter(code) end or joinWithCode, not me.host and GREEN)
     end
     if me.host then
@@ -376,20 +384,26 @@ return function(friends, changed)
 
   local function drawLobby()
     local helps, code = me.host or me.staff, codeOf()
-    local keys = { view.state, tostring(code) }
+    local keys, items, staff = { view.state, tostring(code) }, {}, {}
+    for _, each in ipairs(view.staff) do staff[each.id] = each end
     for i, each in ipairs(view.players) do
+      items[i], staff[each.player.id] = each, nil
       keys[i + 2] = ("%s %s %s %s"):format(each.player.id, each.seed, each.rks, short(each) or "")
     end
-    part("actions", ("%s %s %s %s"):format(view.state, code, me.entrant ~= nil, #view.players > 0), function(root)
+    -- the staff who don't play, or not any more
+    for _, each in pairs(staff) do
+      items[#items + 1], keys[#keys + 1] = { player = each }, each.id
+    end
+    part("actions", ("%s %s %s %s %s"):format(view.state, code, me.entrant ~= nil, me.staff, #view.players > 0), function(root)
       if code then text(root, { V.left, 62 }, 32, "Code " .. code, GOLD) end
       buttons(root, lobbyButtons())
     end)
     part("list", table.concat(keys, "\n"), function(root)
-      V.rows(root, { bottom = 130, height = 80, items = view.players, empty = "Nobody joined yet",
+      V.rows(root, { bottom = 130, height = 80, items = items, empty = "Nobody joined yet",
         row = function(row, each, wide)
           text(row, { 40, 40 }, 34, each.seed and tostring(each.seed) or "-", DIM)
-          text(row, { wide - 40, 40 }, 32, ("%.2f"):format(each.rks), WHITE, 5, { 1, 0.5 }) -- MiddleRight
-          local lacks, ends = (helps or each == me.entrant) and short(each), wide - 180
+          text(row, { wide - 40, 40 }, 32, each.rks and ("%.2f"):format(each.rks) or "Staff", WHITE, 5, { 1, 0.5 }) -- MiddleRight
+          local lacks, ends = each.rks and (helps or each == me.entrant) and short(each), wide - 180
           if lacks then ends = ends - 30 - text(row, { ends, 40 }, 26, lacks, RED, 5, { 1, 0.5 }).preferredWidth end
           V.player(row, { 110, 40 }, 56, each.player, each == me.entrant and GOLD or WHITE, false, ends - 110)
         end,

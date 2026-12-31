@@ -27,7 +27,7 @@ local ERRORS = {
   auth = { "phigros.tools doesn't know this device", "Sign in to your profile again in the settings' Profile page." },
   banned = { "You are banned from phigros.tools", "Rooms are closed to your profile until the ban ends." },
   gone = { "This room is closed", "Its last player left it." },
-  full = { "This room is full", "A room takes 8 players and 8 spectators." },
+  full = { "This room is full", "It has all the players and spectators it takes." },
   kicked = { "The host removed you from this room", "You can't join it again." },
   rooms = { "No room is free", "Too many rooms are open on phigros.tools, try again later." },
   queue = { "The queue is full", "A room queues 20 charts, 3 of them from each player." },
@@ -110,11 +110,6 @@ end
 
 local function join(id, typed) enter({ t = "join", room = id, password = typed }) end
 
--- a tap on a room or its link, once until the server answers
-local function visit(id)
-  if not entering then join(id, "") end
-end
-
 -- what was said while the connection was down went just before
 function heard.welcome(m)
   mp.me, tries = m.player, 0
@@ -127,6 +122,22 @@ local function seat(room, id)
   for _, p in ipairs(room.players) do
     if p.player.id == id then return p end
   end
+end
+
+-- whether a player is in a match of a 1v1, which they lose by leaving the room
+local function fighting(id)
+  local room = mp.room
+  return room and room.duel and room.duel.phase ~= "waiting" and not seat(room, id).watching
+end
+
+-- a tap on a room or its link, once until the server answers
+local function visit(id)
+  if entering then return end
+  if not fighting(mp.me and mp.me.id) or mp.room.id == id then return join(id, "") end
+  ui.confirm({ title = ("Leave %s?"):format(mp.room.name), message = "You lose the match if you leave now.",
+    yes = "Leave", done = function(ok)
+      if ok then join(id, "") end
+    end })
 end
 
 -- a spectator watches a player's play from where it is, until it ends or they leave it (nil)
@@ -358,8 +369,9 @@ local function standings()
   return list
 end
 
--- a song started again from the result screen is the player's own
+-- a song started again from the result screen is the player's own, even while the next one of a 1v1 counts down
 on("song", function()
+  if match and match.count then return end
   if spectating then
     spectating.started = true
   elseif match and not match.done then
@@ -455,7 +467,7 @@ end)
 -- shown: whether the room's screen has its place, in a menu while no match is played. a menu's scene is still the
 -- active one in the frame its objects die leaving it (its class is named as the scene)
 screen = require("screen")(mp, { send = send, enter = enter, join = visit, leave = leave, follow = follow, seat = seat,
-  check = check, friends = friends, bracket = function(id)
+  fighting = fighting, check = check, friends = friends, bracket = function(id)
     leave()
     tournaments.show(id)
   end, counting = function() return match and match.count end, shown = function()

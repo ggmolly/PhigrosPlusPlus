@@ -15,8 +15,8 @@ local C = kit.colours
 local WHITE, DIM, FAINT, DARK, GOLD, GREEN, RED = C.white, C.dim, C.faint, C.dark, C.gold, C.green, C.red
 local LEVELS = { "EZ", "HD", "IN", "AT" }
 
--- mp is the mod's state (init.lua), room what it can do: send, enter, join, leave, follow, seat, check, shown,
--- counting, bracket (leaves the room for its tournament), and the friends mod
+-- mp is the mod's state (init.lua), room what it can do: send, enter, join, leave, follow, seat, fighting, check,
+-- shown, counting, bracket (leaves the room for its tournament), and the friends mod
 return function(mp, room)
   local S = {}
   local V = kit.view("phigrospp-room") -- the canvas over the menu, with the list's panel or the room's
@@ -78,7 +78,7 @@ return function(mp, room)
         S.refresh()
         if title == "Friends" then room.friends.open() else room.friends.tournaments() end
       end)
-      action(root, { width - 400, TOP + 38 }, 340, "Create a room", create)
+      action(root, { width - 340, TOP + 38 }, 280, "Create a room", create)
     end)
     part("rooms", rooms and rooms.body or tostring(rooms), function(root)
       V.rows(root, { height = 88, items = rooms and rooms.list or rooms == false and {} or nil,
@@ -101,9 +101,8 @@ return function(mp, room)
 
   local function leave()
     local r = mp.room
-    local fighting = r.duel and r.duel.phase ~= "waiting" and not room.seat(r, mp.me.id).watching
     if kit.confirm({ title = ("Leave %s?"):format(r.name), yes = "Leave",
-        message = fighting and "You lose the match if you leave now."
+        message = room.fighting(mp.me.id) and "You lose the match if you leave now."
           or #r.players == 1 and "The room closes when its last player leaves."
           or r.host == mp.me.id and "The player who joined after you becomes its host."
           or "You can join it again from the rooms." }) then
@@ -116,7 +115,8 @@ return function(mp, room)
     if ok then room.send({ t = "rename", name = name }) end
   end
 
-  -- a player's row: anyone asks them to be their friend, the host hands them the room or removes them
+  -- a player's row: anyone asks them to be their friend, the host hands them the room or removes them, but not from a
+  -- 1v1's match, which they'd lose
   local function manage(player)
     local choices, state = {}, room.friends.state(player.id)
     if state ~= "friend" and state ~= "outgoing" then
@@ -124,7 +124,9 @@ return function(mp, room)
     end
     if mp.room.host == mp.me.id then
       choices[#choices + 1] = { icon = "crown", label = "Make host", colour = GOLD, value = "host" }
-      choices[#choices + 1] = { icon = "x", label = "Remove", colour = RED, value = "kick" }
+      if not room.fighting(player.id) then
+        choices[#choices + 1] = { icon = "x", label = "Remove", colour = RED, value = "kick" }
+      end
     end
     if #choices == 0 then return end
     local t = kit.choose(("%s#%04d"):format(player.name, player.number), choices)
@@ -221,8 +223,9 @@ return function(mp, room)
     local me, p = room.seat(r, mp.me.id), room.seat(r, player.id)
     if not r.playing or not me.watching then
       manage(player)
-    elseif p and p.playing and phigrospp.charts.has(r.chart.id, p.level, r.chart.file) then
-      room.follow(p)
+    elseif p and p.playing then
+      if phigrospp.charts.has(r.chart.id, p.level, r.chart.file) then return room.follow(p) end
+      toast("You don't have this chart, so you can't watch it", { icon = "users" })
     end
   end
 
