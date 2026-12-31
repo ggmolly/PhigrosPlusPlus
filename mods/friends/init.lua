@@ -22,8 +22,6 @@ local ERRORS = {
 -- seconds before the same news of the same player is told again: a request once, however often it's made again
 local QUIET = { request = math.huge, friend = 0, presence = 60, invite = 30, beaten = 0, challenge = 0, settled = 0,
   match = 0 }
--- told once the song ends instead of dropped: a challenge settled meanwhile, a tournament's match waiting for the player
-local KEPT = { settled = true, match = true }
 
 local INVISIBLE, SPECTATING = "Appear invisible to my friends", "Allow my friends to spectate me"
 local FRIENDS = { category = "Friends" }
@@ -48,7 +46,9 @@ local watching
 local inRoom -- a room streams its plays itself, and its matches come before a friend's play
 local told = {} -- when each news of each player was last told
 local accepted -- the challenge the player started: { id =, level =, mods =, seed = }
-local untold = {} -- the challenges heard outside of a menu, told in the next one, where their toast can be tapped
+-- the challenges and matches heard outside of a menu ({ who tells it, what }), told in the next one, where their toast
+-- can be tapped
+local untold = {}
 
 local function send(message) socket.send(message) end
 
@@ -64,10 +64,10 @@ local function friend(id)
 end
 
 -- what a player did (news: a key of QUIET), after their avatar, name and number. what happens during a song is old
--- news once it ends (but what's KEPT), and nobody fills the screen by doing the same thing over and over
+-- news once it ends (but a challenge settled), and nobody fills the screen by doing the same thing over and over
 local function tell(player, news, did, seconds, tap)
   local key = player.id .. news
-  if playing() and not KEPT[news] or now() - (told[key] or -math.huge) < QUIET[news] then return end
+  if playing() and news ~= "settled" or now() - (told[key] or -math.huge) < QUIET[news] then return end
   told[key] = now()
   toast(("%s#%04d %s"):format(player.name, player.number, did), { avatar = player.avatar, seconds = seconds,
     tap = tap and function()
@@ -207,6 +207,10 @@ end
 
 -- a match of the player's tournament opened: the toast joins its room
 function heard.match(m)
+  if not MENUS[scene()] then
+    untold[#untold + 1] = { heard.match, m }
+    return
+  end
   tell(m.against, "match", "is your opponent, tap to join", 10, function()
     phigrospp.emit("link", "phigrospp://room/" .. m.room)
   end)
@@ -274,7 +278,7 @@ local function thousands(n) return (tostring(n):reverse():gsub("(%d%d%d)", "%1,"
 -- a friend challenges the player to beat their replay: the toast plays it, as its row of the friends' screen does
 function heard.challenge(m)
   if not MENUS[scene()] then
-    untold[#untold + 1] = m
+    untold[#untold + 1] = { heard.challenge, m }
     return
   end
   if screen.showing() then receive() end
@@ -341,7 +345,7 @@ on("scene", function(name)
   if not MENUS[name] then return end
   local queued = untold
   untold = {}
-  for _, m in ipairs(queued) do heard.challenge(m) end
+  for _, each in ipairs(queued) do each[1](each[2]) end
 end)
 
 -- a challenge's play goes to phigros.tools even when it's no best: its verdict settles the challenge
