@@ -1853,7 +1853,7 @@ function phigrospp.replay.takeover() end
 ---@field id string
 ---@field name string
 ---@field difficulty Difficulty
----@field level string # "15"
+---@field level string # "15", as `phigrospp.levels` writes it
 ---@field composer string
 ---@field charter string
 ---@field illustrator string
@@ -2236,6 +2236,25 @@ function songs() end
 ---@param id string # "Glaciaxion.SunsetRay.0"
 ---@return Song?
 function song(id) end
+
+---Writes the level of every chart your way wherever the game and Phigros++ show it as a whole number: the song lists,
+---the start of a song, its name while it plays, the result screens, challenge mode. An SP level stays "?", and a longer
+---text is shrunk to its label's room. nil gives the game's own back.
+---```lua
+---phigrospp.levels(function(constant) return ("%.1f"):format(constant) end) -- 15.9 instead of 15
+---```
+---@param fn? fun(constant: number): string
+function phigrospp.levels(fn) end
+
+---A chart's level as the game shows it, for a screen of your own: the whole part of its constant or what
+---`phigrospp.levels` makes of it, "?" for an SP one.
+---```lua
+---print(phigrospp.level(song("Glaciaxion.SunsetRay.0").charts.IN.constant, "IN")) --> 12
+---```
+---@param constant number
+---@param difficulty? Difficulty
+---@return string
+function phigrospp.level(constant, difficulty) end
 
 ---Whether the player can play a chart of the game or of a custom chapter: they have it unlocked. nil when the game
 ---doesn't list that level for the song.

@@ -59,8 +59,8 @@ local API = "setting category button link progress row scene now toast playing s
   .. "records appearance grade"
 -- what only turns a value into another, given as it is
 local PURE = "phc tophc unzip"
-local PHIGROSPP = "asset base64 busy counts drawn feature find frameRate game app hex hold jpg jump leave native offset pauseButton "
-  .. "pausing pick platform play preview profileLink refreshRate reload restart selected share speed sprite system tag "
+local PHIGROSPP = "asset base64 busy counts drawn feature find frameRate game app hex hold jpg jump leave level levels native offset "
+  .. "pauseButton pausing pick platform play preview profileLink refreshRate reload restart selected share speed sprite system tag "
   .. "targetFrameRate texture thermal time unbase64 unhex unlocked version viewport wait webp zoom"
 local UI = "againButton ask avatar bar barButton carousel checkbox chip clone colour colours cover danger fit field group header "
   .. "HEADER hud icon list menuFont overlay page paging panel place player rect resultButton roles rows scoreFont screen "

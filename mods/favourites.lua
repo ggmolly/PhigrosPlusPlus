@@ -160,10 +160,7 @@ local function defaultLevel(s)
   return best or levelsOf(s)[1]
 end
 
-local function levelNumber(s, level)
-  local constant = s.charts[level].constant
-  return constant > 0 and tostring(math.floor(constant)) or "?"
-end
+local function writeLevel(label, s, level, place) phigrospp.writeLevel(label, s.charts[level].constant, level, place) end
 
 -- the player's record on a level: the save's (best, by id and level), Phigros++'s own on a fan chart
 local function recordOf(best, s, level)
@@ -234,12 +231,12 @@ local function open()
       button.gameObject:SetActive(name ~= nil)
       if name then
         button.anchoredPosition = { 58 + step * (i - 1), button.anchoredPosition.y }
-        find(button, "Difficulty"):GetComponent(UE.UI.Text).text = levelNumber(s, name)
+        writeLevel(find(button, "Difficulty"):GetComponent(UE.UI.Text), s, name)
         find(button, "LevelText"):GetComponent(UE.UI.Text).text = name
       end
       if name == level then
         slider.anchoredPosition = { button.anchoredPosition.x, slider.anchoredPosition.y }
-        find(slider, "Difficulty"):GetComponent(UE.UI.Text).text = levelNumber(s, name)
+        writeLevel(find(slider, "Difficulty"):GetComponent(UE.UI.Text), s, name)
         find(slider, "LevelText"):GetComponent(UE.UI.Text).text = name
         slider:GetComponent(CS.Lean.Gui.LeanPolygon).color = PLACE[name] and colours[PLACE[name]] or ui.colours.SP
       end
@@ -263,7 +260,8 @@ local function open()
       local s = shown[i]
       picked[s.id] = picked[s.id] or defaultLevel(s)
       local r = recordOf(best, s, picked[s.id])
-      item.songName.text, item.difficulty.text = s.name, locked(s) and "" or levelNumber(s, picked[s.id])
+      item.songName.text, item.difficulty.text = s.name, ""
+      if not locked(s) then writeLevel(item.difficulty, s, picked[s.id], "row") end
       item.locked:SetActive(locked(s))
       item.ratingDisplayController.gameObject:SetActive(r ~= nil and not locked(s))
       if r then item:SetRatingWithScore(r.score, r.fc) end
@@ -271,7 +269,8 @@ local function open()
     selected = function(item, i)
       local s = shown[i]
       item.songName.text, item.artist.text = s.name, s.composer
-      item.level.text = locked(s) and "" or levelNumber(s, picked[s.id])
+      item.level.text = ""
+      if not locked(s) then writeLevel(item.level, s, picked[s.id], "picked") end
       item.levelText.text = locked(s) and "" or picked[s.id]
       item.locked:SetActive(locked(s))
     end,

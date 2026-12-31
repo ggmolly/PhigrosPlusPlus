@@ -205,7 +205,7 @@ local function show(repo)
   local lean, shade = HERO * SLOPE, 130
   kit.rect(hero, "phigrospp-mod-shade", { -lean, 0 }, { wide + lean, shade }, { 0, 0, 0, 0.75 }, { 0, 0 })
   text(hero, { 32 - (HERO - 84) * SLOPE, 84 }, 52, info and info.name or repo:match("/(.*)"), WHITE)
-  facts(hero, { 32 - (HERO - 34) * SLOPE, 34 }, 28, { repo:match("^[^/]+"),
+  facts(hero, { 32 - (HERO - 34) * SLOPE, 34 }, 28, { info and info.author or repo:match("^[^/]+"),
     newer and ("%s, %s is out"):format(m.version, new.version) or (m or new).version, size((m or new).size) }, repo,
     info and info.stars)
 
@@ -393,7 +393,7 @@ function redraw()
     local function open() show(repo) end
     row({ title = info and info.name or repo:match("/(.*)"), poster = info and info.poster, repo = repo,
       text = m.error and "Not loaded: " .. brief(m.error),
-      facts = not m.error and { repo:match("^[^/]+"), m.version }, stars = info and info.stars,
+      facts = not m.error and { info and info.author or repo:match("^[^/]+"), m.version }, stars = info and info.stars,
       mark = (m.error or mods.failures[repo]) and { label = "Errors", danger = true, tap = open }
         or new and { label = "Update", tap = function() install({ new }) end },
       switch = m.enabled, toggle = function()

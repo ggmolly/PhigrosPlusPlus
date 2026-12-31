@@ -701,44 +701,14 @@ local function slide(slider)
   end
 end
 
--- an SP level is "?" wherever the game writes a level's number: its level bar still has that look (HideInfo)
-local function sp(slider) return CS.LevelSliderController.LEVEL_NAMES[slider.targetLevel] == "SP" end
-local function unknown(slider)
-  if sp(slider) then slider.difficultyText.text = "?" end
-end
-
 hook(CS.LevelSliderController, "MoveToLevel", { before = slide })
-hook(CS.LevelSliderController, "JumpToLevel", { before = slide, after = unknown })
-hook(il2cpp.find("%f[%w]LevelSliderController%.<Anim>")[1], "MoveNext", {
-  after = function(self) unknown(self["<>4__this"]) end,
-})
-hook(CS.SongSelector, "SetText", {
-  after = function(selector)
-    if sp(selector.levelSliderController) then selector.difficulty.text = "?" end
-  end,
-})
-hook(CS.SongSelectorItem, "SetText", {
-  after = function(item, level)
-    if item["<Unlocked>k__BackingField"] and level < item["<PlayableLevelCount>k__BackingField"]
-      and item.songInfo.levels[level] == "SP" then
-      item.selectorItemUpside.difficulty.text, item.selectorItemDownside.difficulty.text = "?", "?"
-    end
-  end,
-})
-hook(CS.LevelInfo, "UpdateInfo", {
-  skip = function(info, level)
-    if level ~= "SP" then return false end
-    info:HideInfo(level)
-    return true
-  end,
-})
+hook(CS.LevelSliderController, "JumpToLevel", { before = slide })
 
 -- the level loads the plain song's EZ chart (its asset must exist), then ours replaces it before anything reads it
 hook(CS.SongsItem, "GetLevelStartInfo", {
   after = function(item, _, info)
     if not byId[item.songsId] then return end
     info.chartAddressableKey = ("Assets/Tracks/%s/Chart_EZ.json"):format(plainSong().songsId)
-    if info.songsLevel == "SP" then info.songsDifficulty = "?" end
   end,
 })
 
