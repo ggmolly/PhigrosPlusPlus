@@ -93,7 +93,12 @@ function kit.player(parent, name, face, pos, size, player, ink, above, box)
   local tags, wide = kit.roles(parent, name .. "-roles", face, { 0, 0 }, size * (above and 0.385 or 0.53), player.roles)
   local left, gap, tagGap = pos[1] + size * 1.375, size * 0.15, size * 0.375
   local beside = tags and not above and tagGap + wide or 0
-  if box then kit.cut(called, player.name, box - size * 1.375 - gap - number.preferredWidth - beside) end
+  if box then
+    local free = box - size * 1.375 - gap - beside
+    -- the number leaves its place to a name that doesn't fit beside it
+    if called.preferredWidth + number.preferredWidth > free then number.text = "" end
+    kit.cut(called, player.name, free - number.preferredWidth)
+  end
   local right = left + called.preferredWidth + gap
   called.transform.anchoredPosition, number.transform.anchoredPosition = { left, pos[2] }, { right, pos[2] }
   right = right + number.preferredWidth

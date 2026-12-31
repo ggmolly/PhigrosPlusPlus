@@ -676,8 +676,9 @@ function View.checkbox(parent, pos, label, checked, fn) end
 ---@param player Player
 ---@param ink? Colour # the name's, white when left out. The avatar is as see-through as it
 ---@param above? boolean # the role tags go over the name, smaller, instead of after the number
+---@param box? number # the width all of it fits in: the number goes first, then a long name is cut and ends with "..."
 ---@return number width
-function View.player(parent, pos, size, player, ink, above) end
+function View.player(parent, pos, size, player, ink, above, box) end
 
 ---A text box from the middle of its left side, as `ui.field` makes one.
 ---```lua
@@ -1238,7 +1239,7 @@ function ui.avatar(parent, name, pos, size, key) end
 ---@param player Player
 ---@param ink? Colour # the name's, white when left out. The avatar is as see-through as it
 ---@param above? boolean # the role tags go over the name, smaller, instead of after the number
----@param box? number # the width all of it fits in: a long name is cut and ends with "..."
+---@param box? number # the width all of it fits in: the number goes first, then a long name is cut and ends with "..."
 ---@return number width
 function ui.player(parent, name, font, pos, size, player, ink, above, box) end
 

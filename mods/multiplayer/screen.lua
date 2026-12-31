@@ -296,16 +296,18 @@ return function(mp, room)
         local shape = kit.bar(root, "phigrospp-room-player", { LEFT + 20, H - 140 - (i - 1) * STEP }, { column, ROW },
           own and { 1, 1, 1, 0.18 } or FAINT)
         if p.player.id == r.host then icon(shape.transform, { 14, ROW / 2 }, 38, "crown", GOLD) end
-        -- role tags go over the name: the level and the modifiers take what's left of the row
-        V.player(shape.transform, { 64, ROW / 2 }, 52, p.player, p.watching and DIM or WHITE, true)
-        if p.ready then icon(shape.transform, { column - 64, ROW / 2 }, 38, "check", GREEN) end
-        states[p.player.id] = text(shape.transform, { column - 84, ROW / 2 }, 30, "", DIM, 5, { 1, 0.5 }) -- MiddleRight
         -- what they play the chart with, before what their row says
+        local ends = column - 276
         if r.chart and not p.watching then
           plate(shape.transform, { column - 364, ROW - 16 }, { 70, 36 }, C[p.level], 24, p.level, WHITE)
           local strip = M.strip(shape.transform, p.mods, { 0, ROW / 2 }, 32)
-          strip.anchoredPosition = { column - 386 - strip.sizeDelta.x, ROW / 2 }
+          ends = column - 386 - strip.sizeDelta.x
+          strip.anchoredPosition = { ends, ROW / 2 }
         end
+        -- role tags go over the name, which is cut where the rest starts
+        V.player(shape.transform, { 64, ROW / 2 }, 52, p.player, p.watching and DIM or WHITE, true, ends - 72)
+        if p.ready then icon(shape.transform, { column - 64, ROW / 2 }, 38, "check", GREEN) end
+        states[p.player.id] = text(shape.transform, { column - 84, ROW / 2 }, 30, "", DIM, 5, { 1, 0.5 }) -- MiddleRight
         if not own then tappable(shape, function() tapped(p.player) end) end
       end
     end)
@@ -400,7 +402,7 @@ return function(mp, room)
     end
     local waiting = not chart or players == 0 or #late > 0
     local note = not chart and "" or not me.able and (not chart.file
-          and "You don't have this chart at this level, tap the level for another"
+          and "Level locked, tap it for another one"
         or me.watching and "Tap the level to download this chart" or "")
       or r.playing and (me.watching and "Tap a player to watch them play" or "A match is being played")
       or host and #late > 0 and "Waiting for " .. table.concat(late, ", ") or ""

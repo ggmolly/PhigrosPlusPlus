@@ -519,8 +519,8 @@ function kit.view(name)
     return kit.checkbox(parent, name .. "-checkbox", font, pos, 36, label, checked, fn)
   end
 
-  function V.player(parent, pos, size, player, ink, above)
-    return kit.player(parent, name .. "-player", font, pos, size, player, ink, above)
+  function V.player(parent, pos, size, player, ink, above, box)
+    return kit.player(parent, name .. "-player", font, pos, size, player, ink, above, box)
   end
 
   function V.field(parent, pos, size, options) return kit.field(parent, name .. "-field", font, pos, size, options) end

@@ -388,10 +388,10 @@ return function(friends, changed)
       V.rows(root, { bottom = 130, height = 80, items = view.players, empty = "Nobody joined yet",
         row = function(row, each, wide)
           text(row, { 40, 40 }, 34, each.seed and tostring(each.seed) or "-", DIM)
-          V.player(row, { 110, 40 }, 56, each.player, each == me.entrant and GOLD or WHITE)
           text(row, { wide - 40, 40 }, 32, ("%.2f"):format(each.rks), WHITE, 5, { 1, 0.5 }) -- MiddleRight
-          local lacks = (helps or each == me.entrant) and short(each)
-          if lacks then text(row, { wide - 180, 40 }, 26, lacks, RED, 5, { 1, 0.5 }) end
+          local lacks, ends = (helps or each == me.entrant) and short(each), wide - 180
+          if lacks then ends = ends - 30 - text(row, { ends, 40 }, 26, lacks, RED, 5, { 1, 0.5 }).preferredWidth end
+          V.player(row, { 110, 40 }, 56, each.player, each == me.entrant and GOLD or WHITE, false, ends - 110)
         end,
         tap = helps and manage or nil })
     end)
