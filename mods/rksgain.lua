@@ -35,7 +35,8 @@ on("finish", function() before = enabled() and not replaying() and rks() or nil 
 
 hook(CS.PlayerBarControl, "Start", {
   after = function(bar)
-    if before and UE.Object.FindObjectOfType(CS.LevelOverControl) then
+    -- a broken record makes the RKS NaN or infinite, written without decimals: there's nothing to count
+    if before and bar.rank.text:find("%.%d") and UE.Object.FindObjectOfType(CS.LevelOverControl) then
       gain = { rank = bar.rank, from = before, start = now(), ink = bar.rank.color }
       show(before)
     end
