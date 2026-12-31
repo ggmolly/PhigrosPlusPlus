@@ -7,19 +7,22 @@ local TAGGED = "https://github.com/ggmolly/PhigrosPlusPlus/releases/download/%s/
 -- github's latest release is never a pre-release, so betas are found in the newest releases
 local RELEASES = "https://api.github.com/repos/ggmolly/PhigrosPlusPlus/releases?per_page=10"
 -- on ios the game is patched again on phigros.tools
-local INSTALLER = phigrospp.platform == "ios" and "https://phigros.tools/phigrospp?device=ios"
+local IOS = phigrospp.platform == "ios"
+local INSTALLER = IOS and "https://phigros.tools/phigrospp?device=ios"
   or "https://github.com/ggmolly/PhigrosPlusPlus-Installer/releases/latest"
 local SKIPPED = phigrospp.root .. "/skipped" -- the last version the player skipped
+-- the version before this one's minor: What's new tells what came since
+local major, minor = phigrospp.version:match("^(%d+)%.(%d+)")
+local BEFORE = ("%d.%d.0"):format((major * 1000 + minor - 1) // 1000, (minor - 1) % 1000)
 -- the row shown while checking, as high as the game's rows, its line where they write theirs, and its text's size
 local CHECKING_ROW, CHECKING_LINE, CHECKING_FONT = 150, 120, 40
 
 local channel = setting("Updates channel", "Stable", { "Stable", "Beta", category = "Updates",
   hint = "Beta gets new features first" })
 
--- the version offered, where its release's files are, the game of its app when it needs a newer app, whether it goes
--- back from a beta, whether its toast waits for the chapter screen, what dismisses that toast, and whether a check is
--- on its way
-local latest, source, game, back, prompt, dismiss, checking
+-- the version offered, where its files are, the game of the app it needs, whether it goes back from a beta, its notes,
+-- whether its toast waits for the chapter screen and what dismisses it, then how the check goes
+local latest, source, game, back, notes, prompt, dismiss, checking, failed
 -- what a player going back from a beta is told
 local BETA = " Replays recorded on the beta may not open in it."
 
@@ -74,26 +77,69 @@ local function install()
   cancelled:Abort()
 end
 
+-- the update the player agreed to
+local function accept()
+  if not game then return install() end
+  -- the installer that installed this app, on this channel, else its download on the release page (on ios, the patch of
+  -- this channel on phigros.tools)
+  if not phigrospp.launch("sh.molly.phigrosplusplus.installer", { channel = channel() }) then
+    CS.UnityEngine.Application.OpenURL(IOS and channel() == "Beta" and INSTALLER .. "&channel=beta" or INSTALLER)
+  end
+end
+
+-- what accept() does, for its button
+local function accepting()
+  if game then return IOS and "Open phigros.tools" or "Open the installer" end
+  return back and "Go back" or "Update"
+end
+
+-- the notes of the releases after a version, newest first, nil without any or when phigros.tools can't be reached. from
+-- a coroutine
+local function notesAfter(version)
+  local status, body = phigrospp.request("GET", "/api/releases?after=" .. version)
+  local list = status == 200 and phigrospp.json.decode(body).notes or {}
+  return list[1] and list
+end
+
+local view = ui.view("phigrospp-news")
+
+-- the screen of release notes, turning a circle until it's given some
+local function show(list)
+  view.show("news")
+  view.part("news", tostring(list), function(root)
+    view.back(root, view.hide)
+    view.titles(root, { "What's new" }, "What's new")
+    if not list then return ui.spinner(root, "phigrospp-news-spinner", { view.width / 2, view.height / 2 }, 96) end
+    if latest then
+      view.action(root, { view.width - 440, view.top + 38 }, 380, accepting(), function()
+        view.hide()
+        accept()
+      end)
+    end
+    local scroll = ui.list(root, "phigrospp-news-list", { 0, 0 }, { view.width, view.top - 84 }, math.floor(view.width * 0.7))
+    local add = ui.document(scroll, ui.menuFont(), 0, "/releases/")
+    for _, note in ipairs(list) do
+      add({ { kind = "heading", level = 2, spans = { { text = "Phigros++ " .. note.phigrospp } }, note = note.date },
+        { kind = "heading", level = 3, spans = { { text = note.title } } } })
+      add(note.blocks)
+    end
+  end)
+end
+
 -- the popup offering the latest version, from a coroutine
 local function offer()
+  local message = notes and notes[1].summary or "A new version of Phigros++ is ready to download."
   if game then
-    local ios = phigrospp.platform == "ios"
-    if ui.confirm({ title = "Phigros++ " .. latest, no = "Skip", yes = ios and "Open phigros.tools" or "Open the installer",
-          message = (ios and "This update for Phigros %s is patched into the game again on phigros.tools."
-            or "This update for Phigros %s is installed with the Phigros++ Installer."):format(game)
-            .. (back and BETA or "") }) then
-      -- the installer that installed this app, on this channel, else its download on the release page (on ios, the
-      -- patch of this channel on phigros.tools)
-      if not phigrospp.launch("sh.molly.phigrosplusplus.installer", { channel = channel() }) then
-        CS.UnityEngine.Application.OpenURL(ios and channel() == "Beta" and INSTALLER .. "&channel=beta" or INSTALLER)
-      end
-      return
-    end
-  elseif ui.confirm({ title = "Phigros++ " .. latest, no = "Skip", yes = back and "Go back" or "Update",
-        message = back and ("Go back to the stable Phigros++ %s?" .. BETA):format(latest)
-          or "A new version of Phigros++ is ready to download." }) then
-    return install()
+    message = (IOS and "This update for Phigros %s is patched into the game again on phigros.tools."
+      or "This update for Phigros %s is installed with the Phigros++ Installer."):format(game) .. (back and BETA or "")
+  elseif back then
+    message = ("Go back to the stable Phigros++ %s?" .. BETA):format(latest)
   end
+  local answer = ui.confirm({ title = "Phigros++ " .. latest, no = "Skip", yes = accepting(), message = message,
+    grid = notes and { columns = 1, height = 96, cells = { { label = "What's new", colour = ui.colours.white,
+      tap = function() ui.close("news") end, on = function() return false end } } } })
+  if answer == "news" then return show(notes) end
+  if answer then return accept() end
   phigrospp.write(SKIPPED, latest)
 end
 
@@ -142,26 +188,33 @@ local function offered(line)
   end
 end
 
--- fetches the version line of the release at base, then done(version, game) with what it offers
+-- fetches the version line of the release at base, then done(version, game) with what it offers, or
+-- done(nil, nil, true) when there's none
 local function check(base, done)
   phigrospp.fetch("GET", base .. "phigrospp.version", nil, function(status, line)
     if status ~= 200 then
       print(("update: no release found (%d)"):format(status))
-      return done()
+      return done(nil, nil, true)
     end
     done(offered(line))
   end)
 end
 
-local function found(version, base, needs)
-  checking = false
+local function found(version, base, needs, unreachable)
+  checking, failed = false, unreachable
   if not version then return end
   latest, source, game, back = version, base, needs, number(version) < number(phigrospp.version)
+  coroutine.wrap(function()
+    local list = notesAfter(phigrospp.version)
+    if latest == version then notes = list end -- the channel may be another meanwhile
+  end)()
   if skipped() == latest then return end
   if scene() == "ChapterSelector" then announce() else prompt = true end
 end
 
-local function stable() check(STABLE, function(version, needs) found(version, STABLE, needs) end) end
+local function stable()
+  check(STABLE, function(version, needs, unreachable) found(version, STABLE, needs, unreachable) end)
+end
 
 -- the newest release, beta or not. one needing a newer app is installed with the installer, or patched on
 -- phigros.tools, on their Beta channel
@@ -180,14 +233,24 @@ local function beta()
 end
 
 local function update()
-  checking = true
+  checking, failed = true, false
   if channel() == "Stable" then stable() else beta() end
 end
+
+link("Couldn't check for updates, try again", update, { category = "Updates", shown = function() return failed end })
+link("What's new", function()
+  show()
+  local list = notesAfter(BEFORE)
+  if not view.shown() then return end -- closed meanwhile
+  if list then return show(list) end
+  view.hide()
+  toast("The release notes can't be loaded")
+end, { category = "Updates" })
 
 on("setting", function(_, _, key)
   if key ~= "core/Updates channel" then return end
   if dismiss then dismiss() end
-  latest, source, game, back, prompt, dismiss = nil, nil, nil, nil, nil, nil
+  latest, source, game, back, notes, prompt, dismiss = nil, nil, nil, nil, nil, nil, nil
   update()
 end)
 

@@ -10,8 +10,7 @@ local ROW, GAP, LINE = 128, 16, 72 -- a row's height, between two rows or cards,
 local PREVIEW, CARDS, CARD = 210, 3, 250 -- a row's preview's width, the cards side by side and their height
 local BUTTON = 80
 local HERO, SIDE = 430, 400 -- a mod's page: its preview's height, and the width of the buttons beside it
-local TITLE = 36 -- the characters of a README's heading that fit a section's header
-local CLIPS = 2 -- the videos of a README that play, the others show their poster
+local MEDIA = "/catalog/" -- where phigros.tools has the pictures of the mods
 local CHECK = 3600 -- seconds github's answer about a mod is kept for
 local LOG = 60000 -- the bytes of the log shared, its end: a share sheet's text has a size limit
 local WHITE, DIM, FAINT, NEW = { 1, 1, 1, 1 }, { 1, 1, 1, 0.5 }, { 1, 1, 1, 0.08 }, { 0.56, 0.86, 1, 1 }
@@ -21,8 +20,8 @@ local WARNING = "Nobody reviewed this mod. It can change how the game plays and 
 
 local page -- the tab while the settings show it: { view =, font =, list =, rows = its objects, y = where the next goes }
 local latest = {} -- repo -> the latest release of an installed mod that isn't of the catalog, from github
-local posters, readmes = {}, {} -- path -> Texture, repo -> its README's blocks
-local link -- the repo of the link the app was opened with, until the chapter screen can ask about it
+local readmes = {} -- repo -> its README's blocks
+local link -- the repo of the link followed, until a menu can ask about it
 local shown -- the mod's page while it's open
 local redraw
 
@@ -37,6 +36,12 @@ end
 
 -- the newest release known of a mod: the catalog's for its mods, github's for the others
 local function newest(repo) return mods.catalog and mods.catalog[repo] or latest[repo] end
+
+-- the release an installed mod can be updated to, nil when it has the newest or needs a newer Phigros++ for it
+local function update(repo)
+  local new = newest(repo)
+  return new and new.version ~= mods.installed[repo].version and not phigrospp.samuelle.outdated(new.needs) and new or nil
+end
 
 -- what phigros.tools lists, then what github has for the installed mods it doesn't. done() runs once phigros.tools
 -- answered or didn't
@@ -65,6 +70,9 @@ local function allows(ready)
     yes = "Allow and install", no = "Don't install", message = table.concat(lines, "\n") })
 end
 
+-- a mod of the catalog goes by its name, another by its repository
+local function called(release) return release.name or release.repo end
+
 -- downloads releases one after the other behind a progress bar, installs them and reloads into them. from a coroutine
 local function install(releases)
   local at, job, failed, box, downloaded = 0, nil, nil, {}, {}
@@ -77,17 +85,15 @@ local function install(releases)
         downloaded[#downloaded + 1] = ready
         return step()
       end
-      failed = ("%s wasn't installed: %s."):format(release.name or release.repo, why)
+      failed = ("%s wasn't installed: %s."):format(called(release), why)
       box.close(false)
     end)
   end
-  -- a mod of the catalog goes by its name, another by its repository
-  local function name(release) return release.name or release.repo end
-  box = { title = #releases == 1 and name(releases[1]) or "Updating mods", message = "Downloading", yes = false,
+  box = { title = #releases == 1 and called(releases[1]) or "Updating mods", message = "Downloading", yes = false,
     no = "Cancel", progress = function()
       local release = releases[at]
       return job.progress(), #releases == 1 and ("Downloading %s"):format(size(release.size))
-        or ("Downloading %s, %s"):format(name(release), size(release.size))
+        or ("Downloading %s, %s"):format(called(release), size(release.size))
     end }
   step()
   local done = kit.confirm(box)
@@ -97,14 +103,17 @@ local function install(releases)
     job.cancelled = true
     job.request:Abort()
   end
-  local installed = false
+  local installed = {}
   for _, ready in ipairs(downloaded) do
     if allows(ready) then
       ready.install()
-      installed = true
+      installed[#installed + 1] = ready.release
     end
   end
-  if installed then phigrospp.reload() end
+  if #installed == 0 then return end
+  toast(#installed == 1 and ("%s %s is installed"):format(called(installed[1]), installed[1].version)
+    or ("%d mods are updated"):format(#installed), { icon = "check" })
+  phigrospp.reload()
 end
 
 -- asks whether to install the mod a link names, behind a warning when it isn't of the catalog. from a coroutine
@@ -112,7 +121,8 @@ local function ask(repo)
   phigrospp.wait(load)
   local release, why = newest(repo), nil
   if not release then release, why = phigrospp.wait(function(done) mods.latest(repo, done) end) end
-  if not release then
+  why = why or phigrospp.samuelle.outdated(release.needs)
+  if why then
     return kit.confirm({ title = repo, message = ("This mod can't be installed: %s."):format(why), yes = "OK", no = false })
   end
   local listed = mods.registry.listed[repo]
@@ -139,57 +149,14 @@ local function text(parent, pos, fontSize, value, colour, alignment, pivot)
   return t
 end
 
--- a text kept inside a box, from its top left corner: it wraps and what doesn't fit is cut
-local function boxed(parent, pos, box, fontSize, value, colour)
-  local t = text(parent, pos, fontSize, value, colour, 0, { 0, 1 }) -- UpperLeft
-  t.transform.sizeDelta, t.horizontalOverflow, t.verticalOverflow = box, 0, 0 -- Wrap, Truncate
-  return t
-end
-
--- a text as wide as given that takes the lines it needs, from its top left corner: the text and its height. markup
--- is only read when asked (ours, see rich), and before the height is: tags would count as text
-local function flowed(parent, pos, width, fontSize, value, colour, markup)
-  local t = boxed(parent, pos, { width, 0 }, fontSize, value, colour)
-  t.verticalOverflow, t.supportRichText = 1, markup or false -- Overflow
-  return t, t.preferredHeight
-end
-
--- shows a poster of phigros.tools in a RawImage once it's downloaded
-local function poster(view, path)
-  local function show()
-    if not il2cpp.alive(view) then return end
-    view.color = WHITE
-    kit.fit(view, posters[path])
-  end
-  if posters[path] then return show() end
-  phigrospp.request("GET", "/catalog/" .. path, nil, function(status, body)
-    if status ~= 200 then return end
-    posters[path] = posters[path] or phigrospp.texture(body)
-    show()
-  end)
-end
-
--- a picture as wide and high as given over the middle of a slanted frame placed as kit.bar's, which cuts it: a clip or
--- a poster (either can be nil). returns the frame
-local function framed(parent, pos, box, picture, path, clip)
-  local frame = kit.bar(parent, "phigrospp-mods-frame", pos, box, kit.colours.dark)
-  frame.gameObject:AddComponent(UE.UI.Mask)
-  local middle = { (box[1] - box[2] * SLOPE) / 2, box[2] / 2 }
-  if clip then
-    kit.video(frame.transform, "phigrospp-mods-clip", middle, picture, ("%s/catalog/%s"):format(phigrospp.site, clip),
-      posters[path], { 0.5, 0.5 })
-  elseif path then
-    local view = kit.place(frame.transform, "phigrospp-mods-poster", UE.UI.RawImage, middle, picture, { 0.5, 0.5 })
-    view.color = CLEAR
-    poster(view, path)
-  end
-  return frame
-end
+-- an error in a line, without its traceback and the place in the code it starts with
+local function brief(err) return (err:match("[^\n]*"):gsub("^%S-:%d+: ", "")) end
 
 -- a mod's preview, 16 by 9, covering a slanted frame
 local function preview(parent, pos, box, path, clip)
   local wide = math.max(box[1] + box[2] * SLOPE, box[2] * 16 / 9)
-  return framed(parent, pos, box, { wide, wide * 9 / 16 }, path, clip)
+  return kit.picture(parent, "phigrospp-mods-picture", pos, box, { wide, wide * 9 / 16 }, path and MEDIA .. path,
+    clip and MEDIA .. clip)
 end
 
 -- a slanted button from its top left corner, white as the game's unless it's given another colour
@@ -218,146 +185,28 @@ end
 
 local tappable = kit.tappable
 
--- how many characters the game counts in a text: its strings are utf-16
-local function units(value)
-  local n = 0
-  for _, c in utf8.codes(value) do n = n + (c > 0xFFFF and 2 or 1) end
-  return n
-end
-
--- a README's spans as the game's rich text, and its links: { from = the place of the link's first character in that
--- text, count =, url = }. the only tags are ours: a "<" of theirs is kept from starting one
-local function rich(spans, bold)
-  local parts, links, at = {}, {}, bold and 3 or 0 -- after the "<b>" around a bold text
-  for i, span in ipairs(spans) do
-    local t = span.text:gsub("<", "<\u{200B}")
-    local colour = (span.code or span.link) and ("<color=%s>"):format(span.code and "#ffd9a0" or "#8fdcff") or ""
-    local open = (span.bold and "<b>" or "") .. (span.italic and "<i>" or "") .. colour
-    if span.link then links[#links + 1] = { from = at + #open, count = units(t), url = span.link } end
-    parts[i] = open .. t .. (colour ~= "" and "</color>" or "") .. (span.italic and "</i>" or "") .. (span.bold and "</b>" or "")
-    at = at + units(parts[i])
-  end
-  local value = table.concat(parts)
-  return bold and "<b>" .. value .. "</b>" or value, links
-end
-
--- a link of a README is another mod to install, or a page for the browser
-local function follow(url)
-  local repo = url:match("^phigrospp://install/") and mods.repo(url)
-  if repo then return ask(repo) end
-  UE.Application.OpenURL(url)
-end
-
--- tap areas over the links of a text, a line of it each. the game says where its characters are (tags count as
--- characters without a width) once it drew the text
-local function linked(t, links)
-  local generator, scale = t.cachedTextGenerator, t.pixelsPerUnit
-  local chars, lines = generator.characters, generator.lines
-  for _, found in ipairs(links) do
-    for i = 0, lines.Count - 1 do
-      local line = lines:get_Item(i)
-      local next = i + 1 < lines.Count and lines:get_Item(i + 1).startCharIdx or chars.Count
-      local from, to = math.max(found.from, line.startCharIdx), math.min(found.from + found.count, next) - 1
-      if from <= to then
-        local first, last = chars:get_Item(from), chars:get_Item(to)
-        local area = kit.rect(t.transform, "phigrospp-mod-link", { first.cursorPos.x / scale, (line.topY - line.height) / scale },
-          { (last.cursorPos.x + last.charWidth - first.cursorPos.x) / scale, line.height / scale }, { 0, 0, 0, 0 }, { 0, 0 })
-        tappable(area, function() follow(found.url) end)
-      end
-    end
-  end
-end
-
--- a section's header, y down a slanted list as wide as given
-local function heading(parent, y, width, label, icon, note)
-  local area = kit.rect(parent, "phigrospp-mods-header", { -y * SLOPE, -y }, { width, kit.HEADER }, CLEAR, { 0, 1 })
-  kit.header(area.transform, page.font, label, icon, note)
-  return area
-end
-
--- draws a README's blocks (server/readme.ts of phigros.tools) in body, a slanted list, down from y: where they end.
--- each starts on the slant. its title and what the page already shows on top aren't drawn again
-local function document(body, blocks, y, shownAbove)
-  local clips, texts = 0, {}
-  local width = page.list.width
-  local column = width - 80 -- a high block's end stays within the slant
-  local function at(x, down) return { x - (y + (down or 0)) * SLOPE, -y - (down or 0) } end
-  local function write(spans, indent, fontSize, colour, bold)
-    local value, links = rich(spans, bold)
-    local t, height = flowed(body, at(indent), column - indent, fontSize, value, colour, true)
-    if #links > 0 then texts[#texts + 1] = { text = t, links = links } end
-    return height
-  end
-  for i, block in ipairs(blocks) do
-    if block.kind == "heading" then
-      local value = rich(block.spans)
-      if block.level < 3 and units(value) <= TITLE then
-        if i > 1 or block.level > 1 then
-          heading(body, y, width, value)
-          y = y + kit.HEADER
-        end
-      elseif i > 1 then
-        y = y + 20
-        y = y + write(block.spans, 0, 34, WHITE, true) + 16
-      end
-    elseif block.kind == "text" then
-      y = y + write(block.spans, 0, 28, WHITE) + 18
-    elseif block.kind == "item" then
-      local indent = block.depth * 40
-      text(body, at(indent, 18), 28, block.mark, DIM)
-      y = y + write(block.spans, indent + 48, 28, WHITE) + 10
-    elseif block.kind == "quote" then
-      local height = write(block.spans, 28, 28, DIM)
-      kit.bar(body, "phigrospp-mod-quote", at(0), { 6, height }, DIM)
-      y = y + height + 18
-    elseif block.kind == "code" then
-      local t, height = flowed(body, at(24, 16), column - 40, 24, block.text, { 1, 0.85, 0.63, 1 })
-      kit.bar(body, "phigrospp-mod-code", at(0), { width, height + 32 }, FAINT)
-      t.transform:SetAsLastSibling()
-      y = y + height + 32 + 18
-    elseif block.kind == "rule" then
-      kit.rect(body, "phigrospp-mod-rule", at(0, 10), { width, 2 }, FAINT, { 0, 1 })
-      y = y + 40
-    elseif block.poster ~= shownAbove then
-      -- as wide as it is, within the column and 480 high, its left and right ends cut to the slant
-      local scale = math.min(1, column / block.width, 480 / block.height)
-      local box = { block.width * scale, block.height * scale }
-      local plays = block.clip and clips < CLIPS
-      if plays then clips = clips + 1 end
-      framed(body, at(0), { box[1] - box[2] * SLOPE, box[2] }, box, block.poster, plays and block.clip)
-      y = y + box[2] + 24
-    end
-  end
-  -- the links are found once the texts are drawn
-  after(0.1, function()
-    for _, linking in ipairs(texts) do
-      if il2cpp.alive(linking.text) then linked(linking.text, linking.links) end
-    end
-  end)
-  return y
-end
-
 -- a mod's page, in place of the list on the tab's own background and as slanted: its clip or poster under its name,
 -- what can be done with it beside, then its README. it scrolls as a whole. the game's back button closes it (see the
 -- hook below)
 local function show(repo)
   local m, info, new = mods.installed[repo], mods.catalog and mods.catalog[repo], newest(repo)
+  local newer, old = m and update(repo), new and phigrospp.samuelle.outdated(new.needs)
   local list, area = page.list.transform.gameObject, page.view.rect
   list:SetActive(false)
   shown = kit.panel(page.view, "phigrospp-mod", function()
     shown = nil
     if il2cpp.alive(list) then list:SetActive(true) end
   end, 0)
+  kit.onBack(shown.transform, shown.close)
   local width = page.list.width
   local scroll = kit.list(shown.transform, "phigrospp-mod-page", { 0, 0 }, { area.m_Width, area.m_Height }, width)
   local body, wide = scroll.rows, width - SIDE - GAP
   local hero = preview(body, { 0, 0 }, { wide, HERO }, info and info.poster, info and info.clip).transform
   local lean, shade = HERO * SLOPE, 130
   kit.rect(hero, "phigrospp-mod-shade", { -lean, 0 }, { wide + lean, shade }, { 0, 0, 0, 0.75 }, { 0, 0 })
-  local update = m and new and new.version ~= m.version
   text(hero, { 32 - (HERO - 84) * SLOPE, 84 }, 52, info and info.name or repo:match("/(.*)"), WHITE)
   facts(hero, { 32 - (HERO - 34) * SLOPE, 34 }, 28, { repo:match("^[^/]+"),
-    update and ("%s, %s is out"):format(m.version, new.version) or (m or new).version, size((m or new).size) }, repo,
+    newer and ("%s, %s is out"):format(m.version, new.version) or (m or new).version, size((m or new).size) }, repo,
     info and info.stars)
 
   -- stacked up from the preview's bottom, five of them fit. what the page is opened for comes first, where the song
@@ -367,7 +216,7 @@ local function show(repo)
     plate(body, { wide + GAP - down * SLOPE, -down }, { SIDE, BUTTON }, label, fn, colour or FAINT, ink or WHITE)
     down = down - BUTTON - (HERO - 5 * BUTTON) / 4
   end
-  if update or not m then
+  if newer or not (m or old) then
     action(m and "Update" or "Install", function()
       shown.close() -- the download shows over the list
       install({ new })
@@ -395,12 +244,10 @@ local function show(repo)
   end
   action("GitHub", function() UE.Application.OpenURL("https://github.com/" .. repo) end)
 
-  local y = HERO + 36
-  local function fits() scroll.content.sizeDelta = { 0, y + 60 } end
-  local function say(value, colour)
-    y = y + select(2, flowed(body, { -y * SLOPE, -y }, width - 80, 28, value, colour)) + 30
-  end
+  local add = kit.document(scroll, page.font, HERO + 36, MEDIA, info and info.poster)
+  local function say(value, colour) add({ { kind = "text", spans = { { text = value } }, colour = colour } }) end
   if m and m.error then say(m.error:sub(1, 1500), kit.danger) end
+  if old then say(("%s can't be installed: %s."):format(new.version, old), DIM) end
   local granted = {}
   for id in pairs(m and m.granted or {}) do granted[#granted + 1] = phigrospp.samuelle.told(id) end
   table.sort(granted)
@@ -409,20 +256,12 @@ local function show(repo)
   if failure then
     say(("Failed %d times since the game started, last with:\n%s"):format(failure.count, failure.message), kit.danger)
   end
-  if not info then
-    say(WARNING, WHITE)
-    return fits()
-  end
-  fits()
-  local function read()
-    y = document(body, readmes[repo], y, info.poster)
-    fits()
-  end
-  if readmes[repo] then return read() end
+  if not info then return say(WARNING) end
+  if readmes[repo] then return add(readmes[repo]) end
   phigrospp.request("GET", ("/catalog/%s/readme.json"):format(repo), nil, function(status, answer)
     if status ~= 200 then return end
     readmes[repo] = phigrospp.json.decode(answer)
-    if il2cpp.alive(body) then read() end
+    add(readmes[repo])
   end)
 end
 
@@ -435,7 +274,7 @@ end
 local function at(x) return { x - page.y * SLOPE, -page.y } end
 
 local function header(label, icon)
-  placed(heading(page.list.rows, page.y, page.list.width, label, icon), kit.HEADER)
+  placed(kit.heading(page.list.rows, page.y, page.list.width, page.font, label, icon), kit.HEADER)
 end
 
 -- what there is to say of an empty section
@@ -451,9 +290,8 @@ local function buttons(list)
   end
 end
 
--- a row: { title =, text = the dimmer line under it, or facts = (with repo = and stars =) for a mod's, poster = shown
--- on its left, mark = the button on its right, mark.danger for an error's, switch = whether the mod is on and toggle =
--- what tapping its switch does, tap = what tapping the row does }
+-- a row: { title =, facts = (with repo =, stars =) or text =, poster =, mark = its button (mark.danger for an
+-- error's), switch = whether the mod is on, toggle = what its switch does, tap = what the row does }
 local function row(r)
   local list = page.list
   local shape = kit.bar(list.rows, "phigrospp-mods-row", at(0), { list.width, ROW }, FAINT)
@@ -483,7 +321,8 @@ local function row(r)
   if r.facts then
     facts(parent, { x - 10, ROW / 2 - 24 }, 26, r.facts, r.repo, r.stars)
   else
-    boxed(parent, { x - 10, ROW / 2 - 6 }, { right - x, 36 }, 26, r.text, DIM)
+    -- no row fits 160 characters, and cutting a long text one by one is slow
+    kit.cut(text(parent, { x - 10, ROW / 2 - 24 }, 26, "", DIM), r.text:sub(1, (utf8.offset(r.text, 160) or 0) - 1), right - x)
   end
   if r.tap then tappable(shape, r.tap) end
   placed(shape, ROW + GAP)
@@ -549,14 +388,14 @@ function redraw()
   table.sort(repos)
   if #repos > 0 then header("Installed", "check") end
   for _, repo in ipairs(repos) do
-    local m, info, new = mods.installed[repo], mods.catalog and mods.catalog[repo], newest(repo)
-    local update = new and new.version ~= m.version
-    if update then updates[#updates + 1] = new end
+    local m, info, new = mods.installed[repo], mods.catalog and mods.catalog[repo], update(repo)
+    updates[#updates + 1] = new
     local function open() show(repo) end
     row({ title = info and info.name or repo:match("/(.*)"), poster = info and info.poster, repo = repo,
-      facts = { repo:match("^[^/]+"), m.version }, stars = info and info.stars,
+      text = m.error and "Not loaded: " .. brief(m.error),
+      facts = not m.error and { repo:match("^[^/]+"), m.version }, stars = info and info.stars,
       mark = (m.error or mods.failures[repo]) and { label = "Errors", danger = true, tap = open }
-        or update and { label = "Update", tap = function() install({ new }) end },
+        or new and { label = "Update", tap = function() install({ new }) end },
       switch = m.enabled, toggle = function()
         mods.enable(repo, not m.enabled)
         phigrospp.reload()
@@ -584,7 +423,7 @@ function redraw()
   if #names > 0 then header("Local mods", "pencil") end
   for _, name in ipairs(names) do
     local failure = mods.failures["mods/" .. name]
-    row({ title = name, text = failure and failure.message:match("[^\n]*") or here[name] })
+    row({ title = name, text = failure and brief(failure.message) or here[name] })
   end
   page.list.content.sizeDelta = { 0, page.y + 32 }
 end
@@ -606,8 +445,25 @@ tab("Mods", nil, function(view, font)
   load(redraw)
 end)
 
--- the mod a link names is asked about on the chapter screen, where the game's popup is loaded. phigrospp://mods/off is
--- the way out when a mod keeps the player from the Mods tab, or stops the game once it started
+-- once a launch, the chapter screen tells of the mods of the catalog having an update
+local told, dismiss = phigrospp.reloaded, nil
+on("scene", function(name)
+  if dismiss then dismiss() end
+  dismiss = nil
+  if told or name ~= "ChapterSelector" or not next(mods.installed) then return end
+  mods.refresh(function()
+    if told or scene() ~= "ChapterSelector" then return end
+    told = true
+    local updates = {}
+    for repo in pairs(mods.installed) do updates[#updates + 1] = update(repo) end
+    if #updates == 0 then return end
+    dismiss = toast(#updates == 1 and ("%s has an update"):format(called(updates[1])) or ("%d mods have an update"):format(#updates),
+      { seconds = 8, icon = "download", tap = function() phigrospp.openTab("Mods") end })
+  end)
+end)
+
+-- a link's mod is asked about where the game's popup is loaded. phigrospp://mods/off is the way out when a mod keeps
+-- the player from the Mods tab, or stops the game once it started
 on("link", function(url)
   if url == "phigrospp://mods/off" then
     mods.off()
@@ -617,7 +473,7 @@ on("link", function(url)
 end)
 
 on("update", function()
-  if link and scene() == "ChapterSelector" and not kit.occupied() then
+  if link and (scene() == "ChapterSelector" or scene() == "Setting") and not kit.occupied() then
     local repo = link
     link = nil
     coroutine.wrap(ask)(repo)

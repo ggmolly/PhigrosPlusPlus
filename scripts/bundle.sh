@@ -6,7 +6,7 @@
 set -euo pipefail
 MOD=$(dirname "$(dirname "$(realpath "$0")")")
 SRC=$MOD/phigrospp
-CORE="samuelle/access prelude ios settings net engine samuelle/dialog android icons toast screens identity pages game extras modifiers replay charts sync player picker leaderboard skin update samuelle/permissions samuelle/wall samuelle/globals mods catalog"
+CORE="samuelle/access prelude ios settings net engine samuelle/dialog android icons toast screens document identity pages game extras modifiers replay charts sync player picker leaderboard skin update samuelle/permissions samuelle/wall samuelle/globals mods catalog"
 for file in "$SRC"/lua/*.lua "$SRC"/samuelle/*.lua; do
   name=${file#"$SRC"/} && name=${name#lua/} && name=${name%.lua}
   [[ " $CORE " == *" $name "* ]] || { echo "bundle.sh: $name.lua is not in CORE" >&2; exit 1; }
