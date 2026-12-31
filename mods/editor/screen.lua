@@ -19,6 +19,7 @@ local TYPE = { Tap = 1, Drag = 2, Hold = 3, Flick = 4 }
 -- the steps across a line new and moved notes land on, by editor.X_GRIDS
 local X_NAMES = { "X 1", "X 0.5", "X 0.25", "W/10", "W/20", "W/40" }
 local TOP = 96 -- the top bar's height
+local SONG = 30 -- the height of the whole song's bar, over the timeline
 local SPAN = 10.5 -- the lane shows x from -SPAN to SPAN line units, the playfield's edges at EDGE
 local EDGE = 0.5 / 0.05625
 local NOTE_W = 989 / 8080 / 0.05625 -- a note's width in line units, as the game draws it
@@ -601,7 +602,13 @@ local function drawLane()
   l.box.done()
 end
 
--- the timeline: beats across, the playhead in the middle
+-- moves the playhead to a beat typed, from the clock
+local function askBeat()
+  local beat = kit.ask("Beat", tonumber(("%.3f"):format(tickOf(ed.marks, ed.t) / TPB)))
+  if beat then ed.link.transport({ at = secOf(ed.marks, beat * TPB) }) end
+end
+
+-- the timeline: beats across, the playhead in the middle, and over them the whole song with its bpm points
 local function drawTimeline()
   local tl = ed.timeline
   local half = tl.w / 2 / ed.zoom
@@ -612,6 +619,9 @@ local function drawTimeline()
       bar and tl.h * 0.7 or tl.h * 0.35, bar and WHITE or DIM)
   end
   tl.ticks.done()
+  for _, mark in ipairs(ed.marks) do tl.song.put(mark.sec / ed.length * tl.w, tl.h + SONG / 2, 3, SONG, LIT) end
+  tl.song.put(ed.t / ed.length * tl.w, tl.h + SONG / 2, 6, SONG, WHITE)
+  tl.song.done()
 end
 
 -- building ---------------------------------------------------------------------------------------------------------
@@ -673,14 +683,16 @@ local function build()
   local rh, gap = math.min(96, (low - 40) / 3), 10
   local ty = low - 10 - rh / 2
   local zoomW = 100
-  local tl = { w = stageW - 2 * zoomW - 3 * gap - 10, h = rh }
-  local area = kit.rect(canvas, "editor-timeline", { 10, ty }, { tl.w, tl.h }, PANEL, { 0, 0.5 })
+  local tl = { w = stageW - 2 * zoomW - 3 * gap - 10, h = rh - SONG }
+  local area = kit.rect(canvas, "editor-timeline", { 10, ty }, { tl.w, rh }, PANEL, { 0, 0.5 })
   area.gameObject:AddComponent(UE.UI.RectMask2D)
   tl.ticks = W.pool(area.transform, "editor-tick")
   kit.rect(area.transform, "editor-timeline-head", { tl.w / 2, tl.h / 2 }, { 3, tl.h }, LIT, { 0.5, 0.5 })
-  kit.rect(area.transform, "editor-clock-plate", { 0, tl.h / 2 }, { 210, tl.h }, { 0, 0, 0, 1 }, { 0, 0.5 })
+  local plate = kit.rect(area.transform, "editor-clock-plate", { 0, tl.h / 2 }, { 210, tl.h }, { 0, 0, 0, 1 }, { 0, 0.5 })
   ed.clock = kit.text(area.transform, "editor-clock", ed.font, { 12, tl.h / 2 }, { 0, 0 }, 26, 3, { 0, 0.5 })
   ed.clock.color = DIM
+  local song = kit.rect(area.transform, "editor-song", { 0, tl.h }, { tl.w, SONG }, W.FAINT, { 0, 0 })
+  tl.song = W.pool(area.transform, "editor-song-mark")
   ed.timeline = tl
   kit.touch(area, {
     began = function(x)
@@ -690,6 +702,17 @@ local function build()
     moved = function(x) scrub(tl.t0 - (x - tl.from) / ed.zoom) end,
     ended = scrubbed,
   })
+  local function seek(x) scrub(x / tl.w * ed.length) end
+  kit.touch(song, {
+    began = function(x)
+      ed.link.transport({ playing = false })
+      seek(x)
+    end,
+    moved = seek,
+    ended = scrubbed,
+  })
+  kit.touch(plate, {}) -- its fingers don't drag the timeline
+  kit.tappable(plate, askBeat)
   W.row(canvas, 20 + tl.w, ty, 2 * zoomW + gap, rh, {
     { { icon = "minus" }, function() ed.zoom = math.max(60, ed.zoom / 1.25) end },
     { { icon = "plus" }, function() ed.zoom = math.min(2000, ed.zoom * 1.25) end },

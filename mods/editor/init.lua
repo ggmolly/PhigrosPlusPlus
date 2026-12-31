@@ -226,16 +226,16 @@ local function tapped(doc)
   if chosen then chosen(doc) end
 end
 
--- a project from a song file: its title, the file, its bpm
+-- a project from a song file: the file, its title (the file's name until typed), its bpm
 local function create()
   if phigrospp.platform == "ios" then
     return toast("iOS has no file picker: a chart starts from phigros.tools, in a browser paired with the game")
   end
-  local title = kit.ask("Title", "")
-  if not title or not title:find("%S") then return end
   local data, name = phigrospp.pick("audio/*")
   if not data then return name and toast(name) end
   if #data > P.MUSIC then return toast("The song file can be 8 MB at most") end
+  local title = kit.ask("Title", (name:gsub("%.%w+$", "")))
+  if not title or not title:find("%S") then return end
   local bpm = kit.ask("BPM", 120)
   if not bpm or bpm <= 0 then return toast("A BPM is a number above 0") end
   local doc = P.create(title, data, (name:match("%.(%w+)$") or "mp3"):lower(), bpm)
