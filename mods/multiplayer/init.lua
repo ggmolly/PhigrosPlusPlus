@@ -11,7 +11,7 @@ local DOMAIN = "phigros.tools rooms v1\0" -- the profile's key signs requests an
 local MENUS = { ChapterSelector = true, SongSelector = true } -- where the room shows
 local LEVELS = { EZ = true, HD = true, IN = true, AT = true }
 local charts = phigrospp.charts
-local RETRY, TRIES = 3, 10 -- seconds before a dropped connection is made again, and how many times
+local RETRY, TRIES = 3, 40 -- seconds before a dropped connection is made again, and how many times
 local LOST = 20 -- seconds a match may take to reach its song
 local KEPT = 100 -- the chat lines kept, the oldest go first
 local NO_PROFILE = { "Rooms need a phigros.tools profile",
@@ -37,6 +37,8 @@ local scores = setting("Show the room's scores while playing", true, { category 
 -- followed while none of their play came yet
 local mp = { chat = {} }
 local screen
+local board = require("board")
+local asked, password -- the password last typed, and the one the room was entered with
 local socket, tries = nil, 0
 local entering -- the id of the room being joined (it may ask a password), true while one is made
 local tried -- whether the last join came with a password
@@ -58,6 +60,17 @@ end
 
 local heard = {} -- what the server says, by its t
 
+-- out of the room for good, or of the try to join one
+local function out()
+  mp.lost, entering = false, nil
+  heard.room({})
+end
+
+local function leave()
+  if mp.lost then return out() end -- the server gives the seat away by itself
+  send({ t = "leave" })
+end
+
 local function connect()
   if socket then return end
   local s
@@ -67,13 +80,15 @@ local function connect()
     if tries == 0 then entering = nil end
     tries = tries + 1
     if mp.room and tries <= TRIES then
+      mp.lost = true -- the connection dropped and the room waits for it
+      screen.refresh()
       return after(RETRY, function()
         if socket == s then s.open() end
       end)
     end
-    socket, entering = nil, nil
+    socket = nil
     say(UNREACHABLE)
-    heard.room({})
+    out()
   end)
   socket = s
 end
@@ -81,12 +96,12 @@ end
 -- makes or joins a room, which takes a profile
 local function enter(message)
   if not phigrospp.tag() then return say(NO_PROFILE) end
-  entering, tried = message.room or true, message.password ~= ""
+  entering, asked, tried = message.room or true, message.password, message.password ~= ""
   connect()
   send(message)
 end
 
-local function join(id, password) enter({ t = "join", room = id, password = password }) end
+local function join(id, typed) enter({ t = "join", room = id, password = typed }) end
 
 -- a tap on a room or its link, once until the server answers
 local function visit(id)
@@ -116,8 +131,23 @@ local function follow(p)
   screen.refresh()
 end
 
+-- whether this game has the room's chart at the level picked, asked again each time the room shows: it may have been
+-- downloaded or unlocked meanwhile
+local function check()
+  local chart, mine = mp.room and mp.room.chart, mp.room and seat(mp.room, mp.me.id)
+  if chart then send({ t = "able", able = charts.has(chart.id, mine.level, chart.file) }) end
+end
+
+-- the server gave the seat away before the connection was back: the room is joined again as it was left
+local function rejoin(room)
+  join(room.id, password)
+  if seat(room, mp.me.id).watching then send({ t = "spectate", spectate = true }) end
+  if spectating then send({ t = "follow", player = spectating.id, from = spectating.parts }) end
+end
+
 function heard.room(m)
   local room, was = m.room, mp.room
+  if mp.lost and not room then return rejoin(was) end
   mp.room = room
   phigrospp.emit("room", room)
   if not room then
@@ -130,15 +160,19 @@ function heard.room(m)
   if entering == true or entering == room.id then entering = nil end
   -- a room just entered takes the screen from the friends
   if not was or was.id ~= room.id then
-    mp.chat, checked = {}, nil
+    mp.chat, checked, password = {}, nil, asked
     friends.close()
+  end
+  if mp.lost then
+    mp.lost, checked = false, nil
+    if not playing() then toast("Back in " .. room.name, { icon = "users" }) end
   end
   -- each game says whether it has a chart at the level its player picked, once
   local chart, mine = room.chart, seat(room, mp.me.id)
   local key = chart and chart.entry .. " " .. mine.level
   if key ~= checked then
     checked = key
-    if chart then send({ t = "able", able = charts.has(chart.id, mine.level, chart.file) }) end
+    check()
   end
   -- a game that plays for the room without a match was restarted during it (the server kept its place): it gave up
   if mine.playing and not match then send({ t = "quit" }) end
@@ -184,8 +218,8 @@ function heard.error(m)
   if m.code ~= "password" then
     entering = nil
     say(ERRORS[m.code])
-    -- out of the room on this device, or never in one
-    if m.code == "elsewhere" or not mp.room then heard.room({}) end
+    -- out of the room on this device, not let back in, or never in one
+    if m.code == "elsewhere" or mp.lost or not mp.room then out() end
     return
   end
   local id = entering
@@ -193,7 +227,7 @@ function heard.error(m)
     input = "Password", yes = "Join", done = function(ok, typed)
       entering = nil
       if ok then return join(id, typed) end
-      if not mp.room then hang() end
+      if mp.lost or not mp.room then out() end
     end })
 end
 
@@ -241,8 +275,6 @@ end
 
 -- the song: the score goes to the room as it's played, the result at its end -------------------------------------
 
-local board -- the room's scores over the song: its texts, best first
-
 -- what a play's accuracy is worth on the game's charts, a fan chart has no constant
 local function rks(level, accuracy)
   local chart = not mp.room.chart.file and song(mp.room.chart.id).charts[level]
@@ -256,12 +288,13 @@ local function ranked()
   local list, mine = {}, stats()
   for _, p in ipairs(mp.room.players) do
     local own = p.player.id == mp.me.id
-    local live = own and match and not match.done
+    local live = own and mine and match and not match.done
     if p.playing or p.score > 0 or live then
       local play = live and mine or p
       local num, den = phigrospp.rules.ratio(p.mods)
-      list[#list + 1] = { name = p.player.name, own = own, accuracy = play.accuracy, score = M.total(play.score, p.mods),
-        rks = rks(p.level, play.accuracy) * num / den, worth = play.accuracy * num / den }
+      list[#list + 1] = { id = p.player.id, name = p.player.name, accuracy = play.accuracy,
+        score = M.total(play.score, p.mods), rks = rks(p.level, play.accuracy) * num / den,
+        worth = play.accuracy * num / den, colour = { 1, 1, 1, own and 1 or not mine and p.playing and 0.3 or 0.6 } }
     end
   end
   table.sort(list, function(a, b)
@@ -269,6 +302,18 @@ local function ranked()
     if a.worth ~= b.worth then return a.worth > b.worth end
     return a.score > b.score
   end)
+  return list
+end
+
+-- the match as it stands, then on the result screen as the server ranked it once everyone is done
+local function standings()
+  local last = mp.room.last
+  if playing() or mp.room.playing or not last then return ranked() end
+  local list = {}
+  for i, p in ipairs(last.plays) do
+    list[i] = { id = p.player.id, name = p.player.name, accuracy = p.accuracy, score = p.total,
+      colour = p.player.id == mp.me.id and ui.colours.gold or { 1, 1, 1, 0.6 } }
+  end
   return list
 end
 
@@ -280,18 +325,10 @@ on("song", function()
     match.started = true
     phigrospp.pausing(false) -- the others wait on this play
   else
+    match = nil
     return
   end
-  board = nil
-  if not scores() then return end
-  local u = UE.Screen.height / 1080
-  local canvas = ui.overlay("phigrospp-room-scores", 32000).transform
-  local font = ui.scoreFont()
-  board = {}
-  for i = 1, 8 do
-    board[i] = ui.text(canvas, "phigrospp-room-score", font, { 36 * u, (700 - i * 44) * u }, { 0, 0 }, 28 * u, 3) -- MiddleLeft
-    board[i].supportRichText = false
-  end
+  if scores() then board.open(false) end
 end)
 
 -- what was played since the last part of the stream, which waits for the connection like the rest: a part missing
@@ -308,8 +345,8 @@ every(0.5, function()
     match = nil
     return screen.refresh()
   end
-  if not (match or spectating) or not playing() or not mp.room then return end
-  if match and not match.done then
+  if not (match or spectating) or not mp.room then return end
+  if match and not match.done and playing() then
     stream()
     local s = stats()
     local judged = s.perfect + s.good + s.bad + s.miss -- a miss changes the accuracy, not the score
@@ -319,13 +356,7 @@ every(0.5, function()
       send({ t = "score", score = s.score, accuracy = s.accuracy, combo = s.combo })
     end
   end
-  if not board or not il2cpp.alive(board[1]) then return end
-  local list = ranked()
-  for i, row in ipairs(board) do
-    local p = list[i]
-    row.text = p and ("%d  %.2f%%  %07d  %s"):format(i, p.accuracy, p.score, p.name) or ""
-    row.color = { 1, 1, 1, p and p.own and 1 or 0.6 }
-  end
+  if board.shown() then board.show(standings()) end
 end)
 
 on("finish", function(result)
@@ -338,6 +369,10 @@ end)
 
 -- back in a menu, the match is over for this player: one who left the song before its end gave up
 on("scene", function(name)
+  if name == "LevelOver" and mp.room and (spectating or match and match.done) then
+    board.open(true)
+    board.show(standings())
+  end
   if match and match.started and MENUS[name] then
     if not match.done then send({ t = "quit" }) end
     match = nil
@@ -354,8 +389,8 @@ end)
 
 -- shown: whether the room's screen has its place, in a menu while no match is played. a menu's scene is still the
 -- active one in the frame its objects die leaving it (its class is named as the scene)
-screen = require("screen")(mp, { send = send, enter = enter, join = visit, follow = follow, seat = seat,
-  friends = friends, shown = function()
+screen = require("screen")(mp, { send = send, enter = enter, join = visit, leave = leave, follow = follow, seat = seat,
+  check = check, friends = friends, shown = function()
     return MENUS[scene()] and UE.Object.FindObjectOfType(CS[scene()]) and not match
       and (not spectating or mp.waiting) and not friends.showing()
   end })

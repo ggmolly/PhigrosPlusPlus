@@ -15,7 +15,8 @@ local C = kit.colours
 local WHITE, DIM, FAINT, DARK, GOLD, GREEN, RED = C.white, C.dim, C.faint, C.dark, C.gold, C.green, C.red
 local LEVELS = { "EZ", "HD", "IN", "AT" }
 
--- mp is the mod's state (init.lua), room what it can do: send, enter, join, follow, seat, shown, and the friends mod
+-- mp is the mod's state (init.lua), room what it can do: send, enter, join, leave, follow, seat, check, shown, and the
+-- friends mod
 return function(mp, room)
   local S = {}
   local V = kit.view("phigrospp-room") -- the canvas over the menu, with the list's panel or the room's
@@ -93,7 +94,7 @@ return function(mp, room)
         message = #r.players == 1 and "The room closes when its last player leaves."
           or r.host == mp.me.id and "The player who joined after you becomes its host."
           or "You can join it again from the rooms." }) then
-      room.send({ t = "leave" })
+      room.leave()
     end
   end
 
@@ -149,13 +150,17 @@ return function(mp, room)
     room.send({ t = "pick", level = me.level, mods = M.pick() })
   end
 
+  -- gets the room's fan chart from its site, the others see it coming
+  local function download()
+    local chart, me = mp.room.chart, room.seat(mp.room, mp.me.id)
+    if not me.able then room.send({ t = "able", able = false, downloading = true }) end
+    phigrospp.charts.get(chart.id, me.level, chart.file)
+    room.check()
+  end
+
   local function level()
     local chart, me = mp.room.chart, room.seat(mp.room, mp.me.id)
-    -- a fan chart has one level: the tap gets it from its site when this device lacks it
-    if chart.file then
-      if phigrospp.charts.get(chart.id, me.level, chart.file) then room.send({ t = "able", able = true }) end
-      return
-    end
+    if chart.file then return download() end -- it has one level
     local at
     for i, name in ipairs(LEVELS) do
       if name == me.level then at = i end
@@ -179,6 +184,17 @@ return function(mp, room)
     end
   end
 
+  local function start()
+    local late = {}
+    for _, p in ipairs(mp.room.players) do
+      late[#late + 1] = p.downloading and not p.watching and not p.away and p.player.name or nil
+    end
+    if #late == 0 or kit.confirm({ title = ("Start without %s?"):format(table.concat(late, ", ")), yes = "Start",
+        message = "They're still downloading the chart and would sit this match out." }) then
+      room.send({ t = "start" })
+    end
+  end
+
   local function say()
     local line = field.text
     if not line:find("%S") then return end
@@ -199,10 +215,12 @@ return function(mp, room)
 
   -- what a player's row says on its right: their accuracy while a match is played, else their place in the last one
   local function state(r, p)
+    if p.away then return "Away", DIM end
     if p.watching then return "Spectating", DIM end
     if r.playing and (p.playing or p.score > 0) then
       return ("%.2f%%"):format(p.accuracy), p.playing and WHITE or DIM
     end
+    if p.downloading then return "Downloading", GOLD end
     if r.chart and not p.able then return "No chart", RED end
     for _, play in ipairs(r.last and r.last.plays or {}) do
       if play.player.id == p.player.id then return ("#%d  %.2f%%"):format(play.rank, play.accuracy), DIM end
@@ -226,13 +244,14 @@ return function(mp, room)
     end)
 
     -- the host renames the room by tapping its name
-    part("title", ("%s %s"):format(host, r.name), function(root)
+    part("title", ("%s %s %s"):format(host, mp.lost, r.name), function(root)
       local x = 244 + text(root, { 220, TOP }, 56, r.name).preferredWidth
       if r.locked then
         icon(root, { x, TOP }, 40, "lock", DIM)
         x = x + 56
       end
-      if not host then return end
+      if mp.lost then text(root, { x, TOP }, 32, "Reconnecting...", GOLD) end
+      if mp.lost or not host then return end
       icon(root, { x, TOP }, 40, "pencil", DIM)
       tappable(kit.rect(root, "phigrospp-room-rename", { 200, TOP }, { x + 60 - 200, 110 }, { 0, 0, 0, 0 }), rename)
     end)
@@ -281,8 +300,7 @@ return function(mp, room)
     -- the chart the room is on, at the level and with the modifiers the player picked: a tap on the level goes to
     -- the next one they have
     local chart = r.chart
-    local key = chart and ("%d %s %d %s %s %s %s"):format(chart.entry, me.level, me.mods, me.able, me.watching, r.playing,
-      host)
+    local key = chart and ("%d %s %d %s %s"):format(chart.entry, me.level, me.mods, r.playing, host)
     local cx, wide = LEFT + column + 90, math.min(760, width - column - 210)
     local tall = math.floor(wide * 0.527) -- as wide for its height as the game's covers
     local cy = H - 140 - tall - 46
@@ -307,10 +325,6 @@ return function(mp, room)
       if not r.playing then tappable(picked, level) end
       local strip = M.strip(root, me.mods, { cx + 196, cy - 112 }, 52)
       if me.mods ~= 0 then text(root, { cx + 212 + strip.sizeDelta.x, cy - 112 }, 30, M.multiplier(me.mods), DIM) end
-      local note = not me.able and (chart.file and "Tap the level to download this chart"
-          or "You don't have this chart at this level, tap the level for another")
-        or r.playing and (me.watching and "Tap a player to watch them play" or "A match is being played") or ""
-      text(root, { cx, cy - 176 }, 28, note, me.able and DIM or RED, 3, nil, wide)
     end)
 
     -- the charts queued after it, as rows like the players': the level each was added at, its song, who added it,
@@ -346,19 +360,30 @@ return function(mp, room)
 
     -- the host starts once everyone who plays and has the chart is ready, and someone plays. everyone adds charts
     -- and picks their modifiers
-    local waiting, players = chart == nil, 0
+    local late, players = {}, 0
     for _, p in ipairs(r.players) do
-      players = players + ((p.watching or not p.able) and 0 or 1)
-      waiting = waiting or p.player.id ~= r.host and not p.watching and p.able and not p.ready
+      if not p.watching and p.able and not p.away then
+        players = players + 1
+        if p.player.id ~= r.host and not p.ready then late[#late + 1] = p.player.name end
+      end
     end
-    waiting = waiting or players == 0
+    local waiting = not chart or players == 0 or #late > 0
+    local note = not chart and "" or not me.able and (not chart.file
+          and "You don't have this chart at this level, tap the level for another"
+        or me.watching and "Tap the level to download this chart" or "")
+      or r.playing and (me.watching and "Tap a player to watch them play" or "A match is being played")
+      or host and #late > 0 and "Waiting for " .. table.concat(late, ", ") or ""
+    part("note", note, function(root)
+      text(root, { cx, cy - 176 }, 28, note, me.able and DIM or RED, 3, nil, wide)
+    end)
     part("actions", ("%s %s %s %s %s %s %s"):format(host, r.playing, waiting, me.ready, me.able, me.watching, chart ~= nil),
       function(root)
         if r.playing or not host and me.watching then return end
         local x = width - LEFT - BUTTON
-        if host then
-          action(root, { x, 158 }, BUTTON, "Start", not waiting and function() room.send({ t = "start" }) end,
-            not waiting and GREEN)
+        if chart and chart.file and not me.able and not me.watching then
+          action(root, { x, 158 }, BUTTON, "Download", download, GREEN)
+        elseif host then
+          action(root, { x, 158 }, BUTTON, "Start", not waiting and start, not waiting and GREEN)
         elseif chart and me.able then
           action(root, { x, 158 }, BUTTON, "Ready", function() room.send({ t = "ready", ready = not me.ready }) end,
             me.ready and GREEN)
@@ -424,6 +449,7 @@ return function(mp, room)
       end)
       return
     end
+    if view == "room" and V.shown() ~= view then room.check() end
     V.show(view)
     if view == "list" then drawList() elseif view == "waiting" then drawWaiting(mp.waiting) else drawRoom(r) end
   end
