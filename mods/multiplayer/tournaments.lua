@@ -1,16 +1,16 @@
--- tournaments: brackets of 1v1 matches (duel.lua), each played in a room of its own. designed by srxomoiden (the brief
--- of github.com/srxomoiden/phigros-tournament-mod). phigros.tools keeps them and opens the matches (its
--- server/tournaments.ts), this lists the player's own, enters and hosts them, and draws the bracket
+-- tournaments: brackets of 1v1 matches (duel.lua) that phigros.tools runs (its server/tournaments.ts)
+-- designed by srxomoiden, github.com/srxomoiden/phigros-tournament-mod
 
 local UE = CS.UnityEngine
 local kit, json, D = phigrospp.ui, phigrospp.json, require("duel")
 local C = kit.colours
-local WHITE, DIM, FAINT, GOLD, GREEN, RED = C.white, C.dim, C.faint, C.gold, C.green, C.red
+local WHITE, DIM, GOLD, GREEN, RED = C.white, C.dim, C.gold, C.green, C.red
 local API = "/api/tournaments"
 local LISTED, SHOWN = 10, 4 -- seconds between two reads of the player's tournaments, and of the one shown
 local GAP = 16 -- between the buttons at the bottom right
 local COLUMN, MATCH, EVERY, HEAD = 440, { 400, 100 }, 120, 60 -- the bracket's
-local OWN = { 1, 0.84, 0.4, 0.28 } -- the player's own matches
+local ROW, WON_ROW, LOST, LINK = { 0.1, 0.07, 0.1, 1 }, { 0.3, 0.27, 0.31, 1 }, { 1, 1, 1, 0.8 }, { 1, 1, 1, 0.4 }
+local SLOPE = CS.SettingItemsManager.InverseSlope
 local CAPS, WAITS = { 4, 8, 16, 32, 64, 128 }, { 5, 10, 15, 20, 30 }
 local CARDS = { [3] = 5, [5] = 7 } -- the charts drawn for a match, by its songs
 local SEEDINGS = { rks = "By RKS", random = "Random" }
@@ -253,7 +253,7 @@ return function(friends, changed)
     for _, size in ipairs(sizes(d.cap)) do
       local round = d.rounds[tostring(size)]
       rows[#rows + 1] = { D.round(size), ("%s, %d songs"):format(D.text(round.range), round.songs), function()
-        local range, songs = D.settings(D.text(round.range))
+        local range, songs = D.settings(round.range, round.songs)
         if range then round.range, round.songs = range, songs end
       end }
     end
@@ -455,27 +455,48 @@ return function(friends, changed)
     if chosen then chosen() end
   end
 
+  -- what a player's row ends with
+  local function aside(m, player)
+    if m.why == "bye" then return "Bye" end
+    if m.why == "left" or m.why == "absent" then
+      return player == m.winner and "" or m.why == "left" and "Left" or "Absent"
+    end
+    return m.result and ("%.2f%%"):format(m.result.totals[player]) or ""
+  end
+
   local function drawMatch(rows, m, down)
-    local on = m.state == "open" or m.state == "live"
-    local own = me.id and (m.a == me.id or m.b == me.id)
-    local shape = kit.bar(rows, "phigrospp-tournaments-match", { (m.round - 1) * COLUMN + 30, -down }, MATCH, own and OWN or FAINT)
-    V.tappable(shape, function() tapped(m) end)
-    for i, player in ipairs({ m.a or false, m.b or false }) do
-      local y = MATCH[2] - 26 - (i - 1) * 48
-      local says = player and names[player] or m.state == "done" and "-" or ""
-      text(shape.transform, { 28 - (i - 1) * 8, y }, 28, says, (not m.winner or m.winner == player) and WHITE or DIM, 3, nil, 230)
-      if player and m.result then
-        text(shape.transform, { MATCH[1] - 18 - (i - 1) * 8, y }, 26, ("%.2f%%"):format(m.result.totals[player]),
-          (not m.winner or m.winner == player) and WHITE or DIM, 5, { 1, 0.5 }) -- MiddleRight
+    local x, half = (m.round - 1) * COLUMN + 30, MATCH[2] / 2
+    local players = m.why == "bye" and { m.winner } or { m.a or false, m.b or false }
+    if #players == 1 then down = down + half / 2 end
+    for i, player in ipairs(players) do
+      local won, y = player and player == m.winner, (i - 1) * half
+      local shape = kit.bar(rows, "phigrospp-tournaments-match", { x - y * SLOPE, -down - y }, { MATCH[1], half }, won and WON_ROW or ROW)
+      V.tappable(shape, function() tapped(m) end)
+      if player then
+        local colour = player == me.id and GOLD or (won or not m.winner) and WHITE or LOST
+        text(shape.transform, { 20, half / 2 }, 28, names[player], colour, 3, nil, 230)
+        text(shape.transform, { MATCH[1] - 26, half / 2 }, 26, aside(m, player), colour, 5, { 1, 0.5 }) -- MiddleRight
+      end
+      if i == 2 and (m.state == "open" or m.state == "live") then
+        text(shape.transform, { MATCH[1] - 20, half }, 26, "Live", GREEN, 5, { 1, 0.5 })
       end
     end
-    if on then text(shape.transform, { MATCH[1] - 26, MATCH[2] / 2 }, 26, "Live", GREEN, 5, { 1, 0.5 }) end
+  end
+
+  -- the lines to a match from the two its players come from
+  local function drawLinks(rows, m, middle)
+    local gap = (COLUMN - MATCH[1]) / 2
+    local x, apart = (m.round - 1) * COLUMN + 30 - MATCH[2] / 2 * SLOPE - gap, EVERY * 2 ^ (m.round - 1) / 4
+    local function line(pos, size) kit.rect(rows, "phigrospp-tournaments-link", pos, size, LINK, { 0, 0.5 }) end
+    line({ x, -middle }, { gap, 3 })
+    line({ x, -middle }, { 3, 2 * apart + 3 })
+    for _, y in ipairs({ middle - apart, middle + apart }) do line({ x - gap, -y }, { gap, 3 }) end
   end
 
   local function drawBracket()
     local keys, playing = { tostring(me.id) }, nil
     for i, m in ipairs(view.matches) do
-      keys[i + 1] = ("%s %s %s %s %s"):format(m.a, m.b, m.state, m.winner, m.ended)
+      keys[i + 1] = ("%s %s %s %s %s %s"):format(m.a, m.b, m.state, m.winner, m.ended, m.room)
       local own = me.id and (m.a == me.id or m.b == me.id)
       if own and (m.state == "open" or m.state == "live") then playing = m.room end
     end
@@ -513,7 +534,9 @@ return function(friends, changed)
         local down = HEAD + ((m.third and 0 or m.slot) + 0.5) * EVERY * 2 ^ (m.round - 1) - MATCH[2] / 2
         if m.third then
           down = down + MATCH[2] + HEAD
-          text(bracket.rows, { (m.round - 1) * COLUMN + 24, -down + HEAD / 2 }, 28, D.round(2, true), DIM)
+          text(bracket.rows, { (m.round - 1) * COLUMN + 24, -down + HEAD / 2 }, 28, D.round(2, true), GOLD)
+        elseif m.round > 1 then
+          drawLinks(bracket.rows, m, down + MATCH[2] / 2)
         end
         drawMatch(bracket.rows, m, down)
         high = math.max(high, down + MATCH[2] + 20)

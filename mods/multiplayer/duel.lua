@@ -1,11 +1,9 @@
--- 1v1 picks and bans, a room's mode: two players pick and ban charts drawn among those both have unlocked, play them
--- at the same time, and the highest total accuracy wins. designed by srxomoiden, whose mod it first was
--- (github.com/srxomoiden/phigros-tournament-mod). the server keeps the rules (its duel.ts), this draws them
+-- draws the 1v1 picks and bans, a room's mode whose rules the server keeps (its duel.ts)
+-- designed by srxomoiden, whose mod it first was: github.com/srxomoiden/phigros-tournament-mod
 
 local kit, json = phigrospp.ui, phigrospp.json
 local C = kit.colours
 local WHITE, DIM, FAINT, GOLD, GREEN, RED = C.white, C.dim, C.faint, C.gold, C.green, C.red
-local LOWEST, HIGHEST = 10, 200 -- constants are in tenths, as the server has them
 -- chapter 8's story may play another song in the place of these
 local SWAPPED = { ["microwav.dandeless.0"] = true, ["Cereris.SunsetRayNceS.0"] = true }
 local BUTTON, GAP = 210, 16 -- as the room's own buttons
@@ -15,18 +13,28 @@ local HURRY = 5 -- seconds left that show in red
 
 local D = {}
 
-function D.text(range) return ("%.1f-%.1f"):format(range[1] / 10, range[2] / 10) end
+-- constants are in tenths, as the server has them
+local function constant(tenths) return ("%.1f"):format(tenths / 10) end
+function D.text(range) return constant(range[1]) .. "-" .. constant(range[2]) end
 
 local ROUNDS = { [2] = "Final", [4] = "Semifinals", [8] = "Quarterfinals" }
 
 -- a tournament's round by how many players it has
 function D.round(size, third) return third and "Third place" or ROUNDS[size] or "Round of " .. size end
 
-local function parse(typed)
-  local low, high = typed:match("^%s*(%d+%.?%d?)%s*%-%s*(%d+%.?%d?)%s*$")
-  if not low then return end
-  low, high = math.floor(low * 10 + 0.5), math.floor(high * 10 + 0.5)
-  return LOWEST <= low and low <= high and high <= HIGHEST and { low, high } or nil
+-- the lowest and highest constants of the game's IN and AT
+local function bounds()
+  local min, max = math.huge, 0
+  for _, s in ipairs(songs()) do
+    for _, level in ipairs({ "IN", "AT" }) do
+      local chart = s.charts[level]
+      if chart and chart.constant > 0 then
+        local tenths = math.floor(chart.constant * 10 + 0.5)
+        min, max = math.min(min, tenths), math.max(max, tenths)
+      end
+    end
+  end
+  return min, max
 end
 
 -- the message telling which charts a match may draw for this player
@@ -40,23 +48,29 @@ function D.pool()
   return pool
 end
 
--- asks what a match is played on: its range, from the text given or around the player's RKS, and its songs. nothing
--- when they back out
-function D.settings(value)
-  local at = math.max(2, math.floor(rks()))
-  value = value or ("%d.0-%d.0"):format(at - 1, at + 1)
-  local ok, range
-  repeat
-    ok, value = kit.confirm({ title = "1v1 picks and bans", input = "14.0-15.5", value = value, yes = "Next",
-      message = "By srxomoiden. Two players pick and ban charts drawn among the IN and AT both have unlocked in a range "
-        .. "of constants, then play them at the same time: the highest total accuracy wins. Type the range of constants." })
-    if not ok then return end
-    range = parse(value)
-    if not range then toast("Type a range like 14.0-15.5") end
-  until range
-  local count = kit.choose("How many songs?", { { icon = "play", label = "3 songs", value = 3 },
-    { icon = "play", label = "5 songs", value = 5 } })
-  if count then return range, count end
+-- asks what a match is played on: its range and its songs, from those given or 3 songs around the player's RKS.
+-- nothing when they back out
+function D.settings(range, count)
+  local min, max = bounds()
+  local yes = range and "OK" or "Next"
+  local function within(value, top) return math.max(min, math.min(top, value)) end
+  if range then
+    range = { within(range[1], max), within(range[2], max) }
+  else
+    local low = within(math.floor(rks()) * 10 - 10, max - 20)
+    range, count = { low, low + 20 }, 3
+  end
+  local ok = kit.confirm({ title = "1v1 picks and bans", yes = yes,
+    message = "Two players pick and ban charts drawn among the IN and AT both have unlocked in this range of constants, "
+      .. "then play them at the same time. The highest total accuracy wins.",
+    body = function(root, font, width)
+      kit.segments(root, "phigrospp-duel-songs", font, { 0, 0 }, { width, 72 }, { value = count,
+        choices = { { label = "3 songs", value = 3 }, { label = "5 songs", value = 5 } },
+        change = function(songs) count = songs end })
+      return 100 + kit.slider(root, "phigrospp-duel-range", font, { 0, 100 }, width, { min = min, max = max,
+        values = range, text = constant, change = function(low, high) range = { low, high } end }).height
+    end })
+  if ok then return range, count end
 end
 
 -- the right column of a 1v1's room. mp is the rooms' state, room what they can do (screen.lua's), V their view
@@ -147,8 +161,10 @@ function D.screen(mp, room, V)
     for _, p in ipairs(players) do
       if not told[p.player.id] then return ("Waiting for %s's charts"):format(p.player.name) end
     end
-    if d.bracket then return "Starts when both are ready or at 0" end
-    return ("%d songs in common, %d needed"):format(d.common, d.needs), d.common < d.needs
+    if d.bracket and d.left then return "Starts when both are ready or at 0" end
+    local says = ("%d %s in common, "):format(d.common, d.common == 1 and "song" or "songs")
+    -- the clock of a bracket's match stops when even the widest range has too few songs
+    return says .. (d.bracket and "the staff decides" or d.needs .. " needed"), d.common < d.needs
   end
 
   local function level(parent, pos, size, card)
@@ -200,9 +216,9 @@ function D.screen(mp, room, V)
     level(root, { cx + wide - 150, y - 16 }, { 150, 50 }, card)
     local half = (wide - GAP) / 2
     for i, p in ipairs(d.players) do
-      local t = kit.bar(root, "phigrospp-duel-total", { cx + (i - 1) * (half + GAP), y - 124 }, { half, 60 }, FAINT).transform
-      local total = text(t, { half - 36, 30 }, 30, ("%.2f%%"):format(d.totals[p.id]), WHITE, 5, { 1, 0.5 }) -- MiddleRight
-      text(t, { 20, 30 }, 26, p.name, DIM, 3, nil, half - total.preferredWidth - 76)
+      local t = kit.bar(root, "phigrospp-duel-total", { cx + (i - 1) * (half + GAP), y - 124 }, { half, 88 }, FAINT).transform
+      text(t, { 26, 64 }, 24, p.name, DIM, 3, nil, half - 60)
+      text(t, { 20, 28 }, 32, ("%.2f%%"):format(d.totals[p.id]), WHITE, 3)
     end
   end
 
@@ -240,7 +256,7 @@ function D.screen(mp, room, V)
   end
 
   local function settings()
-    local range, count = D.settings(D.text(mp.room.duel.range))
+    local range, count = D.settings(mp.room.duel.range, mp.room.duel.songs)
     if range then room.send({ t = "duel", range = range, songs = count }) end
   end
 
@@ -275,10 +291,12 @@ function D.screen(mp, room, V)
     if waiting then says, short = waits(r, d) end
     part("duel-note", ("%s %s %s %s %s"):format(waiting, d.winner, says, D.text(d.range), d.songs), function(root)
       if not waiting then return end
+      -- under a result there's room for one line: what the next match lacks, or its settings
+      if d.winner and (short or #seats(r) < 2) then return text(root, { cx, 226 }, 28, says, short and RED or DIM, 3, nil, wide) end
       local y = d.winner and 252 or TOP
       plate(root, { cx, y }, { 210, 52 }, FAINT, 28, D.text(d.range), WHITE)
       plate(root, { cx + 226, y }, { 170, 52 }, FAINT, 28, d.songs .. " songs", WHITE)
-      text(root, { cx, y - 80 }, 28, says, short and RED or DIM, 3, nil, wide)
+      if not d.winner then text(root, { cx, y - 80 }, 28, says, short and RED or DIM, 3, nil, wide) end
     end)
 
     local host = r.host == mp.me.id

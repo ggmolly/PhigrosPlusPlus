@@ -207,7 +207,7 @@ end
 
 -- a match of the player's tournament opened: the toast joins its room
 function heard.match(m)
-  tell(m.against, "match", ("is your opponent in %s, tap to join your match"):format(m.name), 10, function()
+  tell(m.against, "match", "is your opponent, tap to join", 10, function()
     phigrospp.emit("link", "phigrospp://room/" .. m.room)
   end)
 end

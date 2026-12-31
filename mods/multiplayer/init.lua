@@ -192,6 +192,12 @@ function heard.room(m)
     check()
   end
   if room.duel and not mine.watching then tellPool(room) end
+  -- the result screen covers the room, where the player has little time to answer
+  local decides = room.duel and room.duel.asked == mp.me.id
+  if decides and not (was and was.duel and was.duel.asked) and not MENUS[scene()] then
+    local a, b = table.unpack(room.duel.players)
+    toast(("%s left the song and you decide its result in the room"):format((a.id == mp.me.id and b or a).name), { icon = "users" })
+  end
   -- a game that plays for the room without a match was restarted during it (the server kept its place): it gave up
   if mine.playing and not match then send({ t = "quit" }) end
   -- the play followed ended once its player doesn't play any more, their last frames came before. one that ended
@@ -224,6 +230,9 @@ function heard.start(m)
     if match ~= this then return end
     screen.refresh()
     if not this.count then return phigrospp.play(chart.id, mine.level, mine.mods, m.seed) end
+    if this.count == COUNT and not MENUS[scene()] then
+      toast(("%s starts in %d seconds"):format(song(chart.id).name, COUNT), { icon = "users" })
+    end
     after(1, function()
       this.count = this.count > 1 and this.count - 1 or nil
       go()
@@ -398,7 +407,7 @@ every(0.5, function()
   if match and match.started and not match.done and mp.room.duel and wandered() then
     send({ t = "quit" })
     match = nil
-    toast(("You were away for more than %d seconds, this song counts as left"):format(AWAY))
+    toast(("This song counts as left after %d seconds away"):format(AWAY))
     return phigrospp.leave()
   end
   if not (match or spectating) or not mp.room then return end
