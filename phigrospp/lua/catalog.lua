@@ -469,7 +469,7 @@ on("link", function(url)
     mods.off()
     return phigrospp.reload()
   end
-  link = mods.repo(url) or link
+  link = url:find("^phigrospp://install/") and mods.repo(url) or link
 end)
 
 on("update", function()

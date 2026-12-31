@@ -640,15 +640,26 @@ return function(friends, changed)
     T.refresh()
   end
 
-  -- a link opens a tournament, and enters it first with its code (phigrospp://tournament/<id>/<code>)
+  -- a link opens a tournament, and enters it first with its code (phigrospp://tournament/<id>/<code>), once in a menu
+  local linked
+  local function followLink()
+    if not linked or scene() ~= "ChapterSelector" and scene() ~= "SongSelector" then return end
+    local wanted, code = table.unpack(linked)
+    linked = nil
+    T.show(wanted:upper())
+    if code ~= "" then enter(code) end
+  end
   on("link", function(url)
     local wanted, code = url:match("^phigrospp://tournament/(%w+)/?(%w*)")
     if not wanted then return end
-    T.show(wanted:upper())
-    if code ~= "" then enter(code) end
+    linked = { wanted, code }
+    followLink()
   end)
 
-  on("scene", T.close)
+  on("scene", function()
+    T.close()
+    followLink()
+  end)
   on("room", function(room)
     if room then T.close() end
   end)
