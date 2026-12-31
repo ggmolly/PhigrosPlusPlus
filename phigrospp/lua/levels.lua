@@ -6,6 +6,7 @@ local LEVEL_NAMES = CS.LevelSliderController.LEVEL_NAMES
 local ROOM = { row = 2.8, picked = 3.4 }
 
 local written -- the function of phigrospp.levels
+local bar = {} -- the constants last written on a level bar, by difficulty
 
 function phigrospp.levels(fn) written = fn end
 
@@ -38,14 +39,24 @@ local function writeSong(label, item, level, place)
   write(label, item.songInfo.difficulty[level], item.songInfo.levels[level], place)
 end
 
--- the slider counts from the last level to the new one in whole numbers: ours is written once it's there
+-- the slider counts from the last level to the new one in whole numbers, ours up to the constant. it's the one of the
+-- bar under it when phigrospp.selected knows no song: chapter 9, or chapter 8 as it opens one
 local function slid(slider, moving)
   local name = LEVEL_NAMES[slider.targetLevel]
   if name == "SP" then
     slider.difficultyText.text = "?"
-  elseif written and not moving and slider.targetDifficulty >= 0 then
-    local s = song(phigrospp.selected())
-    if s and s.charts[name] then write(slider.difficultyText, s.charts[name].constant, name) end
+  elseif written and slider.targetDifficulty >= 0 then
+    local id = phigrospp.selected()
+    local constant = bar[name]
+    if id then constant = song(id).charts[name] and song(id).charts[name].constant end
+    if not constant then return end
+    if moving then
+      -- the game's count jumps to its end from 0.5 away, so ours is there by then. it's from -1 after a locked song
+      local left = slider.currentDifficulty - slider.targetDifficulty
+      left = left > 0 and math.max(0, left - 0.5) or math.min(0, left + 0.5)
+      constant = math.max(0.1, constant + left)
+    end
+    write(slider.difficultyText, constant, name)
   end
 end
 
@@ -79,16 +90,16 @@ hook(CS.LevelInfo, "UpdateInfo", {
     info:HideInfo(level)
     return true
   end,
-  after = function(info, level, constant) write(info.difficulty, constant, level) end,
+  after = function(info, level, constant)
+    bar[level] = constant
+    write(info.difficulty, constant, level)
+  end,
 })
 
 hook(CS.Chapter8SelectMusicControl, "UpdateInfo", {
   after = function(self)
     local item = self.selectedSong >= 0 and self.songs._items[self.selectedSong]
-    if not item or not item["<Unlocked>k__BackingField"] then return end
-    writeSong(self.difficulty, item, self.nowLevel)
-    -- the slider jumps to a song just opened before phigrospp.selected knows it
-    writeSong(self.levelSliderController.difficultyText, item, self.nowLevel)
+    if item and item["<Unlocked>k__BackingField"] then writeSong(self.difficulty, item, self.nowLevel) end
   end,
 })
 
