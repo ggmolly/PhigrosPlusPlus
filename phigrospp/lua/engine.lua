@@ -769,7 +769,8 @@ phigrospp.ui = {
     if options.body then
       message.alignment = 0 -- UpperLeft
       body = phigrospp.ui.group(subtitle, "phigrospp-dialog-body")
-      height = height + GAP + options.body(body, message.font, subtitle.rect.m_Width - 150)
+      -- a mod's body that failed gives no height, its dialog can still be closed
+      height = height + GAP + (options.body(body, message.font, subtitle.rect.m_Width - 150) or 0)
       under = height
     end
     if options.grid then
