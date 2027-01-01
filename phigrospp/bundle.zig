@@ -1,6 +1,7 @@
-//! a bundle is a "phigros++ <native> <version> <platform>:<game>..." line, the size of its files, then their raw
-//! deflate: "<path>\n<size>\n<bytes>" per file. a downloaded one (phigros++/bundle) runs only signed by the release key,
-//! for this app and game, and newer than the built-in one
+//! a bundle is a "phigros++ <native> <version> <platform>:<game>... patch:<platform>:<version>..." line, the size of its
+//! files, then their raw deflate: "<path>\n<size>\n<bytes>" per file. a downloaded one (phigros++/bundle) runs only signed
+//! by the release key, for this game, newer than the built-in one and when the app was patched with the release its patch
+//! word names or a later one. native is for the apps before 1.15.0 (scripts/bundle.sh)
 const std = @import("std");
 const builtin = @import("builtin");
 const config = @import("config");
@@ -10,6 +11,7 @@ const State = c.lua_State;
 
 const PLATFORM = if (builtin.os.tag == .ios) "ios" else "android";
 const GAME = PLATFORM ++ ":" ++ config.game;
+const PATCH = "patch:" ++ PLATFORM ++ ":";
 const BUILTIN = @embedFile("phigrospp.bundle");
 const RELEASE_KEY = key: {
     const hex = std.mem.trim(u8, @embedFile("release.pub"), " \n");
@@ -42,7 +44,8 @@ extern fn rewind(f: *anyopaque) void;
 extern fn fread(data: [*]u8, size: usize, n: usize, f: *anyopaque) usize;
 extern fn fclose(f: *anyopaque) c_int;
 
-var running: i64 = 0; // the version of the bundle in use, as a number
+var patched: i64 = 0; // the version of the built-in bundle, the one the game was patched with, as a number
+var running: i64 = 0; // the version of the bundle in use
 
 // strtoul in base 10 over text, which ends where the C's zero would be: its value (ULONG_MAX past it), where it
 // stopped (0 when there are no digits) and whether its digits fit 32 bits
@@ -114,22 +117,21 @@ fn header(b: *Bundle, version: *Version, any: bool) ?[*:0]const u8 {
     b.at += newline + 1;
     var words = std.mem.tokenizeScalar(u8, line, ' ');
     const magic = words.next();
-    const native = words.next();
+    _ = words.next();
     const v = words.next() orelse return "not a Phigros++ bundle";
     if (!std.mem.eql(u8, magic.?, "phigros++") or number(v) == 0) return "not a Phigros++ bundle";
     const kept = @min(v.len, version.len - 1);
     @memcpy(version[0..kept], v[0..kept]);
     version[kept] = 0;
     if (any) return null;
-    if (!isNative(native.?)) return "made for another app";
-    while (words.next()) |game| if (std.mem.eql(u8, game, GAME)) return null;
-    return "made for other versions of the game";
-}
-
-// atoi(word) == NATIVE, a number past 64 bits being another app
-fn isNative(word: []const u8) bool {
-    const parsed = strtoul(word);
-    return parsed.end > 0 and parsed.value == config.native;
+    var game = false;
+    var patch: i64 = std.math.maxInt(i64);
+    while (words.next()) |word| {
+        if (std.mem.eql(u8, word, GAME)) game = true;
+        if (std.mem.cutPrefix(u8, word, PATCH)) |oldest| patch = number(oldest);
+    }
+    if (!game) return "made for other versions of the game";
+    return if (patch > patched) "made for a newer app" else null;
 }
 
 pub fn next_file(b: *Bundle, path: *[*]const u8, path_size: *usize, data: *[*]const u8, size: *usize) bool {
@@ -227,14 +229,15 @@ fn load(f: *anyopaque) error{ TooLarge, OutOfMemory }!struct { []u8, usize } {
 }
 
 // the bundle to run: phigros++/bundle when it can replace the built-in one. sets version, app (the built-in
-// version), native, game, check and bundle (its files by path) on the table on top of the stack
+// version), game, check and bundle (its files by path) on the table on top of the stack
 pub fn open_bundle(L: ?*State, root: [*:0]const u8, dev: bool) Bundle {
     var app: Version = undefined;
     var version: Version = undefined;
     var buffer: [600]u8 = undefined;
     var bundle: Bundle = .{ .at = BUILTIN, .end = @as([*]const u8, BUILTIN) + BUILTIN.len };
     _ = header(&bundle, &app, true);
-    running = number(slice(&app));
+    patched = number(slice(&app));
+    running = patched;
     version = app;
 
     const path = std.mem.printSentinel(&buffer, "{s}/bundle", .{std.mem.span(root)}, 0) catch unreachable; // root is a char[512]
@@ -260,7 +263,7 @@ pub fn open_bundle(L: ?*State, root: [*:0]const u8, dev: bool) Bundle {
             running = number(slice(&version));
         }
     }
-    const builtin_one = running == number(slice(&app));
+    const builtin_one = running == patched;
     if (builtin_one) _ = inflate(L, &bundle);
     _ = c.luaL_ref(L, c.LUA_REGISTRYINDEX); // keeps the userdata holding the files
     std.log.info("Phigros++ {s}, {s}", .{ slice(&version), if (builtin_one) "built in" else "downloaded" });
@@ -269,8 +272,6 @@ pub fn open_bundle(L: ?*State, root: [*:0]const u8, dev: bool) Bundle {
     c.lua_setfield(L, -2, "version");
     _ = c.lua_pushstring(L, &app);
     c.lua_setfield(L, -2, "app");
-    c.lua_pushinteger(L, config.native);
-    c.lua_setfield(L, -2, "native");
     _ = c.lua_pushlstring(L, config.game.ptr, config.game.len);
     c.lua_setfield(L, -2, "game");
     c.lua_pushcclosure(L, l_check, 0);

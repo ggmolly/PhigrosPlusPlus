@@ -83,7 +83,7 @@ grep -qx "$PLATFORM:$GAME" "$SRC/GAMES" || { echo "add $PLATFORM:$GAME to phigro
 printf 'include_dir=%s\nsys_include_dir=%s\ncrt_dir=%s\ncc_dir=%s\nmsvc_lib_dir=\nkernel32_lib_dir=\ndarwin_sdk_dir=%s\n' \
   "$INCLUDE" "$SYS_INCLUDE" "$CRT" "$CRT" "$DARWIN" > "$OUT/libc-$PLATFORM.txt"
 (cd "$MOD" && zig build "${ZIG[@]}" -Dlibc-file="$OUT/libc-$PLATFORM.txt" "${CC[@]/#/-Dcc=}" "${LIBS[@]/#/-Dlib=}" \
-  -Dgame="$GAME" -Dnative="$(cat "$SRC/NATIVE")" --cache-dir "$OUT/zig-cache" --prefix "$OUT/zig-$PLATFORM")
+  -Dgame="$GAME" --cache-dir "$OUT/zig-cache" --prefix "$OUT/zig-$PLATFORM")
 # the symbols stay in build/libphigrospp.sym.*, for make profile to name its functions
 cp "$OUT/zig-$PLATFORM/lib/$LIB" "$OUT/${LIB/./.sym.}"
 llvm-strip --strip-all -o "$OUT/$LIB" "$OUT/${LIB/./.sym.}"

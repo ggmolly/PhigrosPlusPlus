@@ -679,7 +679,7 @@ on("update", function()
     if m.enabled then installed[#installed + 1] = repo .. "@" .. m.version end
   end
   table.sort(installed)
-  local context = { path = scene(), phigrospp = phigrospp.version, app = phigrospp.app, native = phigrospp.native,
+  local context = { path = scene(), phigrospp = phigrospp.version, app = phigrospp.app,
     game = phigrospp.platform .. ":" .. phigrospp.game, os = phigrospp.system(), language = language(),
     screen = ("%dx%d"):format(Screen.width, Screen.height),
     installed = #installed > 0 and table.concat(installed, " ") or nil }

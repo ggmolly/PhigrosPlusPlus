@@ -170,23 +170,22 @@ end)
 
 -- what a release's version line offers here: its version, and the game of its app when it needs a newer app
 local function offered(line)
-  local native, version, games = line:match("^phigros%+%+ (%d+) (%S+) (.-)%s*$")
-  native = tonumber(native)
+  local native, version, words = line:match("^phigros%+%+ (%d+) (%S+) (.-)%s*$")
   local newest, runs
-  for platform, listed in games:gmatch("(%a+):(%S+)") do
+  for platform, listed in words:gmatch("(%a+):(%S+)") do
     if platform == phigrospp.platform then newest, runs = listed, runs or listed == phigrospp.game end
   end
-  -- on ios, a game patched before the release's hooks (phigrospp/HOOKS) can't hook all its bundle does
-  local patched = phigrospp.platform ~= "ios" or number(phigrospp.app) >= number(games:match("hooks:(%S+)"))
-  runs = runs and native == phigrospp.native and patched
+  -- the release runs on the patch of phigrospp/PATCH and later ones, 1.13.0's when it's from before that file. an app
+  -- from before it too has a native number and takes a bundle with the same one only
+  local oldest = words:match("patch:" .. phigrospp.platform .. ":(%S+)") or "1.13.0"
+  local patched = number(phigrospp.app) >= number(oldest)
+    and (not phigrospp.native or phigrospp.native == tonumber(native))
+  runs = runs and patched
   -- a player who left a beta for Stable is offered the stable release though it's older
   local leaving = channel() == "Stable" and phigrospp.version:find("-beta.", 1, true)
   local function wanted(than) return number(version) > number(than) or leaving and version ~= than end
   if runs and wanted(phigrospp.version) then return version end
-  if newest and wanted(phigrospp.app)
-    and (native ~= phigrospp.native or newest ~= phigrospp.game or not patched) then
-    return version, newest
-  end
+  if newest and wanted(phigrospp.app) and (newest ~= phigrospp.game or not patched) then return version, newest end
 end
 
 -- fetches the version line of the release at base, then done(version, game) with what it offers, or

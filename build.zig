@@ -53,9 +53,8 @@ pub fn build(b: *std.Build) void {
     const cc = b.option([]const []const u8, "cc", "The platform's compiler and its target flags, which links") orelse &.{};
     const archives = b.option([]const []const u8, "lib", "An archive cmake made") orelse &.{};
     const game = b.option([]const u8, "game", "The version of the game the library ships with") orelse "";
-    const native = b.option([]const u8, "native", "phigrospp/NATIVE") orelse "";
-    if (libc.len == 0 or cc.len == 0 or game.len == 0 or native.len == 0) {
-        b.getInstallStep().dependOn(&b.addFail("-Dlibc-file, -Dcc, -Dgame and -Dnative are needed: run scripts/build-lib.sh").step);
+    if (libc.len == 0 or cc.len == 0 or game.len == 0) {
+        b.getInstallStep().dependOn(&b.addFail("-Dlibc-file, -Dcc and -Dgame are needed: run scripts/build-lib.sh").step);
         return;
     }
     const ios = target.result.os.tag == .ios;
@@ -97,7 +96,6 @@ pub fn build(b: *std.Build) void {
 
     const config = b.addOptions();
     config.addOption([]const u8, "game", game);
-    config.addOption(u32, "native", std.fmt.parseInt(u32, std.mem.trim(u8, native, " \n"), 10) catch std.debug.panic("-Dnative: {s}", .{native}));
     config.addOption(usize, "thunks", THUNKS);
     root.addImport("config", config.createModule());
     root.addAnonymousImport("phigrospp.bundle", .{ .root_source_file = b.path("build/phigrospp.bundle") });

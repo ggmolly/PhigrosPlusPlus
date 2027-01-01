@@ -2927,10 +2927,6 @@ phigrospp.version = ""
 ---@type string
 phigrospp.app = ""
 
----The native version the app was built for.
----@type integer
-phigrospp.native = 0
-
 ---The game version the app was built for.
 ---@type string
 phigrospp.game = ""
