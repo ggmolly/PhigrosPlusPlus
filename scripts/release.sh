@@ -25,12 +25,16 @@ export PHIGROSPP_SIGNING_KEY
 # a game patched with the release of phigrospp/HOOKS must hook everything this one does, or ios players taking it in
 # the game would lose phigros++: such a release names itself there, and update.lua sends them to patch the game again
 HOOKS=$(cat "$MOD/phigrospp/HOOKS")
+IPA=${IPA:-$MOD/../apks/Phigros-ios-4.2.0/Phigros.ipa}
 if [ "$HOOKS" != "$(cat "$MOD/phigrospp/VERSION")" ]; then
   gh release download "v$HOOKS" -R ggmolly/PhigrosPlusPlus -p phigrospp.ios -O "$MOD/build/hooks.ios" --clobber
-  NEW=$(node "$MOD/scripts/hooks.ts" "${IPA:-$MOD/../apks/Phigros-ios-4.2.0/Phigros.ipa}" "$MOD/build/phigrospp.ios" \
-    "$MOD/build/hooks.ios")
+  NEW=$(node "$MOD/scripts/hooks.ts" "$IPA" "$MOD/build/phigrospp.ios" "$MOD/build/hooks.ios")
   [ -z "$NEW" ] || { printf 'a game patched with %s cant hook:\n%s\nset phigrospp/HOOKS to phigrospp/VERSION\n' \
     "$HOOKS" "$NEW" >&2; exit 1; }
+elif [ -f "$IPA" ]; then
+  node "$MOD/scripts/hooks.ts" "$IPA" "$MOD/build/phigrospp.ios"
+else
+  echo "$IPA is missing, whether the hooks fit in the ios game isn't checked" >&2
 fi
 "$MOD/scripts/bundle.sh"
 mkdir -p "$MOD/out"
