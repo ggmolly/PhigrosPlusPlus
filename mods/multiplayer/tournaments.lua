@@ -21,10 +21,12 @@ local REFUSED = {
   late = "The next match already began", cap = "More players than that already joined",
   unknown = "No tournament has this code", slow = "Wait a moment before trying again",
   banned = "You are banned from phigros.tools", ["no-profile"] = "Tournaments need a phigros.tools profile",
+  began = "It already began",
 }
 local WON = { bye = "No opponent", absent = "Didn't show up", left = "Their opponent left", staff = "A staff decision",
   score = "On total score", tiebreak = "On the tiebreak", acc = "On total accuracy" }
-local DECIDED = { lose = "%s made %s lose", song = "%s had a song replayed", match = "%s had the match replayed" }
+local DECIDED = { lose = "%s made %s lose", song = "%s had a song replayed", match = "%s had the match replayed",
+  time = "%s moved the match" }
 
 local function tagOf(player) return ("%s#%04d"):format(player.name, player.number) end
 
@@ -44,6 +46,36 @@ local function brief(name)
 end
 
 local function minutes(ms) return ("%d min"):format(math.max(1, math.ceil(ms / 60000))) end
+
+-- a time of the server as the player's own clock has it, nil once it's gone
+local function date(ms)
+  local time = ms and ms // 1000
+  return time and time > os.time() and os.date("%a %d %b, %H:%M", time) or nil
+end
+
+-- asks when something opens: whether they chose, and the time of it in ms, nil for right away
+local function askTime(title, message, at)
+  local timed, time = date(at) ~= nil, nil
+  local ok = kit.confirm({ title = title, message = message, yes = "OK", body = function(root, font, width)
+    local held = kit.group(root, "phigrospp-tournaments-moment").gameObject:AddComponent(CS.UnityEngine.CanvasGroup)
+    local pick
+    local function change(value)
+      timed, held.alpha = value, value and 1 or 0.35
+    end
+    local high = kit.moment(held.transform, "phigrospp-tournaments-time", font, { 0, 0 }, width, {
+      value = at and at // 1000, change = function(value)
+        time = value
+        if not pick then return end -- the one it starts from
+        pick(true)
+        change(true)
+      end })
+    pick = kit.segments(root, "phigrospp-tournaments-timed", font, { 0, high + 20 }, { width, 72 }, { value = timed,
+      choices = { { label = "Right away", value = false }, { label = "At a time", value = true } }, change = change })
+    change(timed)
+    return high + 92
+  end })
+  return ok, timed and time * 1000 or nil
+end
 
 -- friends is that mod, whose screen and the rooms' take turns with this one. changed() runs when it opens or closes
 return function(friends, changed)
@@ -179,8 +211,11 @@ return function(friends, changed)
 
   local function status(t)
     if t.next then
-      return ("%s against %s"):format(D.round(t.next.size, t.next.third), t.next.against.name), GREEN
+      local says = ("%s against %s"):format(D.round(t.next.size, t.next.third), t.next.against.name)
+      if t.next.room then return says, GREEN end
+      return ("%s, %s"):format(says, t.paused and "paused" or date(t.next.at) or "about to open"), WHITE
     end
+    if t.paused then return "Paused", WHITE end
     if t.state == "open" then return ("Entries open, %d/%d"):format(t.players, t.cap), WHITE end
     if t.state == "seeded" then return "Bracket drawn", WHITE end
     if t.state == "running" then return "Running", WHITE end
@@ -257,9 +292,17 @@ return function(friends, changed)
     }
     for _, size in ipairs(sizes(d.cap)) do
       local round = d.rounds[tostring(size)]
-      rows[#rows + 1] = { D.round(size), ("%s, %d songs"):format(D.text(round.range), round.songs), function()
-        local range, songs = D.settings(round.range, round.songs)
-        if range then round.range, round.songs = range, songs end
+      local says = ("%s, %d songs, %s"):format(D.text(round.range), round.songs, date(round.at) or "right away")
+      rows[#rows + 1] = { D.round(size), says, function()
+        local chosen = kit.choose(D.round(size), { { icon = "pencil", label = "Songs", value = "songs" },
+          { icon = "clock", label = "Time", value = "time" } })
+        if chosen == "songs" then
+          local range, songs = D.settings(round.range, round.songs)
+          if range then round.range, round.songs = range, songs end
+        elseif chosen then
+          local ok, time = askTime(D.round(size), "When do its matches open, once their players are known?", round.at)
+          if ok then round.at = time end
+        end
       end }
     end
     part("top", tostring(d.id), function(root)
@@ -276,7 +319,7 @@ return function(friends, changed)
       V.rows(root, { bottom = 130, height = 76, items = rows,
         row = function(row, each, wide)
           text(row, { 40, 38 }, 34, each[1])
-          text(row, { wide - 40, 38 }, 32, each[2], GOLD, 5, { 1, 0.5 }, wide * 0.5) -- MiddleRight
+          text(row, { wide - 40, 38 }, 32, each[2], GOLD, 5, { 1, 0.5 }, wide * 0.65) -- MiddleRight
         end,
         tap = function(each)
           each[3]()
@@ -342,8 +385,9 @@ return function(friends, changed)
     local last
     -- rounds of a higher cap start as the first one
     for _, size in ipairs({ 2, 4, 8, 16, 32, 64, 128 }) do
-      last = view.rounds[tostring(size)] or last
-      draft.rounds[tostring(size)] = { range = last.range, songs = last.songs }
+      local round = view.rounds[tostring(size)]
+      last = round or last
+      draft.rounds[tostring(size)] = { range = last.range, songs = last.songs, at = round and round.at }
     end
     at = "edit"
     T.refresh()
@@ -415,6 +459,16 @@ return function(friends, changed)
 
   local function sizeOf(m) return math.floor(view.size / 2 ^ (m.round - 1)) end
 
+  local function timeOf(m) return m.at or view.rounds[tostring(sizeOf(m))].at end
+
+  -- without a slot it's the whole round
+  local function move(m)
+    local ok, time = askTime(m.slot and "Move the match" or "Move the " .. D.round(sizeOf(m)):lower(),
+      not m.slot and "Its matches being played go on." or m.state == "open" and "Its players leave its room until then." or nil,
+      timeOf(m))
+    if ok then change({ t = "time", round = m.round, slot = m.slot, at = time }) end
+  end
+
   local function result(m)
     local cells = { "", names[m.a], names[m.b] }
     for _, round in ipairs(m.result and m.result.rounds or {}) do
@@ -431,8 +485,9 @@ return function(friends, changed)
     end
     local lines = { WON[m.why] }
     for _, each in ipairs(view.decisions) do
-      if each.round == m.round and each.slot == m.slot then
-        lines[#lines + 1] = DECIDED[each.what]:format(each.by.name, each.player and each.player.name)
+      local says = each.round == m.round and each.slot == m.slot and DECIDED[each.what]
+      if says then
+        lines[#lines + 1] = says:format(each.by.name, each.player and each.player.name)
           .. os.date(", %H:%M", math.floor(each.at / 1000))
       end
     end
@@ -442,8 +497,9 @@ return function(friends, changed)
 
   -- what a match may be asked: watched or joined, its result, given up, and what its staff decides
   local function tapped(m)
-    if not (m.a and m.b) then return end
-    local on, plays = m.state == "open" or m.state == "live", me.id == m.a or me.id == m.b
+    local both, helps = m.a and m.b, (me.host or me.staff) and view.state ~= "cancelled"
+    local on, plays = m.state == "open" or m.state == "live", me.id and (me.id == m.a or me.id == m.b)
+    local ahead = m.state == "pending" and view.state == "running"
     local choices = {}
     local function add(icon, label, colour, value)
       choices[#choices + 1] = { icon = icon, label = label, colour = colour, value = value }
@@ -454,18 +510,24 @@ return function(friends, changed)
     local function replays(what) return function() change({ t = "replay", round = m.round, slot = m.slot, what = what }) end end
     if on then add(plays and "play" or "eye", plays and "Join" or "Watch", GREEN, function() toRoom(m.room) end) end
     if m.winner then add("trophy", "Result", GOLD, function() result(m) end) end
-    if on and plays then add("x", "Give up", RED, loses(me.id, "Give up this match?", "Your opponent wins it.")) end
-    if (me.host or me.staff) and not plays and view.state ~= "cancelled" and m.state ~= "pending" then
+    if (on or ahead and both) and plays then
+      add("x", "Give up", RED, loses(me.id, "Give up this match?", "Your opponent wins it."))
+    end
+    if helps and not plays and (ahead or m.state == "open") then
+      add("clock", "Move", WHITE, function() move(m) end)
+    end
+    if helps and not plays and both and (ahead or m.state ~= "pending") then
       for _, player in ipairs({ m.a, m.b }) do
         if player ~= m.winner or #choices > 0 then
           add("x", ("Make %s lose"):format(names[player]), RED, loses(player, ("Make %s lose?"):format(names[player])))
         end
       end
       if m.state == "live" then add("refresh-cw", "Replay the song", WHITE, replays("song")) end
-      if m.state ~= "open" then add("refresh-cw", "Replay the match", WHITE, replays("match")) end
+      if m.state == "live" or m.state == "done" then add("refresh-cw", "Replay the match", WHITE, replays("match")) end
     end
     if #choices < 2 then return choices[1] and choices[1].value() end
-    local chosen = kit.choose(("%s against %s"):format(names[m.a], names[m.b]), choices)
+    local title = both and ("%s against %s"):format(names[m.a], names[m.b]) or D.round(sizeOf(m), m.third)
+    local chosen = kit.choose(title, choices)
     if chosen then chosen() end
   end
 
@@ -491,8 +553,10 @@ return function(friends, changed)
         text(shape.transform, { 20, half / 2 }, 28, names[player], colour, 3, nil, 230)
         text(shape.transform, { MATCH[1] - 26, half / 2 }, 26, aside(m, player), colour, 5, { 1, 0.5 }) -- MiddleRight
       end
-      if i == 2 and (m.state == "open" or m.state == "live") then
-        text(shape.transform, { MATCH[1] - 20, half }, 26, "Live", GREEN, 5, { 1, 0.5 })
+      local on = m.state == "open" or m.state == "live"
+      local says = on and "Live" or m.state == "pending" and (m.at or m.a and m.b) and date(timeOf(m))
+      if i == 2 and says then
+        text(shape.transform, { MATCH[1] - 20, half }, 26, says, on and GREEN or GOLD, 5, { 1, 0.5 })
       end
     end
   end
@@ -508,14 +572,21 @@ return function(friends, changed)
   end
 
   local function drawBracket()
-    local keys, playing = { tostring(me.id) }, nil
-    for i, m in ipairs(view.matches) do
-      keys[i + 1] = ("%s %s %s %s %s %s"):format(m.a, m.b, m.state, m.winner, m.ended, m.room)
+    local helps = (me.host or me.staff) and view.state == "running"
+    local keys, playing, upcoming = { tostring(me.id), tostring(helps) }, nil, nil
+    for i in ipairs(sizes(view.size)) do keys[i + 2] = tostring(date(timeOf({ round = i }))) end
+    for _, m in ipairs(view.matches) do
+      keys[#keys + 1] = ("%s %s %s %s %s %s %s"):format(m.a, m.b, m.state, m.winner, m.ended, m.room, date(m.at))
       local own = me.id and (m.a == me.id or m.b == me.id)
       if own and (m.state == "open" or m.state == "live") then playing = m.room end
+      if own and m.state == "pending" and m.a and m.b and view.state == "running" then
+        local opens = date(timeOf(m))
+        upcoming = ("Your match against %s %s"):format(names[m.a == me.id and m.b or m.a], view.paused
+          and "waits for the tournament to go on" or opens and "opens on " .. opens or "is about to open")
+      end
     end
-    local helps = (me.host or me.staff) and view.state == "running"
-    part("actions", ("%s %s"):format(playing, helps), function(root)
+    part("actions", ("%s %s %s"):format(playing, helps, upcoming), function(root)
+      if upcoming then text(root, { V.left, 62 }, 30, upcoming, GOLD, 3, nil, V.width - 620) end
       local list = {}
       if playing then list[1] = { "Join your match", function() toRoom(playing) end, GREEN } end
       if helps then
@@ -540,7 +611,13 @@ return function(friends, changed)
       bracket.transform:GetComponent(UE.UI.ScrollRect).horizontal = true
       local wide = 0
       for i, players in ipairs(sizes(view.size)) do
-        text(bracket.rows, { (i - 1) * COLUMN + 24, -HEAD / 2 }, 32, D.round(players), GOLD)
+        local left, opens = (i - 1) * COLUMN, date(timeOf({ round = i }))
+        local named = text(bracket.rows, { left + 24, -HEAD / 2 }, 32, D.round(players), GOLD)
+        if opens then text(bracket.rows, { left + 40 + named.preferredWidth, -HEAD / 2 }, 24, opens, DIM) end
+        if helps then
+          local head = kit.rect(bracket.rows, "phigrospp-tournaments-round", { left, -HEAD / 2 }, { COLUMN, HEAD }, { 0, 0, 0, 0 })
+          V.tappable(head, function() move({ round = i }) end)
+        end
         wide = i * COLUMN
       end
       local high = 0
@@ -584,9 +661,20 @@ return function(friends, changed)
       return a.m.slot < b.m.slot
     end)
     for i, each in ipairs(list) do keys[i] = ("%s %s %s"):format(each.m.room, each.m.state, each.says) end
-    part("actions", "", function() end)
+    part("actions", tostring(view.paused), function(root)
+      text(root, { V.left, 62 }, 30, view.paused and "No match opens until you resume it, those being played go on"
+        or "Tap a round's name in the bracket to move all its matches", DIM, 3, nil, V.width - 420)
+      buttons(root, { view.paused and { "Resume", function() change({ t = "pause", on = false }) end, GREEN }
+        or { "Pause", function()
+          if kit.confirm({ title = ("Pause %s?"):format(view.name), yes = "Pause",
+              message = "No match opens until you resume it. Those being played go on, those still waiting for their players "
+                .. "close until then." }) then
+            change({ t = "pause", on = true })
+          end
+        end } })
+    end)
     part("list", "manage" .. table.concat(keys, "\n"), function(root)
-      V.rows(root, { height = 88, items = list, empty = "No match is being played",
+      V.rows(root, { bottom = 130, height = 88, items = list, empty = "No match is being played",
         row = function(row, each, wide)
           text(row, { 40, 44 }, 34, ("%s against %s"):format(names[each.m.a], names[each.m.b]), WHITE, 3, nil, wide * 0.5)
           text(row, { wide - 40, 44 }, 28, each.says, each.rank < 3 and GOLD or DIM, 5, { 1, 0.5 }, wide * 0.42)
@@ -602,7 +690,8 @@ return function(friends, changed)
       part("top", "", function(root) V.back(root, T.open) end)
       return part("list", "", function(root) V.rows(root, { height = 88 }) end)
     end
-    local under = ("%s · %d/%d players · %s · %d minutes to show up"):format(STATES[view.state], #view.players, view.cap,
+    local state = view.state == "running" and view.paused and "Paused" or STATES[view.state]
+    local under = ("%s · %d/%d players · %s · %d minutes to show up"):format(state, #view.players, view.cap,
       SEEDINGS[view.seeding], view.wait)
     part("top", ("%s %s %s"):format(at, view.name, under), function(root)
       V.back(root, function()

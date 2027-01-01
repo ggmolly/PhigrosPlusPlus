@@ -3,8 +3,8 @@
 import { openAsBlob, readFileSync } from "node:fs";
 import { hookable } from "./ipa.ts";
 
-// never hooked, only named as if they were: the Stats button's label, and a class typeof() takes
-const NAMESAKES = ["Setting$$Stats", "UnityEngine.Transform$$.ctor"];
+// never hooked, only named as if they were: the Stats and Resume buttons' labels, and a class typeof() takes
+const NAMESAKES = ["Setting$$Stats", "E7.Native.NativeSource$$Resume", "UnityEngine.Transform$$.ctor"];
 
 const [ipa, pack, older] = process.argv.slice(2);
 const game = await openAsBlob(ipa);
