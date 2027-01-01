@@ -8,7 +8,7 @@ local SLOPE = CS.SettingItemsManager.InverseSlope
 local SOFT = { 1, 1, 1, 0.7 }
 local COVER = { 800, 440 }
 local BUTTON, GAP = 240, 16
-local STILL = 0.4 -- seconds a chart stays open before its large illustration is asked for
+local SETTLED, STILL = 0.2, 0.4 -- seconds a chart stays open before it's blurred behind, and shown in large
 local SAID = 160 -- characters of a description at most, a line shows less
 
 local function date(chart)
@@ -33,12 +33,17 @@ return function(V, charts, i, plate, actions, have)
     large, giveUp = nil, nil
   end
 
-  local panel = kit.panel(V.stage(), "phigrospp-fancharts-page", release, 1)
+  local panel = kit.panel(V.stage(), "phigrospp-fancharts-page", nil, 1)
   local root = panel.transform
   local behind = kit.backdrop(root, "phigrospp-fancharts-backdrop")
-  V.back(root, panel.close)
+
+  function page.close()
+    release()
+    panel.close()
+  end
+
+  V.back(root, page.close)
   V.titles(root, { "Fan charts" }, "Fan charts")
-  page.close = panel.close
 
   function page.draw()
     if not il2cpp.alive(root) then return end
@@ -68,15 +73,23 @@ return function(V, charts, i, plate, actions, have)
   end
 
   local function open(now)
+    if panel.closing then return end -- the cards may still settle as the page slides out
     release()
     picked = now
     local chart, mine = charts[now], turn
     page.draw()
-    P.blur(chart, function(texture)
-      if turn == mine then behind(texture) end
+    local function still(seconds, fn)
+      after(seconds, function()
+        if turn == mine and il2cpp.alive(root) then fn() end
+      end)
+    end
+    still(SETTLED, function()
+      behind(P.blur(chart)) -- the menu's until the small one comes, if it does
+      P.small(chart, function()
+        if turn == mine then behind(P.blur(chart)) end
+      end)
     end)
-    after(STILL, function()
-      if turn ~= mine or not il2cpp.alive(root) then return end
+    still(STILL, function()
       local own = have()[chart.key]
       giveUp = P.large(chart, own and own.dir, function(texture)
         large = texture

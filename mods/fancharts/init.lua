@@ -138,10 +138,24 @@ local function editCopy(chart)
   request:Abort()
 end
 
+-- the pictures go once the browser doesn't show any more, slid out or gone with its scene
+local function free()
+  if V.shown() then return end
+  if page then page.close() end
+  P.free()
+end
+
+local freeing
+local function hide()
+  V.hide()
+  if freeing then freeing() end
+  freeing = after(0.5, free) -- longer than it slides out for
+end
+
 local function play(chart)
   local id, level = chart.key, have[chart.key].level
   if page then page.close() end
-  V.hide()
+  hide()
   changed = false -- phigrospp.play makes a song list without the chart again
   phigrospp.play(id, level)
 end
@@ -184,7 +198,7 @@ end
 
 -- the song list is made again with the charts downloaded or deleted over it, left as Back does once none is left
 local function close()
-  V.hide()
+  hide()
   if not changed then return end
   changed = false
   if next(have) then return UE.SceneManagement.SceneManager.LoadScene("SongSelector") end
@@ -215,6 +229,12 @@ end
 local function sortable(i)
   local site = S.SORTS[i][3]
   return not site or site == S.SOURCES[filters.source]:lower()
+end
+
+-- the list made again
+local function again()
+  asked = asked + 1
+  browse()
 end
 
 local function edit()
@@ -251,10 +271,7 @@ local function edit()
   cells[#cells + 1] = { icon = kit.icon("x"), label = "Reset", colour = C.white, on = function() return false end,
     note = function() return "" end, tap = function() filters = defaults() end }
   kit.confirm({ title = "Filters", yes = "Done", no = false, grid = { columns = 5, height = 190, cells = cells } })
-  if summary() ~= before then
-    asked = asked + 1
-    browse()
-  end
+  if summary() ~= before then again() end
 end
 
 local function top()
@@ -274,14 +291,16 @@ function browse()
     local mine = asked
     local feed = S.search(filters, have, function() return mine == asked and il2cpp.alive(root) end)
     drawn = {}
+    local action = { label = "Filters", tap = edit } -- of a wall without any chart
     -- the wall leans, its lines go left as they go down the screen
     local wide = V.width - V.top * SLOPE - V.left
     local columns = math.max(3, math.floor(wide / CARD + 0.5))
     V.rows(root, { width = wide, columns = columns, height = math.floor(wide / columns * 0.5625),
-      empty = "No chart matches these filters", icon = "search", action = { label = "Filters", tap = edit },
+      empty = "No chart matches these filters", icon = "search", action = action,
       row = draw, tap = tapped,
       more = function(_, further)
         local charts = feed.next(further)
+        if feed.down[1] then action.label, action.tap = "Try again", again end
         return charts, feed.more or feed.stopped
           and ("The search stopped after %d charts, tap to keep searching"):format(feed.stopped),
           feed.down[1] and table.concat(feed.down, " and ") .. " can't be reached"
@@ -297,6 +316,7 @@ local function retime()
 end
 
 on("scene", function(name)
+  free()
   if name == "ChapterSelector" then kit.shortcut("search", browse) end
   if name ~= "SongSelector" or CS.GameInformation.nowChapterCode ~= CODE then return end
   kit.barButton("search", "Search", browse)

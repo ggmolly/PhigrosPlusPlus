@@ -7,7 +7,16 @@ local SLOPE = CS.SettingItemsManager.InverseSlope
 local LARGE, WAIT = 1280, 20 -- how wide a large one is asked for, and the seconds it may take to come
 
 local P = {}
-local textures, blurred, waiting = {}, {}, {} -- by url: the small ones, and who asked for one still on its way
+-- by url: the small ones, their files, which are blurred from, and who asked for one still on its way
+local textures, files, blurred, waiting = {}, {}, {}, {}
+
+-- a texture of a picture's bytes, its pixels on the gpu only. a small one shows at about its size, without mipmaps
+local function load(bytes, mipmaps)
+  local texture = UE.Texture2D(2, 2, 4, mipmaps) -- RGBA32
+  UE.ImageConversion.LoadImage(texture, il2cpp.bytes(bytes), true)
+  texture.hideFlags = 32 -- DontUnloadUnusedAsset
+  return texture
+end
 
 -- done(texture) once the small one is there, in this same call when it already is
 function P.small(chart, done)
@@ -18,26 +27,32 @@ function P.small(chart, done)
   waiting[url] = { done }
   phigrospp.fetch("GET", url, nil, function(status, body)
     local asked = waiting[url]
+    if not asked then return end -- freed meanwhile
     waiting[url] = nil
     -- a webp is read by the system, where it can
     local picture = status == 200 and (chart.webp and phigrospp.webp(body) or not chart.webp and body)
     if not picture then return end
-    textures[url] = phigrospp.texture(picture)
+    textures[url], files[url] = load(picture, false), picture
     for _, each in ipairs(asked) do each(textures[url]) end
   end)
 end
 
--- the small one blurred, to go behind the chart opened
-function P.blur(chart, done)
-  P.small(chart, function(texture)
-    local url = chart.thumbnail
-    if not blurred[url] then
-      local jpg = il2cpp.unbytes(UE.ImageConversion.EncodeToJPG(texture))
-      blurred[url] = phigrospp.texture(phigrospp.jpg(jpg, 256, 144, true))
-    end
-    done(blurred[url])
-  end)
+-- the small one blurred, to go behind the chart opened. nil while it isn't there
+function P.blur(chart)
+  local url = chart.thumbnail
+  if not files[url] then return end
+  blurred[url] = blurred[url] or load(phigrospp.jpg(files[url], 256, 144, true), false)
+  return blurred[url]
 end
+
+-- lets go of every small one and blur, once nothing shows them
+function P.free()
+  for _, kept in ipairs({ textures, blurred }) do
+    for _, texture in pairs(kept) do UE.Object.Destroy(texture) end
+  end
+  textures, files, blurred, waiting = {}, {}, {}, {}
+end
+on("unload", P.free)
 
 -- the small one filling a slanted bar whatever its shape, faded in once it's there. returns what shows another texture
 -- in its place, the small one again without any
@@ -65,24 +80,19 @@ function P.bar(parent, pos, size, chart)
   return show
 end
 
--- done(texture) with the large one, the cover of a downloaded chart (dir) or the site's. whoever asks destroys it.
--- returns what gives it up
+-- done(texture) with the large one, the cover of a downloaded chart (dir) or the site's, which isn't downloaded over
+-- mobile data. whoever asks destroys it. returns what gives it up
 function P.large(chart, dir, done)
-  local function read(bytes)
-    local texture = UE.Texture2D(2, 2)
-    UE.ImageConversion.LoadImage(texture, il2cpp.bytes(bytes))
-    done(texture)
-  end
   if dir then
-    read(phigrospp.read(dir .. "/cover.jpg"))
+    done(load(phigrospp.read(dir .. "/cover.jpg"), true))
     return function() end
   end
   local given, request
-  if chart.picture then
+  if chart.picture and UE.Application.internetReachability ~= 1 then -- carrier data
     request = phigrospp.fetch("GET", chart.picture, nil, function(status, body)
       request = nil
       local picture = status == 200 and not given and (chart.webp and phigrospp.webp(body, LARGE) or not chart.webp and body)
-      if picture then read(picture) end
+      if picture then done(load(picture, true)) end
     end, WAIT)
   end
   return function()

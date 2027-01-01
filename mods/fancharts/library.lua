@@ -13,15 +13,18 @@ function L.dir(site) return ("%s/%s/"):format(phigrospp.root, site) end
 
 for site in pairs(L.SITES) do IO.Directory.CreateDirectory(L.dir(site)) end
 
--- the downloaded charts by their song's id. one downloaded before fan charts had leaderboards has no hash
+-- the downloaded charts by their song's id. one downloaded before fan charts had leaderboards has no hash. a .pez
+-- unpacked there by hand is left out: its chart.json is the chart itself, without a .phc beside it or the folder's id
 function L.downloaded()
   local have = {}
   for site, source in pairs(L.SITES) do
     local found = IO.DirectoryInfo(L.dir(site)):GetDirectories()
     for i = 0, #found - 1 do
       local dir = L.dir(site) .. found[i].Name
-      if found[i].Name:find(source.ID) and IO.File.Exists(dir .. "/chart.json") then
-        local e = source.entry(json.decode(phigrospp.read(dir .. "/chart.json")))
+      local raw = found[i].Name:find(source.ID) and IO.File.Exists(dir .. "/chart.json")
+        and #IO.Directory.GetFiles(dir, "*.phc") > 0 and json.decode(phigrospp.read(dir .. "/chart.json"))
+      if raw and tostring(raw.id) == found[i].Name then
+        local e = source.entry(raw)
         e.dir, e.hash = dir, IO.File.Exists(dir .. "/sha512") and phigrospp.read(dir .. "/sha512") or nil
         e.offset = IO.File.Exists(dir .. "/offset") and tonumber(phigrospp.read(dir .. "/offset")) or 0
         e.converter = IO.File.Exists(dir .. "/converter") and tonumber(phigrospp.read(dir .. "/converter")) or 1
