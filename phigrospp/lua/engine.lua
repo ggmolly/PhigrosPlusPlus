@@ -81,6 +81,11 @@ on("update", function()
   local active = SceneManager.GetActiveScene()
   if active.m_Handle ~= handle then
     handle, current = active.m_Handle, nameOf(active)
+    -- a reload destroys our chapters' cards, which the chapter screen only makes as it starts: it's opened again, and
+    -- its event comes then
+    if current == "ChapterSelector" and phigrospp.reloaded and phigrospp.frame == 1 then
+      return SceneManager.LoadScene(current)
+    end
     phigrospp.emit("scene", current)
   end
 end)
