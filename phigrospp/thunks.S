@@ -1,6 +1,7 @@
 // dobby sends hooked function n to thunk n, which saves the registers and calls the original
 // between phigrospp_enter and phigrospp_leave, so lua can read the arguments and change the result.
-// when phigrospp_enter returns true a skip hook skipped the original, its zeroed result is already in place
+// when phigrospp_enter returns true a skip hook skipped the original, its zeroed result is already in place. the last
+// CALLBACKS thunks have no original: c calls them, and lua's answer is the result
 
 // stack frame layout, from sp
 #define STACK_ARGS 0 // 64 bytes of the caller's stack arguments, pushed again for the original
@@ -29,7 +30,7 @@
     HIDDEN C(phigrospp_thunks)
 C(phigrospp_thunks):
     .set id, 0
-    .rept THUNKS
+    .rept THUNKS + CALLBACKS
     mov x16, #id
     b common
     .set id, id + 1
@@ -105,5 +106,47 @@ done:
     ldp q2, q3, [sp, #V + 32]
     add sp, sp, #FRAME
     ldp x29, x30, [sp], #16
+    ret
+    .cfi_endproc
+
+// phigrospp_call(image, code, stack, size): calls code with the registers of image, kept as x0-x8 and q0-q7 are above,
+// and a copy of stack, size a multiple of 16. x0-x1 and q0-q3 come back in image. an exception unwinds through it
+    .p2align 2
+    .globl C(phigrospp_call)
+    HIDDEN C(phigrospp_call)
+C(phigrospp_call):
+    .cfi_startproc
+    stp x20, x19, [sp, #-32]!
+    stp x29, x30, [sp, #16]
+    add x29, sp, #16
+    .cfi_def_cfa x29, 16
+    .cfi_offset x30, -8
+    .cfi_offset x29, -16
+    .cfi_offset x19, -24
+    .cfi_offset x20, -32
+    mov x19, x0
+    mov x16, x1
+    sub sp, sp, x3
+1:  cbz x3, 2f
+    sub x3, x3, #16
+    ldr q0, [x2, x3]
+    str q0, [sp, x3]
+    b 1b
+2:  ldp q0, q1, [x19, #V - X]
+    ldp q2, q3, [x19, #V - X + 32]
+    ldp q4, q5, [x19, #V - X + 64]
+    ldp q6, q7, [x19, #V - X + 96]
+    ldp x0, x1, [x19]
+    ldp x2, x3, [x19, #16]
+    ldp x4, x5, [x19, #32]
+    ldp x6, x7, [x19, #48]
+    ldr x8, [x19, #64]
+    blr x16
+    stp x0, x1, [x19]
+    stp q0, q1, [x19, #V - X]
+    stp q2, q3, [x19, #V - X + 32]
+    sub sp, x29, #16
+    ldp x29, x30, [sp, #16]
+    ldp x20, x19, [sp], #32
     ret
     .cfi_endproc

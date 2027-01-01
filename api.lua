@@ -1630,14 +1630,14 @@ function phigrospp.sprite(n, shape, border) end
 ---@param fn fun()
 function phigrospp.click(button, fn) end
 
----Android's share sheet for a text, the clipboard on iOS.
+---The system's share sheet for a text.
 ---```lua
 ---button("Share my RKS", function() phigrospp.share(("My RKS is %.2f"):format(rks())) end)
 ---```
 ---@param text string
 function phigrospp.share(text) end
 
----Android's file picker for mime types, from a button's function or a coroutine: waits and returns the file's bytes
+---The system's file picker for mime types, from a button's function or a coroutine: waits and returns the file's bytes
 ---(32 MB at most) and name, nothing when the player backs out, nil and why when it can't be read.
 ---```lua
 ---button("Import a skin", function()

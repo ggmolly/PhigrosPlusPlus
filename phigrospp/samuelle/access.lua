@@ -43,6 +43,7 @@ end
 samuelle.WHY = ", or not for mods (the wiki's Samuelle page)"
 samuelle.HELD = "a dialog that isn't for mods is open"
 
+samuelle.kept = {} -- the metatables of what never goes to a mod
 samuelle.entered = setmetatable({}, { __mode = "k" }) -- the functions of wall.lua running a mod's
 
 -- whether a function is a mod's

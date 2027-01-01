@@ -108,7 +108,9 @@ function samuelle.wall(file)
     if kind == "function" then return guarded(value) end
     local class, mods = samuelle.class(value)
     if class then return mods end
-    if debug.getmetatable(value) then return view(value) end
+    local mt = debug.getmetatable(value)
+    if samuelle.kept[mt] then error("it isn't for mods", 0) end
+    if mt then return view(value) end
     for _, v in next, value do
       if type(v) == "function" then return view(value) end
     end

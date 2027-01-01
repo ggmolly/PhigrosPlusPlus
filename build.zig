@@ -5,6 +5,8 @@ const Translator = @import("translate_c").Translator;
 
 // the hooks phigrospp_thunks (thunks.S) has room for
 const THUNKS = 1024;
+// and the functions c can call lua by, after them (native.zig)
+const CALLBACKS = 32;
 
 // the vendored c: github.com/lua/lua at v5.4.9, github.com/xiph/opus at v1.6.1 (the linker drops all but the decoder),
 // github.com/xiph/ogg at v1.3.6 (the pages tremor reads its packets from) and gitlab.xiph.org/xiph/tremor at 820fb3237e
@@ -97,6 +99,7 @@ pub fn build(b: *std.Build) void {
     const config = b.addOptions();
     config.addOption([]const u8, "game", game);
     config.addOption(usize, "thunks", THUNKS);
+    config.addOption(usize, "callbacks", CALLBACKS);
     root.addImport("config", config.createModule());
     root.addAnonymousImport("phigrospp.bundle", .{ .root_source_file = b.path("build/phigrospp.bundle") });
 
@@ -109,6 +112,7 @@ pub fn build(b: *std.Build) void {
     for (INCLUDES) |dir| root.addIncludePath(b.path(dir));
     root.addCSourceFiles(.{ .files = sources.items, .flags = flags });
     root.addCMacro("THUNKS", b.fmt("{d}", .{THUNKS}));
+    root.addCMacro("CALLBACKS", b.fmt("{d}", .{CALLBACKS}));
     root.addAssemblyFile(b.path("phigrospp/thunks.S"));
     const objects = b.addLibrary(.{ .name = "phigrospp", .root_module = root });
     objects.setLibCFile(.{ .cwd_relative = libc });
@@ -130,6 +134,7 @@ pub fn build(b: *std.Build) void {
     if (ios) {
         link.addArgs(&.{ "-Os", "-fobjc-arc", "-fvisibility=hidden", "-Ivendor/lua" });
         link.addFileArg(b.path("phigrospp/prompt.m"));
+        link.addFileArg(b.path("phigrospp/guarded.m"));
     }
     b.getInstallStep().dependOn(&b.addInstallLibFile(lib, if (ios) "libphigrospp.dylib" else "libphigrospp.so").step);
 }

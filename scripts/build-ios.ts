@@ -10,8 +10,20 @@ import { readFileSync, writeFileSync } from "node:fs";
 // the library of the ios-arm64 slice of the xcframework of the social sdk 1.11.25595
 const DISCORD = "a7f2544842128f112055097797bc52e2ca0d514c7048b6a26e2c826aa74dd525";
 
-// the game's own code and unity's ui: hooking any of it never needs the game patched again
-const WHOLE = ["Assembly-CSharp.dll", "UnityEngine.UI.dll"];
+// the game's own code, its libraries and the parts of unity it uses: hooking any of it never needs the game patched
+// again. .net's own aren't there, they'd be slower for nothing (List's methods run thousands of times a frame)
+const WHOLE = [
+  ...["Assembly-CSharp", "E7.NativeAudio", "LeTai.TranslucentImage", "LeTai.TrueShadow", "LeanCommon", "LeanGUI"],
+  ...["LeanGUIShapes", "LeanTransition", "Unity.Addressables", "Unity.ResourceManager", "UnityEngine.UI"],
+  // the login and the cloud save
+  ...["TapTap.Bootstrap.Runtime", "TapTap.Common.Runtime", "TapTap.Common.Mobile.Runtime", "TapTap.Login.Runtime"],
+  ...["Storage", "Common"],
+  ...[
+    ...["Animation", "AssetBundle", "Audio", "Core", "ImageConversion", "InputLegacy", "JSONSerialize", "ParticleSystem"],
+    ...["Physics2D", "ScreenCapture", "TextRendering", "UI", "UnityWebRequest", "UnityWebRequestAssetBundle"],
+    ...["UnityWebRequestTexture", "UnityWebRequestWWW", "Video"],
+  ].map((name) => `UnityEngine.${name}Module`),
+].map((name) => `${name}.dll`);
 
 const [out, ...sources] = process.argv.slice(2);
 const mod = `${import.meta.dirname}/..`;

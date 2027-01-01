@@ -1,13 +1,36 @@
 -- the ios side of the platform api (android.lua has the same functions). phigrospp.thermal, refreshRate and webp come
--- from ios.zig, prompt and prompted from prompt.m, phigrospp.effects from effects.zig
+-- from ios.zig, prompt and prompted from prompt.m, phigrospp.effects from effects.zig. an app patched before 1.15.0 has
+-- no objc (objc.lua): the clipboard is its share sheet, and its file picker answers like a player backing out
 if phigrospp.platform ~= "ios" then return end
 
 local UE = CS.UnityEngine
+local objc = phigrospp.objc
 
--- no share sheet without objective-c, the text goes to the clipboard instead
+-- shows one of the system's screens over the game's
+local function present(controller)
+  local top = objc.UIApplication:sharedApplication():delegate():window():rootViewController()
+  top:presentViewController_animated_completion_(controller, true, nil)
+end
+
+-- the system's share sheet for a text
 function phigrospp.share(text)
-  UE.GUIUtility.systemCopyBuffer = text
-  toast("Copied to the clipboard")
+  if not objc then
+    UE.GUIUtility.systemCopyBuffer = text
+    toast("Copied to the clipboard")
+    return
+  end
+  local sheet = objc.UIActivityViewController:alloc()
+    :initWithActivityItems_applicationActivities_(objc.array(text), nil)
+  -- an ipad shows it as a bubble, which needs a place: the middle of the screen, without an arrow
+  local bubble = sheet:popoverPresentationController()
+  if bubble then
+    local view = objc.UIApplication:sharedApplication():delegate():window()
+    local size = view:bounds()
+    bubble:setSourceView_(view)
+    bubble:setSourceRect_({ size[3] / 2, size[4] / 2, 0, 0 })
+    bubble:setPermittedArrowDirections_(0)
+  end
+  present(sheet)
 end
 
 function phigrospp.feature() return false end
@@ -147,5 +170,44 @@ else
   phigrospp.discordAccount = nil
 end
 
--- no file picker without objective-c: it answers like a player backing out of android's
-function phigrospp.pick() end
+-- ios's file picker for these mime types, as android.lua's: its bytes and name, nil and why when it can't be read,
+-- nothing when the player backs out. asCopy leaves a copy in the app's tmp/, read then removed
+local picking, picker
+local CAP = 32 << 20
+
+local function picked(...)
+  local back, answer = picking, table.pack(...)
+  picking = nil
+  after(0, function() back(table.unpack(answer, 1, answer.n)) end)
+end
+
+local function read(path)
+  local file, why = io.open(path, "rb")
+  if not file then return nil, why end
+  local data = file:seek("end") <= CAP and file:seek("set") and file:read("a")
+  file:close()
+  os.remove(path)
+  if not data then return nil, "it's bigger than 32 MB" end
+  return data, path:match("[^/]+$")
+end
+
+function phigrospp.pick(...)
+  local _, main = coroutine.running()
+  assert(not main, "phigrospp.pick waits for the player: call it from a button's function or a coroutine")
+  if not objc then return end
+  picker = picker or objc.delegate("PhigrosppPicker", {
+    ["documentPicker:didPickDocumentsAtURLs:"] = { "v@:@@", function(_, urls)
+      picked(read(urls:firstObject():path():UTF8String()))
+    end },
+    ["documentPickerWasCancelled:"] = { "v@:@", function() picked() end },
+  })
+  local types = objc.array()
+  for _, mime in ipairs({ ... }) do
+    local group = mime:match("^(%a+)/%*$") -- audio/* and image/* are types of their own here
+    types:addObject_(group and objc.UTType:typeWithIdentifier_("public." .. group) or objc.UTType:typeWithMIMEType_(mime))
+  end
+  local controller = objc.UIDocumentPickerViewController:alloc():initForOpeningContentTypes_asCopy_(types, true)
+  controller:setDelegate_(picker)
+  present(controller)
+  return phigrospp.wait(function(back) picking = back end) -- of two taps the last is answered, by the first's picker
+end

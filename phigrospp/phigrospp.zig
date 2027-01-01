@@ -18,6 +18,7 @@ const open_sync = @import("sync.zig").open_sync;
 const open_media = @import("media.zig").open_media;
 const open_gif = @import("gif.zig").open_gif;
 const samuelle = @import("samuelle/samuelle.zig");
+const native = @import("native.zig");
 const bundle_zig = @import("bundle.zig");
 const Bundle = bundle_zig.Bundle;
 const open_bundle = bundle_zig.open_bundle;
@@ -67,6 +68,7 @@ const Il2cpp = extern struct {
     get_corlib: *const fn () callconv(.c) P,
     thread_attach: *const fn (P) callconv(.c) P,
     thread_current: *const fn () callconv(.c) P,
+    thread_detach: *const fn (P) callconv(.c) void,
     domain_get_assemblies: *const fn (P, *usize) callconv(.c) [*]P,
     assembly_get_image: *const fn (P) callconv(.c) P,
     image_get_class_count: *const fn (P) callconv(.c) usize,
@@ -1059,7 +1061,7 @@ const Target = struct {
     }
 };
 
-extern const phigrospp_thunks: [THUNKS][8]u8;
+extern const phigrospp_thunks: [THUNKS + config.callbacks][8]u8;
 var phigrospp_originals: [THUNKS]P = @splat(null);
 var targets: [THUNKS]Target = undefined;
 var target_count: usize = 0;
@@ -1076,6 +1078,7 @@ const Hook = struct {
 };
 
 const MAX_HOOKS = 1024;
+const CALLER = 256; // from the saved registers to the caller's stack (thunks.S)
 const KEPT = 256; // the places of hooks and of targets mods leave to the core
 var hooks: [MAX_HOOKS]Hook = undefined;
 var hook_count: usize = 0;
@@ -1260,9 +1263,42 @@ fn hook_error(hook: *Hook) void {
     }
 }
 
+// c called callback n (ffi.lua): lua answers with the image of what goes back, zeroes without an answer. it may be a
+// thread of the system's, which il2cpp forgets after since it can end at any time
+fn answer_call(n: usize, image: *[native.IMAGE]u8) void {
+    _ = std.c.pthread_mutex_lock(&lock);
+    enter_busy();
+    var size: usize = 0;
+    if (state) |L| {
+        const foreign = il2cpp.thread_current() == null;
+        ensure_attached();
+        const top = c.lua_gettop(L);
+        _ = c.lua_rawgetp(L, c.LUA_REGISTRYINDEX, &native.handler_key);
+        c.lua_pushinteger(L, @intCast(n));
+        _ = c.lua_pushlstring(L, image, image.len);
+        c.lua_pushinteger(L, @bitCast(@intFromPtr(image) + CALLER));
+        if (c.lua_pcallk(L, 3, 1, 0, 0, null) == c.LUA_OK) {
+            const answer = c.lua_tolstring(L, -1, &size);
+            if (size == image.len) image.* = answer[0..image.len].*;
+        }
+        c.lua_settop(L, top);
+        if (foreign) {
+            il2cpp.thread_detach(il2cpp.thread_current());
+            _ = std.c.pthread_setspecific(attached, null);
+        }
+    }
+    if (size != image.len) image.* = @splat(0);
+    leave_busy();
+    _ = std.c.pthread_mutex_unlock(&lock);
+}
+
 // called by thunks.S before the original, slot kept until phigrospp_leave: [args table ref, x8, generation with the
 // argument count above it]. true when a skip hook asked to skip the original
 fn phigrospp_enter(id: usize, x: [*]u64, v: [*]u8, slot: *[3]u64) callconv(.c) bool {
+    if (id >= THUNKS) {
+        answer_call(id - THUNKS, @ptrCast(x));
+        return true;
+    }
     const t = &targets[id];
     var skip = false;
     slot[0] = 0;
@@ -1587,6 +1623,7 @@ fn load() void {
     open_media(L);
     open_gif(L);
     open_platform(L);
+    native.open(L);
     samuelle.open(L);
     samuelle.reset(std.mem.sliceTo(&root, 0));
     const bundle = open_bundle(L, @ptrCast(&root), dev);
