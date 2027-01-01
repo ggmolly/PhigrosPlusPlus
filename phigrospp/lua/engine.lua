@@ -249,21 +249,22 @@ local dialogs = {}
 local asked = {} -- the options of the dialogs asked for outside of a coroutine, shown one at a time in a menu
 local MENUS = { ChapterSelector = true, SongSelector = true }
 
--- a tile of a dialog's grid: a plate to tap, an icon over a label and a note. returns what repaints it, lit in its
--- colour while cell.on() says so. without an icon, the label (and its note) is centered and takes the colour
+-- a tile of a dialog's grid: a slanted plate to tap, an icon over a label and a note. returns what repaints it, lit in
+-- its colour while cell.on() says so. without an icon, the label (and its note) is centered and takes the colour
 local function tile(parent, font, cell, pos, size)
-  local ui = phigrospp.ui
-  local plate = ui.rect(parent, "phigrospp-dialog-tile", pos, size, { 1, 1, 1, 1 }, { 0, 0 })
+  local ui, lean = phigrospp.ui, size[2] * CS.SettingItemsManager.InverseSlope
+  local plate = ui.bar(parent, "phigrospp-dialog-tile", { pos[1] + lean / 2, pos[2] + size[2] }, size, { 1, 1, 1, 1 })
   ui.tappable(plate, cell.tap)
+  local middle = (size[1] - lean) / 2
   local block, icon = cell.note and 82 or 36, nil -- block: the label with the note under it
   local low = (size[2] - block) / 2
   if cell.icon then
-    icon = ui.rect(plate.transform, "Icon", { size[1] / 2, size[2] - 14 }, { 76, 76 }, cell.colour, { 0.5, 1 })
+    icon = ui.rect(plate.transform, "Icon", { middle, size[2] - 14 }, { 76, 76 }, cell.colour, { 0.5, 1 })
     icon.sprite, low, block = cell.icon, 0, 82
   end
-  local label = ui.text(plate.transform, "Label", font, { size[1] / 2, low + block - 36 }, { size[1], 36 }, 30, 4,
+  local label = ui.text(plate.transform, "Label", font, { middle, low + block - 36 }, { size[1], 36 }, 30, 4,
     { 0.5, 0 })
-  local note = cell.note and ui.text(plate.transform, "Note", font, { size[1] / 2, low + 12 }, { size[1], 30 }, 24, 4,
+  local note = cell.note and ui.text(plate.transform, "Note", font, { middle, low + 12 }, { size[1], 30 }, 24, 4,
     { 0.5, 0 })
   label.text = cell.label
   return function()
@@ -495,7 +496,7 @@ local SOUNDS = { tap = 0, back = 1, tick = 4, hit = 7 }
 phigrospp.ui = {
   colours = { white = { 1, 1, 1, 1 }, dim = { 1, 1, 1, 0.5 }, faint = { 1, 1, 1, 0.08 }, dark = { 0.02, 0.13, 0.17, 1 },
     gold = { 1, 0.82, 0.3, 1 }, green = { 0.6, 0.92, 0.55, 1 }, red = { 1, 0.5, 0.5, 1 }, EZ = { 0.29, 0.66, 0.29, 1 },
-    HD = { 0.23, 0.47, 0.75, 1 }, IN = { 0.77, 0.23, 0.2, 1 }, AT = { 0.29, 0.29, 0.32, 1 },
+    HD = { 0.23, 0.47, 0.75, 1 }, IN = { 0.77, 0.23, 0.2, 1 }, AT = { 0.38, 0.38, 0.44, 1 },
     SP = { 0.45, 0.45, 0.45, 1 }, perfect = { 1, 0.925, 0.627, 1 }, good = { 0.635, 0.933, 1, 1 },
     bad = { 0.886, 0.412, 0.427, 1 } },
   -- "#rrggbb" or "#rrggbbaa" as a colour
@@ -641,6 +642,15 @@ phigrospp.ui = {
     local loader = art.gameObject:AddComponent(CS.AddressableImageLoader)
     loader.disappearBeforeLoaded = true -- it would be white until then
     loader.Code = sharp and ids.BuildCoverImageId(id, level) or ids.BuildLowResImageId(id, level)
+    art.color = { 1, 1, 1, 0 }
+    local loaded
+    phigrospp.ui.everyFrame({ transform = art.transform, frame = function()
+      if not loader.ImageLoaded then return end
+      loaded = loaded or now()
+      local f = math.min(1, (now() - loaded) / 0.25)
+      art.color = { 1, 1, 1, f }
+      return f == 1
+    end })
     return shape
   end,
   -- a screen over a canvas, sliding in over a shade that catches the taps: { transform =, close = }. closed() runs

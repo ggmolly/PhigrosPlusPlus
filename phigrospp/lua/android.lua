@@ -194,8 +194,9 @@ every(0.5, function()
   if link then phigrospp.emit("link", link) end
 end)
 
--- a jpg of an image android reads and unity doesn't (a webp), nothing when android can't read it either
-function phigrospp.webp(bytes)
+-- a jpg of an image android reads and unity doesn't (a webp), no wider than `width` when given. nothing when android
+-- can't read it either
+function phigrospp.webp(bytes, width)
   JNI.PushLocalFrame(16)
   local Factory, Stream = JNI.FindClass("android/graphics/BitmapFactory"), JNI.FindClass("java/io/ByteArrayOutputStream")
   local Format, kind = JNI.FindClass("android/graphics/Bitmap$CompressFormat"), "Landroid/graphics/Bitmap$CompressFormat;"
@@ -203,7 +204,15 @@ function phigrospp.webp(bytes)
     JNI.GetStaticMethodID(Factory, "decodeByteArray", "([BII)Landroid/graphics/Bitmap;"),
     { { l = JNI.ToByteArray(il2cpp.bytes(bytes)) }, { i = 0 }, { i = #bytes } })
   local jpg
-  if bitmap ~= 0 then -- not a null object
+  local wide = bitmap ~= 0 and call(bitmap, "getWidth", "()I", nil, "Int") or 0 -- 0 is a null object
+  if width and wide > width then
+    local high = call(bitmap, "getHeight", "()I", nil, "Int")
+    local Bitmap = JNI.GetObjectClass(bitmap)
+    bitmap = JNI.CallStaticObjectMethod(Bitmap, JNI.GetStaticMethodID(Bitmap, "createScaledBitmap",
+      "(Landroid/graphics/Bitmap;IIZ)Landroid/graphics/Bitmap;"),
+      { { l = bitmap }, { i = width }, { i = math.floor(high * width / wide) }, { z = true } })
+  end
+  if wide > 0 then
     local stream = JNI.NewObject(Stream, JNI.GetMethodID(Stream, "<init>", "()V"), {})
     local format = JNI.GetStaticObjectField(Format, JNI.GetStaticFieldID(Format, "JPEG", kind))
     call(bitmap, "compress", "(" .. kind .. "ILjava/io/OutputStream;)Z", { { l = format }, { i = 90 }, { l = stream } },

@@ -146,7 +146,8 @@ local shown -- the panel open: { panel, root, key, font, width, link }
 
 -- the panel over a canvas (width wide, with the font of its scene), until it's closed with its back arrow
 function Pair.open(canvas, width, font, link)
-  local panel = kit.panel(canvas, "editor-pair", function() shown = nil end, 0.93)
+  local panel = kit.panel(canvas, "editor-pair", function() shown = nil end, 1)
+  kit.backdrop(panel.transform, "editor-pair-backdrop")
   -- the editor's lane and timeline read fingers themselves: the panel takes them
   kit.touch(panel.transform, { began = function() end, moved = function() end, ended = function() end })
   local back = kit.rect(panel.transform, "editor-pair-back", { 20, 1080 - 66 }, { 130, 110 }, { 0, 0, 0, 0 })

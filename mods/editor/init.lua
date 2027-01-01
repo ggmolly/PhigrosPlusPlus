@@ -295,7 +295,7 @@ function draw()
   top()
   V.part("list", #list, function(root)
     V.rows(root, { bottom = 120, height = ROW, items = list, row = row, tap = tapped,
-      empty = "Make a chart for any song file with New chart" })
+      empty = "Make a chart for any song file", icon = "pencil", action = { label = "New chart", tap = create } })
   end)
 end
 

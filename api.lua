@@ -565,6 +565,15 @@ function View.hide() end
 ---@return string?
 function View.shown() end
 
+---Fades what's behind the panel shown to a song's blurred illustration or to a Texture, or back to the menu's without
+---any.
+---```lua
+---view.show("song")
+---view.backdrop("Glaciaxion.SunsetRay.0")
+---```
+---@param of? string|Unity
+function View.backdrop(of) end
+
 ---Draws a part again only when its key changed.
 ---```lua
 ---view.show("scores")
@@ -606,6 +615,31 @@ function View.text(parent, pos, size, text, colour, alignment, pivot, box) end
 ---@param colour? Colour
 ---@return Image
 function View.icon(parent, pos, size, icon, colour) end
+
+---A row of slanted tiles as wide together as `wide`, from their top left, each a value over its label. A third number
+---makes one wider or narrower than the others.
+---```lua
+---view.tiles(root, { view.left, 338 }, view.width - 2 * view.left, {
+---  { "Umbrella", "Charter", 2 },
+---  { "98.52%", "Accuracy" },
+---})
+---```
+---@param parent Unity
+---@param pos Vector
+---@param wide number
+---@param tiles { [1]: string, [2]: string, [3]: number? }[]
+function View.tiles(parent, pos, wide, tiles) end
+
+---An icon on the left end of a slanted row, where a cover would be.
+---```lua
+---view.badge(row, { 110, 88 }, "trophy", ui.colours.gold)
+---```
+---@param row Unity
+---@param size Vector
+---@param icon Icon
+---@param colour? Colour
+---@return LeanPolygon
+function View.badge(row, size, icon, colour) end
 
 ---A slanted bar with a centred text.
 ---```lua
@@ -710,7 +744,8 @@ function View.field(parent, pos, size, options) end
 ---@return { transform: Unity, reload: fun() }
 function View.rows(root, options) end
 
----The top bar's titles for screens that go together: `pick(title)` runs when another one's is tapped.
+---The top bar's title, or tabs when there are several, for screens that go together: `pick(title)` runs when another
+---one's is tapped.
 ---```lua
 ---local shown = "Rooms"
 ---view.titles(root, { "Rooms", "Friends" }, shown, function(title)
@@ -1007,6 +1042,20 @@ function ui.cover(parent, name, pos, size, id, level, sharp) end
 ---@param options CarouselOptions
 ---@return { transform: Unity, go: fun(i: integer), at: fun(): integer }
 function ui.carousel(parent, name, pos, size, options) end
+
+---A song's blurred illustration over all of `parent`, to put first on a dark panel. Without an id it's the one behind the
+---menu. Returns what fades it to another song's, or to a Texture as it is (`phigrospp.jpg` blurs one).
+---```lua
+---local canvas = ui.screen("my-mod", 50)
+---local panel = ui.panel(canvas, "my-panel", nil, 1)
+---local behind = ui.backdrop(panel.transform, "my-backdrop")
+---behind("Glaciaxion.SunsetRay.0")
+---```
+---@param parent Unity
+---@param name string
+---@param id? string
+---@return fun(of?: string|Unity) show
+function ui.backdrop(parent, name, id) end
 
 ---A screen sliding in over a canvas and its shade.
 ---```lua
@@ -1348,9 +1397,13 @@ function ui.list(parent, name, pos, size, width) end
 ---@field height number # a row's
 ---@field width? number # a row's: `ui.rows` needs it, `View.rows` makes it 70% of the screen when left out
 ---@field bottom? number # `View.rows` only: where the list ends above the bottom of the screen, 30 when left out
----@field row fun(root: Unity, item: any, width: number, bar: LeanPolygon) # fills an item's row from its bottom left, `bar.color` is its colour
+---@field columns? integer # makes it a wall: how many items sit side by side in `width`, 1 when left out
+---@field row fun(root: Unity, item: any, width: number, bar: LeanPolygon) # fills an item's row (its cell with `columns`, `width` is then the cell's) from its bottom left, `bar.color` is its colour
 ---@field items? any[] # an item per row. Without `more` either, a spinner shows: draw the list again once they're there
 ---@field empty? string # said in the middle of a list without any item
+---@field icon? Icon # over what an empty list says
+---@field action? { label: string, tap: fun() } # a button under what an empty list says
+---@field still? boolean # the first rows are there at once instead of coming in one after the other, `View.rows` decides it itself
 ---@field tap? fun(item: any) # runs when a row is tapped, as a button's function does
 ---@field more? fun(count: integer, tapped?: boolean): any[], (boolean|string)?, string? # gives the items a page at a time instead of `items`
 
@@ -2846,8 +2899,9 @@ function phigrospp.jpg(bytes, width, height, blur) end
 ---local texture = phigrospp.texture(phigrospp.webp(body) or body)
 ---```
 ---@param bytes string
+---@param width? integer # Android scales a wider image down to it, iOS leaves it as it is
 ---@return string?
-function phigrospp.webp(bytes) end
+function phigrospp.webp(bytes, width) end
 
 ---Decodes audio on a thread: `job:poll()` gives nothing until a `float[]`, channels and rate, `job:cancel()` stops it
 ---when its audio isn't wanted any more.

@@ -7,6 +7,10 @@ local UE = CS.UnityEngine
 local kit = phigrospp.ui
 local C = kit.colours
 local WHITE, DIM, FAINT, DARK = C.white, C.dim, C.faint, C.dark
+local SLOPE = CS.SettingItemsManager.InverseSlope
+
+-- where a slanted bar of a size goes for its middle to be at x, y
+local function around(x, y, size) return { x + (size[2] * SLOPE - size[1]) / 2, y + size[2] / 2 } end
 
 -- the song list reads the touches itself: it's off under a view's panel or a dialog (a page turns it off for
 -- itself), and back on once none shows
@@ -83,8 +87,9 @@ function kit.checkbox(parent, name, font, pos, size, label, checked, fn)
   return tick, wide + size * 1.7
 end
 
-local THUMB, TRACK, REACH = { 18, 52 }, 8, 80 -- REACH: how high the track takes fingers
-local BUTTON, VALUE, OVER = 60, 120, 90 -- the - and + of a value, the room between them, and their middle over the track
+local THUMB, TRACK, EDGE, REACH = { 44, 44 }, 32, { 7, 44 }, 80 -- EDGE: a track's ends, REACH: how high it takes fingers
+local INSET = EDGE[1] + 10 + THUMB[1] / 2 -- from a track's end to a thumb's middle
+local BUTTON, VALUE, OVER = { 62, 46 }, 120, 90 -- the - and + of a value, the room between them, and their middle over the track
 
 -- a track with a thumb per value, so two of them are a range (api.lua has the options). pos is its bottom left corner
 function kit.slider(parent, name, font, pos, width, options)
@@ -92,20 +97,24 @@ function kit.slider(parent, name, font, pos, width, options)
   local values, thumbs, labels = table.move(options.values, 1, #options.values, 1, {}), {}, {}
   local root = kit.group(parent, name)
   root.anchoredPosition = pos
-  local middle, long = REACH / 2, width - THUMB[1]
-  kit.rect(root, name .. "-track", { 0, middle }, { width, TRACK }, { 1, 1, 1, 0.15 })
-  local fill = kit.rect(root, name .. "-fill", { 0, middle }, { 0, TRACK }, colour)
+  local middle, long = REACH / 2, width - 2 * INSET
+  kit.bar(root, name .. "-track", around(width / 2, middle, { width, TRACK }), { width, TRACK }, { 1, 1, 1, 0.1 })
+  local fill = kit.bar(root, name .. "-fill", { 0, 0 }, { 0, TRACK }, { colour[1], colour[2], colour[3], 0.3 })
+  for _, x in ipairs({ EDGE[1] / 2, width - EDGE[1] / 2 }) do
+    kit.bar(root, name .. "-edge", around(x, middle, EDGE), EDGE, WHITE)
+  end
 
   local function draw()
     local x = {}
     for i, value in ipairs(values) do
-      x[i] = THUMB[1] / 2 + (value - min) / (max - min) * long
+      x[i] = INSET + (value - min) / (max - min) * long
       local thumb, label = thumbs[i].transform, labels[i]
-      thumb.anchoredPosition = { x[i], middle }
+      thumb.anchoredPosition = around(x[i], middle, THUMB)
       if label then label.text = options.text(value) end
     end
     local from = #x > 1 and x[1] or 0 -- one value fills from the start, several between them
-    fill.transform.anchoredPosition, fill.transform.sizeDelta = { from, middle }, { x[#x] - from, TRACK }
+    local size = { x[#x] - from, TRACK }
+    fill.transform.anchoredPosition, fill.transform.sizeDelta = around((from + x[#x]) / 2, middle, size), size
   end
 
   local function move(i, value)
@@ -116,17 +125,17 @@ function kit.slider(parent, name, font, pos, width, options)
     options.change(table.unpack(values))
   end
 
-  local wide = 2 * BUTTON + VALUE
+  local wide = 2 * BUTTON[1] + VALUE
   for i = 1, #values do
-    thumbs[i] = kit.rect(root, name .. "-thumb", { 0, middle }, THUMB, colour, { 0.5, 0.5 })
+    thumbs[i] = kit.bar(root, name .. "-thumb", { 0, 0 }, THUMB, colour)
     if options.text then
       local left = #values > 1 and (i - 1) * (width - wide) / (#values - 1) or (width - wide) / 2
       local y = middle + OVER
       labels[i] = kit.text(root, name .. "-value", font, { left + wide / 2, y }, { 0, 0 }, 40, 4, { 0.5, 0.5 })
-      for sign, x in pairs({ [-1] = left, [1] = left + BUTTON + VALUE }) do
-        local plate = kit.rect(root, name .. "-step", { x, y }, { BUTTON, BUTTON }, FAINT)
-        kit.rect(plate.transform, name .. "-icon", { BUTTON / 2, BUTTON / 2 }, { 32, 32 }, WHITE, { 0.5, 0.5 }).sprite =
-          kit.icon(sign < 0 and "minus" or "plus")
+      for sign, x in pairs({ [-1] = left + BUTTON[1] / 2, [1] = left + 1.5 * BUTTON[1] + VALUE }) do
+        local plate = kit.bar(root, name .. "-step", around(x, y, BUTTON), BUTTON, WHITE)
+        kit.rect(plate.transform, name .. "-icon", { (BUTTON[1] - BUTTON[2] * SLOPE) / 2, BUTTON[2] / 2 }, { 28, 28 }, DARK,
+          { 0.5, 0.5 }).sprite = kit.icon(sign < 0 and "minus" or "plus")
         kit.tappable(plate, function() move(i, values[i] + sign * step) end)
       end
     end
@@ -137,7 +146,7 @@ function kit.slider(parent, name, font, pos, width, options)
   local finger, held -- the finger dragging, and the thumb it holds
   local function drag(x, _, id)
     if id ~= finger then return end
-    local value = min + math.floor((x - THUMB[1] / 2) / long * (max - min) / step + 0.5) * step
+    local value = min + math.floor((x - INSET) / long * (max - min) / step + 0.5) * step
     if not held then
       local nearest = math.huge
       for i, at in ipairs(values) do
@@ -163,7 +172,7 @@ function kit.slider(parent, name, font, pos, width, options)
       if list then list.enabled = true end
     end,
   })
-  return { height = options.text and middle + OVER + BUTTON / 2 or REACH, set = function(...)
+  return { height = options.text and middle + OVER + BUTTON[2] / 2 or REACH, set = function(...)
     values = { ... }
     draw()
   end }
@@ -339,6 +348,62 @@ on("update", function()
   end
 end)
 
+local ART = 2048 / 1080 -- how wide the game's illustrations are for their height
+local LIT, FADE = 0.27, 0.5 -- how bright a backdrop is, and the seconds from one to the next
+
+-- the blurred illustration behind the menu
+local function behindMenu()
+  local ids, menu = CS.IdBuilder, UE.Object.FindObjectOfType(CS.ChapterSelector)
+  if menu then return menu.background[menu._nowBackgroundIndex].Code end
+  local id = phigrospp.selected()
+  return id and ids.BuildBlurImageId(id, song(id).cover or "") or ids.BuildBlurBackgroundImageId(CS.GameInformation.nowChapterCode)
+end
+
+-- a song's blurred illustration over all of parent, or a texture, the menu's own without any. returns what fades it to
+-- another
+function kit.backdrop(parent, name, id)
+  local root = kit.group(parent, name)
+  root.anchorMin, root.anchorMax = { 0.5, 0.5 }, { 0.5, 0.5 }
+  -- a canvas of the game's can be higher than ours, which has no size yet on its first frame
+  local wide = math.max(ART, UE.Screen.width / UE.Screen.height) * math.max(1080, parent.rect.m_Height)
+  local images, code = {}, nil -- the one showing last, after those it takes the place of
+
+  local function show(of)
+    local texture = type(of) ~= "string" and of or nil
+    local s = not texture and of and song(of)
+    local wanted = texture or of and CS.IdBuilder.BuildBlurImageId(of, s and s.cover or "") or behindMenu()
+    if wanted == code then return end
+    code = wanted
+    local image = kit.place(root, name .. "-image", texture and UE.UI.RawImage or UE.UI.Image, { 0, 0 }, { wide, wide / ART },
+      { 0.5, 0.5 })
+    image.color = { 1, 1, 1, 0 }
+    local loader = { ImageLoaded = true }
+    if texture then image.texture = texture
+    else
+      loader = image.gameObject:AddComponent(CS.AddressableImageLoader)
+      loader.Code = code
+    end
+    images[#images + 1] = { image = image, loader = loader, alpha = 0 }
+  end
+
+  show(id)
+  kit.everyFrame({ transform = root, frame = function()
+    local last = images[#images]
+    if last.alpha == LIT and #images == 1 or not last.loader.ImageLoaded then return end
+    local step = UE.Time.unscaledDeltaTime * LIT / FADE
+    for i = #images, 1, -1 do
+      local each = images[i]
+      each.alpha = each == last and math.min(LIT, each.alpha + step) or math.max(0, each.alpha - step)
+      each.image.color = { 1, 1, 1, each.alpha }
+      if each.alpha == 0 then
+        UE.Object.Destroy(each.image.gameObject)
+        table.remove(images, i)
+      end
+    end
+  end })
+  return show
+end
+
 -- how far a move went by how much of its time is gone
 local EASES = {
   out = function(f) return 1 - (1 - f) ^ 3 end,
@@ -419,7 +484,6 @@ local PACE = 12 -- how fast its cards settle, more is faster
 local TAP = 12 -- units a finger may move and still tap
 local FLICK = 0.15 -- seconds a lifted finger's speed carries the cards on for
 local SHADE = 0.55 -- how dark a closed card is
-local SLOPE = CS.SettingItemsManager.InverseSlope
 
 -- slanted cards side by side like the chapters', the one in the middle open and the others narrow: they follow a
 -- finger, settle on one, and a tap opens a card or, on the open one, runs options.tap(i). options.card(root, i) fills
@@ -530,12 +594,24 @@ function kit.carousel(parent, name, pos, size, options)
   return carousel
 end
 
+-- a slanted bar from its top left corner with a text in its middle, which is left of its box's: its bottom leans
+local function plate(parent, name, font, pos, size, colour, fontSize, label, ink)
+  local shape = kit.bar(parent, name .. "-plate", pos, size, colour)
+  local text = kit.text(shape.transform, name .. "-text", font, { (size[1] - size[2] * SLOPE) / 2, size[2] / 2 }, { 0, 0 },
+    fontSize, 4, { 0.5, 0.5 }) -- MiddleCenter
+  text.supportRichText, text.text, text.color = false, label, ink or WHITE
+  return shape
+end
+
 local BETWEEN, PAD = 16, 16 -- between two rows, and over the first one (kit.list's)
+local CASCADE = 12 -- how many rows come in one after the other, those a screen shows
 
 -- a list of slanted rows alike, one per options.items or a page at a time from options.more. what the options are and
 -- what more returns is in api.lua
 function kit.rows(parent, name, font, pos, size, options)
   local width, high, step = options.width, options.height, options.height + BETWEEN
+  local columns = options.columns or 1
+  local cell = (width - (columns - 1) * BETWEEN) / columns
   local list = kit.list(parent, name, pos, size, width)
   local rows = { transform = list.transform }
   local held = kit.group(list.rows, name .. "-held") -- all that scrolls, made again by a reload
@@ -545,8 +621,10 @@ function kit.rows(parent, name, font, pos, size, options)
   -- the middle of the rows' width, `down` from the top of the first
   local function middle(down) return { width / 2 - down * SLOPE, -down } end
 
-  local function bar()
-    return kit.bar(held, name .. "-row", { -count * step * SLOPE, -count * step }, { width, high }, FAINT)
+  local function lines() return math.ceil(count / columns) end -- those the items take
+
+  local function bar(line, column, shape)
+    return kit.bar(held, name .. "-row", { column * (cell + BETWEEN) - line * step * SLOPE, -line * step }, shape, FAINT)
   end
 
   local function write(at, fontSize, value, colour)
@@ -557,20 +635,37 @@ function kit.rows(parent, name, font, pos, size, options)
 
   local function spin()
     if count == 0 then return kit.spinner(held, name .. "-spinner", middle(centre), 96) end
-    return kit.spinner(held, name .. "-spinner", middle(count * step + high / 2), 64)
+    return kit.spinner(held, name .. "-spinner", middle(lines() * step + high / 2), 64)
   end
 
   -- the list is as high as its rows and the one place kept under them, if any
-  local function fit(kept) list.content.sizeDelta = { 0, (count + kept) * step + 2 * PAD } end
+  local function fit(kept) list.content.sizeDelta = { 0, (lines() + kept) * step + 2 * PAD } end
 
   local function add(items)
-    for _, item in ipairs(items) do
-      local shape = bar()
+    local cascade = count == 0 and not options.still and CASCADE or 0
+    for i, item in ipairs(items) do
+      local shape = bar(count // columns, count % columns, { cell, high })
       count = count + 1
-      options.row(shape.transform, item, width, shape)
+      options.row(shape.transform, item, cell, shape)
       if options.tap then kit.tappable(shape, function() options.tap(item) end) end
+      if i <= cascade then
+        kit.animate(shape, { from = { x = 120, alpha = 0 }, delay = (i - 1) * 0.04, seconds = 0.35 })
+      end
     end
     fit(0)
+  end
+
+  -- what a list without any row says, under its icon and over what to do about it
+  local function blank(says)
+    write(middle(centre), 40, says, DIM)
+    if options.icon then
+      kit.rect(held, name .. "-icon", middle(centre - 120), { 120, 120 }, { 1, 1, 1, 0.25 }, { 0.5, 0.5 }).sprite =
+        kit.icon(options.icon)
+    end
+    local action = options.action
+    if not action then return end
+    local at, area = middle(centre + 110), { 120 + #action.label * 17, 76 }
+    kit.tappable(plate(held, name, font, around(at[1], at[2], area), area, WHITE, 32, action.label, DARK), action.tap)
   end
 
   local function load(tapped)
@@ -584,7 +679,9 @@ function kit.rows(parent, name, font, pos, size, options)
       add(items)
       follow = others == true
       if type(others) == "string" then
-        local shape, label = bar(), write(middle(count * step + high / 2), 32, others, WHITE)
+        local low = math.min(high, 96) -- a tall item's height is too much for a line of text
+        local shape = bar(lines(), 0, { width, low })
+        local label = write(middle(lines() * step + low / 2), 32, others, WHITE)
         fit(1)
         kit.tappable(shape, function()
           UE.Object.Destroy(shape.gameObject)
@@ -592,7 +689,7 @@ function kit.rows(parent, name, font, pos, size, options)
           load(true)
         end)
       end
-      if count == 0 and not others then write(middle(centre), 44, why or options.empty, DIM)
+      if count == 0 and not others then blank(why or options.empty)
       elseif why and why ~= told then toast(why) end
       told = why
     end)()
@@ -607,7 +704,7 @@ function kit.rows(parent, name, font, pos, size, options)
 
   -- the next ones are asked for a screen of rows before the end
   function rows.frame()
-    if follow and count * step - list.content.anchoredPosition.y < 2 * size[2] then load() end
+    if follow and lines() * step - list.content.anchoredPosition.y < 2 * size[2] then load() end
   end
 
   if options.more then
@@ -615,7 +712,7 @@ function kit.rows(parent, name, font, pos, size, options)
     load()
   elseif options.items then
     add(options.items)
-    if count == 0 then write(middle(centre), 44, options.empty, DIM) end
+    if count == 0 then blank(options.empty) end
   else
     spin()
   end
@@ -668,7 +765,8 @@ end
 
 function kit.view(name)
   local V = { height = 1080, left = 60, top = 1080 - 66 } -- where the columns start, and the middle of the top bar
-  local canvas, font, panel, parts
+  local canvas, font, panel, parts, behind
+  local listed -- a list of the panel showed its items, which only come in one after the other once
 
   -- a text from the middle of its left side. given a width (box), what goes past it is cut and ends with "..."
   function V.text(parent, pos, size, value, colour, alignment, pivot, box)
@@ -689,12 +787,31 @@ function kit.view(name)
 
   V.tappable = kit.tappable
 
-  -- a slanted bar from its top left corner with a text in its middle, which is left of its box's: its bottom leans
   function V.plate(parent, pos, size, colour, fontSize, label, ink)
-    local shape = kit.bar(parent, name .. "-plate", pos, size, colour)
-    V.text(shape.transform, { (size[1] - size[2] * CS.SettingItemsManager.InverseSlope) / 2, size[2] / 2 }, fontSize,
-      label, ink, 4, { 0.5, 0.5 }) -- MiddleCenter
+    return plate(parent, name, font, pos, size, colour, fontSize, label, ink)
+  end
+
+  -- an icon on the left end of a slanted row, as wide and high as a cover would be there
+  function V.badge(row, size, icon, colour)
+    local shape = kit.bar(row, name .. "-badge", { 0, size[2] }, size, FAINT)
+    kit.rect(shape.transform, name .. "-icon", { (size[1] - size[2] * SLOPE) / 2, size[2] / 2 }, { 44, 44 }, colour or WHITE,
+      { 0.5, 0.5 }).sprite = kit.icon(icon)
     return shape
+  end
+
+  -- a row of slanted tiles as wide together as `wide`, each { value, label, how wide next to the others }, from their
+  -- top left
+  function V.tiles(parent, pos, wide, tiles)
+    local high, gap, whole, x = 84, 16, 0, pos[1]
+    for _, tile in ipairs(tiles) do whole = whole + (tile[3] or 1) end
+    for _, tile in ipairs(tiles) do
+      local each = (wide - (#tiles - 1) * gap) * (tile[3] or 1) / whole
+      local middle = (each - high * SLOPE) / 2
+      local t = kit.bar(parent, name .. "-tile", { x, pos[2] }, { each, high }, FAINT).transform
+      V.text(t, { middle, 54 }, 34, tile[1], WHITE, 4, { 0.5, 0.5 }, each - high * SLOPE - 12) -- MiddleCenter
+      V.text(t, { middle, 20 }, 20, tile[2], DIM, 4, { 0.5, 0.5 })
+      x = x + each + gap
+    end
   end
 
   -- a button, lit in a colour when given one. without fn it's only a label
@@ -718,28 +835,34 @@ function kit.view(name)
   function V.rows(root, options)
     local bottom = options.bottom or 30
     options.width = options.width or math.floor(V.width * 0.7)
+    options.still = listed and options.items ~= nil
+    listed = listed or options.items ~= nil
     return kit.rows(root, name .. "-rows", font, { 0, bottom }, { V.width, V.top - 84 - bottom }, options)
   end
 
-  -- the back arrow of the top bar, in a square easier to tap than itself. it covers the menu's own top left button,
-  -- which shows through the panel
+  -- the back arrow of the top bar on the game's black tab, in a square easier to tap than itself
   function V.back(root, fn)
+    kit.bar(root, name .. "-tab", { -40, 1070 }, { 192, 103 }, { 0, 0, 0, 1 })
+    kit.bar(root, name .. "-edge", { 152, 1070 }, { 11, 103 }, WHITE)
     V.tappable(kit.rect(root, name .. "-back", { 20, V.top }, { 130, 110 }, { 0, 0, 0, 0 }), fn, "back")
     kit.onBack(root, fn)
     V.icon(root, { 37, V.top }, 56, "arrow-left")
   end
 
-  -- the top bar's titles, after the back arrow: the screen's own in white, the others dim, and pick(title) runs when
-  -- one of those is tapped. for screens that go together, like tabs
+  -- the top bar's title, after the back arrow. several are tabs as the game's settings have, for screens that go
+  -- together: the screen's own is lit, and pick(title) runs when another one is tapped
   function V.titles(root, titles, own, pick)
-    local x = 220
+    if #titles == 1 then return V.text(root, { 220, V.top }, 56, own) end
+    local x, high = 220, 72
     for _, title in ipairs(titles) do
-      local wide = V.text(root, { x, V.top }, 56, title, title == own and WHITE or DIM).preferredWidth
-      if title ~= own then
-        V.tappable(kit.rect(root, name .. "-title", { x - 24, V.top }, { wide + 48, 110 }, { 0, 0, 0, 0 }),
-          function() pick(title) end)
-      end
-      x = x + wide + 56
+      local lit = title == own
+      local shape = V.plate(root, { x, V.top + high / 2 }, { 0, high }, lit and WHITE or { 0, 0, 0, 0.45 }, 34, title,
+        lit and DARK or WHITE)
+      local label = shape.transform:GetChild(0)
+      local wide = label:GetComponent(UE.UI.Text).preferredWidth + 90
+      shape.transform.sizeDelta, label.anchoredPosition = { wide, high }, { (wide - high * SLOPE) / 2, high / 2 }
+      if not lit then V.tappable(shape, function() pick(title) end) end
+      x = x + wide
     end
   end
 
@@ -773,13 +896,17 @@ function kit.view(name)
   function V.show(screen, still)
     if still and V.shown() and panel.screen ~= screen then
       for _, p in pairs(parts) do UE.Object.Destroy(p.root.gameObject) end
-      panel.screen, parts = screen, {}
+      panel.screen, parts, listed = screen, {}, false
     end
     if panel and (panel.screen ~= screen or not il2cpp.alive(panel.transform)) then V.hide() end
     if panel then return end
-    panel = kit.panel(V.stage(), name, nil, 0.93)
-    panel.screen, parts = screen, {}
+    panel = kit.panel(V.stage(), name, nil, 1)
+    behind = kit.backdrop(panel.transform, name .. "-backdrop")
+    panel.screen, parts, listed = screen, {}, false
   end
+
+  -- fades what's behind the panel to a song's illustration or a texture, or back to the menu's without any
+  function V.backdrop(of) behind(of) end
 
   -- the screen whose panel shows, nil for none
   function V.shown() return panel and il2cpp.alive(panel.transform) and panel.screen or nil end

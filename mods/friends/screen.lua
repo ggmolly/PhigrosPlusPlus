@@ -112,6 +112,7 @@ return function(F)
     end
     part("list", table.concat(keys, "\n"), function(root)
       V.rows(root, { bottom = 180, height = 88, items = (why or #list > 0) and list or nil, empty = why,
+        icon = "users", action = F.friends and not picking and { label = "Add a friend", tap = add } or nil,
         row = function(row, f, wide)
           local lit = f.online or f.state == "incoming" or f.challenge
           local taken = 40 + V.player(row, { 40, 44 }, 64, f.player, lit and WHITE or DIM)

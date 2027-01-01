@@ -194,18 +194,6 @@ local function timeline(root, x, y, wide, high)
   end
 end
 
--- a row of slanted tiles as wide together as `wide`, each { value, label }, from their top left
-local function tiles(root, x, y, wide, list)
-  local high, gap = 84, 16
-  local each = (wide + gap) / #list - gap
-  for i, tile in ipairs(list) do
-    local middle = (each - high * SLOPE) / 2
-    local shape = kit.bar(root, "phigrospp-tile", { x + (i - 1) * (each + gap), y }, { each, high }, C.faint).transform
-    V.text(shape, { middle, 54 }, 34, tile[1], C.white, 4, { 0.5, 0.5 }) -- MiddleCenter
-    V.text(shape, { middle, 20 }, 20, tile[2], C.dim, 4, { 0.5, 0.5 })
-  end
-end
-
 -- the mean offset when it's clearly off, for the player's own play
 local function advised()
   local n = play.numbers
@@ -231,7 +219,7 @@ local function top(root)
       (math.abs(ms) + 2) // 5 * 5, ms > 0 and "higher" or "lower"), C.gold, 5, { 1, 0.5 }).preferredWidth -- MiddleRight
   end
   V.back(root, V.hide)
-  local x = 170 + V.text(root, { 170, V.top }, 56, "Stats").preferredWidth + 32
+  local x = 220 + V.text(root, { 220, V.top }, 56, "Stats").preferredWidth + 32
   V.text(root, { x, V.top }, 32, ("%s  %s %s"):format(chart.name, chart.difficulty, chart.level), C.dim, 3, nil,
     V.width - V.left - wide - 40 - x)
 end
@@ -243,7 +231,7 @@ local function body(root)
   offsets(root, left + across + 50, 510, wide - across - 50, 420)
   timeline(root, left, 262, math.floor(wide), 180)
   local lean = 100 * SLOPE -- the second row is that much further left, as the tiles go down
-  tiles(root, left + lean, 214, wide - lean, {
+  V.tiles(root, { left + lean, 214 }, wide - lean, {
     { signed(n.mean), "Mean" },
     { n.deviation and ("%.1f ms"):format(n.deviation) or "-", "Standard deviation" },
     { n.deviation and ("%.1f"):format(n.deviation * 10) or "-", "Unstable rate" },
@@ -259,13 +247,12 @@ local function body(root)
   for _, half in ipairs({ { n.left, "Left half" }, { n.right, "Right half" } }) do
     second[#second + 1] = { percent(half[1].accuracy), half[1].mean and ("%s, %s"):format(half[2], signed(half[1].mean)) or half[2] }
   end
-  tiles(root, left, 114, wide - lean, second)
+  V.tiles(root, { left, 114 }, wide - lean, second)
 end
 
 local function open()
   V.show("stats")
-  -- darker than other screens: the result screen's own numbers would show between ours
-  V.part("shade", "", function(root) kit.rect(root, "phigrospp-shade", { 0, 0 }, { V.width, V.height }, { 0, 0, 0, 0.92 }, { 0, 0 }) end)
+  V.backdrop(play.chart.id)
   for _, picture in pairs(pictures) do UE.Object.Destroy(picture) end
   pictures = {}
   V.part("top", play.moved, top)

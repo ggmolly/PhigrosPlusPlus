@@ -7,6 +7,7 @@ local kit, find = phigrospp.ui, phigrospp.find
 local SLOPE = CS.SettingItemsManager.InverseSlope -- the game's slant: sideways per unit of height
 local ROW, PAGE = 88, 50 -- a row's height, the players phigros.tools gives at once
 local WHITE, BLACK = { 1, 1, 1, 1 }, { 0, 0, 0, 1 }
+local MEDALS = { kit.colours.gold, { 0.8, 0.85, 0.92, 1 }, { 0.87, 0.57, 0.36, 1 } } -- the first three's
 
 local canvas, font, screen
 local verified, points = false, true
@@ -107,12 +108,17 @@ function kit.player(parent, name, face, pos, size, player, ink, above, box)
 end
 
 local function row(root, entry, width, bar)
-  local player, ink = entry.player, WHITE
-  if ("%s#%04d"):format(player.name, player.number) == phigrospp.tag() then bar.color, ink = WHITE, BLACK end
+  local player, ink, medal = entry.player, WHITE, MEDALS[entry.rank]
+  local own = ("%s#%04d"):format(player.name, player.number) == phigrospp.tag()
+  if medal then
+    bar.color = { medal[1], medal[2], medal[3], 0.28 }
+    kit.bar(root, "phigrospp-leaderboard-medal", { 0, ROW }, { 14, ROW }, medal)
+  end
+  if own then bar.color, ink = WHITE, BLACK end
   local function text(x, value)
     local t = kit.text(root, "phigrospp-leaderboard-text", font, { x, ROW / 2 }, { 0, 0 }, 40, 5, -- MiddleRight
       { 1, 0.5 })
-    t.text, t.color = value, ink
+    t.text, t.color = value, not own and medal or ink
     return t.preferredWidth
   end
   text(100, tostring(entry.rank))
@@ -135,8 +141,9 @@ end
 local function open()
   if screen then return end
   local width, height = canvas.rect.m_Width, canvas.rect.m_Height
-  screen = kit.panel(canvas, "phigrospp-leaderboard", function() screen = nil end)
+  screen = kit.panel(canvas, "phigrospp-leaderboard", function() screen = nil end, 1)
   local root = screen.transform
+  kit.backdrop(root, "phigrospp-leaderboard-backdrop")
   tab(find(canvas, "Collection"), { 0, 0 }, "arrow-left", screen.close, "back").transform:SetParent(root, false)
   kit.onBack(root, screen.close)
 
