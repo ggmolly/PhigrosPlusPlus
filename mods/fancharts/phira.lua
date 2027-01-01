@@ -26,7 +26,8 @@ function R.entry(c)
   return { site = R.site, id = id, key = "phira-" .. id, raw = c, title = credit(c.name), artist = credit(c.composer),
     illustrator = credit(c.illustrator), charter = credit(c.charter), level = level,
     difficulty = tonumber(("%g"):format(c.difficulty)), version = c.chartUpdated, rating = c.rating or 0,
-    date = c.created, thumbnail = c.illustration .. ".thumbnail", webp = true, division = division }
+    date = c.created, thumbnail = c.illustration .. ".thumbnail", picture = c.illustration, webp = true,
+    division = division, description = c.description }
 end
 
 -- a page (from 1) of the charts of a division Phira's own app lists (reviewed, not rated badly), from a coroutine:

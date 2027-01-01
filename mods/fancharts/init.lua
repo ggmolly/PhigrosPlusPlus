@@ -6,11 +6,10 @@
 -- shifts the chart picked in it, on top of the game's Chart Offset
 
 local UE = CS.UnityEngine
-local kit, S, L = phigrospp.ui, require("search"), require("library")
+local kit, S, L, P, open = phigrospp.ui, require("search"), require("library"), require("pictures"), require("page")
 local C = kit.colours
 local SLOPE = CS.SettingItemsManager.InverseSlope
-local ROW = 96 -- a row's height
-local THUMB = 180 -- how wide a row's thumbnail is
+local CARD, TITLE = 420, 84 -- about how wide a chart's card is, and how high its title
 local CODE = "FanCharts"
 local PHIRA = 3 -- in S.SOURCES
 local COVER = L.dir("phizone") .. "cover.jpg" -- the mod's, copied out of the bundle, whose paths File.Exists can't see
@@ -24,7 +23,8 @@ local function defaults()
 end
 local filters = defaults()
 local asked = 0 -- goes up as the filters change: the list is made again
-local drawn = {} -- the list's rows: { root =, chart =, width =, mark = }
+local drawn = {} -- the wall's cards: { root =, chart =, high =, mark = }
+local page -- the chart opened over the wall (page.lua)
 local changed -- a chart downloaded or deleted while the browser is over the song list, which can't add it
 local browse
 
@@ -61,36 +61,7 @@ local function summary()
   return table.concat(parts, " · ")
 end
 
--- rows ------------------------------------------------------------------------------------------------------------
-
-local textures = {} -- url -> Texture
-
--- a chart's thumbnail cut to the row's slant, once it's downloaded: it covers its place whatever its shape
-local function thumbnail(parent, chart)
-  local shape = kit.bar(parent, "phigrospp-fancharts-thumb", { 0, ROW }, { THUMB, ROW }, C.faint)
-  shape.gameObject:AddComponent(UE.UI.Mask)
-  local lean = ROW * SLOPE
-  local art = kit.place(shape.transform, "phigrospp-fancharts-art", UE.UI.RawImage, { (THUMB - lean) / 2, ROW / 2 },
-    { THUMB + lean, ROW }, { 0.5, 0.5 })
-  art.color = { 1, 1, 1, 0 }
-  local url = chart.thumbnail
-  local function show()
-    if not il2cpp.alive(art) then return end
-    local texture = textures[url]
-    local cover = math.max((THUMB + lean) / texture.width, ROW / texture.height)
-    art.transform.sizeDelta = { texture.width * cover, texture.height * cover }
-    art.texture, art.color = texture, C.white
-  end
-  if not url then return end
-  if textures[url] then return show() end
-  phigrospp.fetch("GET", url, nil, function(status, body)
-    -- a webp is read by the system, where it can
-    local picture = status == 200 and (chart.webp and phigrospp.webp(body) or not chart.webp and body)
-    if not picture then return end
-    textures[url] = textures[url] or phigrospp.texture(picture)
-    show()
-  end)
-end
+-- the wall --------------------------------------------------------------------------------------------------------
 
 -- whether a downloaded chart is the one its site lists: its file changed, it was downloaded before fan charts had
 -- leaderboards and has no hash to play on them with, or an older converter made it
@@ -98,23 +69,26 @@ local function current(mine, chart)
   return mine.version == chart.version and mine.hash ~= nil and mine.converter == L.CONVERTER
 end
 
--- a check on a downloaded chart, Update when it's not the current one
-local function mark(row)
-  if row.mark then UE.Object.Destroy(row.mark.gameObject) end
-  row.mark = kit.group(row.root, "phigrospp-fancharts-mark")
-  local mine = have[row.chart.key]
+-- a check in the corner of a downloaded chart, Update when it's not the current one
+local function mark(card)
+  if card.mark then UE.Object.Destroy(card.mark.gameObject) end
+  card.mark = kit.group(card.root, "phigrospp-fancharts-mark")
+  local mine = have[card.chart.key]
   if not mine then return end
-  if current(mine, row.chart) then
-    V.icon(row.mark, { row.width - 300, ROW / 2 }, 48, "check", C.green)
+  if current(mine, card.chart) then
+    kit.bar(card.mark, "phigrospp-fancharts-have", { 0, card.high }, { 56, 40 }, C.green)
+    V.icon(card.mark, { 9, card.high - 20 }, 30, "check", C.dark)
   else
-    V.plate(row.mark, { row.width - 400, ROW / 2 + 20 }, { 150, 40 }, C.gold, 24, "Update", C.dark)
+    V.plate(card.mark, { 0, card.high }, { 130, 40 }, C.gold, 24, "Update", C.dark)
   end
 end
 
+-- what's downloaded changed: the cards say so, and the chart opened over them
 local function marks()
-  for _, row in ipairs(drawn) do
-    if il2cpp.alive(row.root) then mark(row) end
+  for _, card in ipairs(drawn) do
+    if il2cpp.alive(card.root) then mark(card) end
   end
+  if page then page.draw() end
 end
 
 -- the chart from its site into its folder behind a progress bar, the chapter made again with it
@@ -166,37 +140,44 @@ end
 
 local function play(chart)
   local id, level = chart.key, have[chart.key].level
+  if page then page.close() end
   V.hide()
   changed = false -- phigrospp.play makes a song list without the chart again
   phigrospp.play(id, level)
 end
 
-local function tapped(chart)
-  local mine, choices = have[chart.key], {}
-  if not mine or not current(mine, chart) then
-    choices[1] = { icon = mine and "refresh-cw" or "download", label = mine and "Update" or "Download", colour = C.green,
-      value = download }
-  end
-  if mine then
-    choices[#choices + 1] = { icon = "play", label = "Play", colour = C.green, value = play }
-    if chart.site == "phira" then
-      choices[#choices + 1] = { icon = "pencil", label = "Edit a copy", colour = C.white, value = editCopy }
-    end
-    choices[#choices + 1] = { icon = "trash-2", label = "Delete", colour = C.red, value = remove }
-  end
-  local chosen = kit.choose(chart.title, choices)
-  if chosen then chosen(chart) end
+-- what can be done with a chart, as the buttons of its page from the right
+local function actions(chart)
+  local mine = have[chart.key]
+  if not mine then return { { "Download", download, C.green } } end
+  local buttons = { { "Play", play, C.green } }
+  if not current(mine, chart) then buttons = { { "Update", download, C.green }, { "Play", play } } end
+  if chart.site == "phira" then buttons[#buttons + 1] = { "Edit a copy", editCopy } end
+  buttons[#buttons + 1] = { "Delete", remove }
+  return buttons
 end
 
-local function row(root, chart, width)
-  thumbnail(root, chart)
-  V.text(root, { 200, ROW / 2 + 14 }, 38, chart.title, C.white, 3, nil, width - 640)
-  V.text(root, { 200, ROW / 2 - 24 }, 26, ("%s · %s · %s"):format(chart.artist, chart.charter,
-    L.SITES[chart.site].name), C.dim, 3, nil, width - 640)
-  V.plate(root, { width - 230, ROW / 2 + 20 }, { 140, 40 }, C[chart.level] or C.AT, 24, plate(chart))
-  local r = { root = root, chart = chart, width = width }
-  mark(r)
-  drawn[#drawn + 1] = r
+local function tapped(chart)
+  local charts, at = {}, nil
+  for i, card in ipairs(drawn) do
+    charts[i] = card.chart
+    if card.chart == chart then at = i end
+  end
+  page = open(V, charts, at, plate, actions, function() return have end)
+end
+
+-- a chart's illustration under its title, its level in a corner
+local function draw(root, chart, wide, shape)
+  local high = shape.transform.sizeDelta.y
+  P.bar(root, { 0, high }, { wide, high }, chart)
+  kit.bar(root, "phigrospp-fancharts-title", { (TITLE - high) * SLOPE, TITLE }, { wide, TITLE }, { 0, 0, 0, 0.65 })
+  local left = (TITLE - high) * SLOPE
+  V.text(root, { left + 12, 56 }, 30, chart.title, C.white, 3, nil, wide - 40)
+  V.text(root, { left + 4, 22 }, 22, chart.charter, { 1, 1, 1, 0.7 }, 3, nil, wide - 40)
+  V.plate(root, { wide - 124, high }, { 124, 40 }, C[chart.level], 24, plate(chart))
+  local card = { root = root, chart = chart, high = high }
+  mark(card)
+  drawn[#drawn + 1] = card
 end
 
 -- the browser ------------------------------------------------------------------------------------------------------
@@ -243,7 +224,7 @@ local function edit()
     { icon = kit.icon("badge-check"), label = "Ranked only", colour = C.gold, on = function() return filters.ranked end,
       note = function() return "" end, tap = function() filters.ranked = not filters.ranked end } }
   for _, name in ipairs(S.LEVELS) do
-    cells[#cells + 1] = { icon = kit.icon("check"), label = name, colour = C[name] or C.white,
+    cells[#cells + 1] = { icon = kit.icon("check"), label = name, colour = name == "AT" and { 0.62, 0.62, 0.7, 1 } or C[name],
       on = function() return filters.levels[name] == true end, note = function() return "" end,
       tap = function() filters.levels[name] = not filters.levels[name] or nil end }
   end
@@ -293,7 +274,12 @@ function browse()
     local mine = asked
     local feed = S.search(filters, have, function() return mine == asked and il2cpp.alive(root) end)
     drawn = {}
-    V.rows(root, { height = ROW, empty = "No chart matches these filters", row = row, tap = tapped,
+    -- the wall leans, its lines go left as they go down the screen
+    local wide = V.width - V.top * SLOPE - V.left
+    local columns = math.max(3, math.floor(wide / CARD + 0.5))
+    V.rows(root, { width = wide, columns = columns, height = math.floor(wide / columns * 0.5625),
+      empty = "No chart matches these filters", icon = "search", action = { label = "Filters", tap = edit },
+      row = draw, tap = tapped,
       more = function(_, further)
         local charts = feed.next(further)
         return charts, feed.more or feed.stopped

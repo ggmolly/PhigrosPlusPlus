@@ -9,7 +9,8 @@ local ORDERS = { newest = "Order=DateCreated&Desc=true", rated = "Order=Rating&D
 -- the file host converts its webp illustrations, which the game can't read
 local COVER = "?imageMogr2/thumbnail/!2048x1080r/gravity/Center/crop/2048x1080/format/jpg/quality/85"
 local BLUR = "?imageMogr2/thumbnail/512x270!/blur/30x12/format/jpg"
-local THUMB = "?imageMogr2/thumbnail/!360x190r/gravity/Center/crop/360x190/format/jpg"
+local THUMB = "?imageMogr2/thumbnail/!480x270r/gravity/Center/crop/480x270/format/jpg"
+local PICTURE = "?imageMogr2/thumbnail/!1280x720r/gravity/Center/crop/1280x720/format/jpg/quality/85"
 
 local P = { site = "phizone", name = "PhiZone",
   ID = "^%x%x%x%x%x%x%x%x%-%x%x%x%x%-%x%x%x%x%-%x%x%x%x%-%x%x%x%x%x%x%x%x%x%x%x%x$" }
@@ -39,6 +40,8 @@ function P.entry(c)
     artist = names(s.authorName), illustrator = s.illustrator or "Unknown", charter = names(c.authorName),
     level = LEVELS[c.levelType + 1], difficulty = c.difficulty, version = c.fileChecksum, rating = c.rating / 5,
     date = c.dateCreated, thumbnail = ours(s.illustration) and s.illustration .. THUMB or nil,
+    picture = ours(s.illustration) and s.illustration .. PICTURE or nil, description = c.description,
+    plays = c.playCount,
     preview = s.previewStart and { seconds(s.previewStart), seconds(s.previewEnd) } }
 end
 
