@@ -724,6 +724,8 @@ on("update", function()
   end
   if p.starved and not p.target and (#p.frames - p.cursor >= p.rate * DELAY or p.stream.over) then
     p.starved = false
+    if p.dry then print(("replay: the stream of %s was late, held %.1f s"):format(p.stream.player, now() - p.dry)) end
+    p.dry = nil
     music(p)
   end
   if p.live then
@@ -760,7 +762,7 @@ on("update", function()
   end
   -- a stream holds still until more of it comes
   if p.stream and not p.stream.over then
-    p.starved = true
+    p.starved, p.dry = true, p.dry or now()
     offer(still(p.frames[p.cursor]))
     return music(p)
   end

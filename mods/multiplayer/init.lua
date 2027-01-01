@@ -324,9 +324,11 @@ end
 
 -- the song: the score goes to the room as it's played, the result at its end -------------------------------------
 
--- what a play's accuracy is worth on the game's charts, a fan chart has no constant
+-- what a play's accuracy is worth on the game's charts, a fan chart has no constant. a 1v1 that ended has no chart
+-- left while its spectators still watch the last seconds
 local function rks(level, accuracy)
-  local chart = not mp.room.chart.file and song(mp.room.chart.id).charts[level]
+  local played = mp.room.chart
+  local chart = played and not played.file and song(played.id).charts[level]
   if not chart or accuracy < 70 then return 0 end
   return chart.constant * ((accuracy - 55) / 45) ^ 2
 end
