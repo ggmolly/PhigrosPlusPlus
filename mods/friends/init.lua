@@ -21,7 +21,7 @@ local ERRORS = {
 }
 -- seconds before the same news of the same player is told again: a request once, however often it's made again
 local QUIET = { request = math.huge, friend = 0, presence = 60, invite = 30, beaten = 0, challenge = 0, settled = 0,
-  match = 0 }
+  match = 30 }
 
 local INVISIBLE, SPECTATING = "Appear invisible to my friends", "Allow my friends to spectate me"
 local FRIENDS = { category = "Friends" }
@@ -43,7 +43,7 @@ local socket, refused
 local play
 -- the friend's play watched: { id =, play =, parts = those heard, told = as play's, started = once it shows }
 local watching
-local inRoom -- a room streams its plays itself, and its matches come before a friend's play
+local inRoom -- its id: a room streams its plays itself, and its matches come before a friend's play
 local told = {} -- when each news of each player was last told
 local accepted -- the challenge the player started: { id =, level =, mods =, seed = }
 -- the challenges and matches heard outside of a menu ({ who tells it, what }), told in the next one, where their toast
@@ -205,13 +205,22 @@ function heard.invite(m)
   end)
 end
 
--- a match of the player's tournament opened: the toast joins its room
+-- a match of the player's tournament opened: the toast joins its room. it's told again every minute until the player
+-- is in it, with the ms they have left
 function heard.match(m)
+  m.ends = m.ends or m.left and os.time() + m.left // 1000
   if not MENUS[scene()] then
-    untold[#untold + 1] = { heard.match, m }
+    local at = #untold + 1
+    for i, each in ipairs(untold) do
+      if each[2].room == m.room then at = i end
+    end
+    untold[at] = { heard.match, m }
     return
   end
-  tell(m.against, "match", "is your opponent, tap to join", 10, function()
+  local left = m.ends and m.ends - os.time()
+  if inRoom == m.room or left and left <= 0 then return end
+  local did = "is your opponent, tap to join" .. (left and (" within %d min"):format(math.ceil(left / 60)) or "")
+  tell(m.against, "match", did, 10, function()
     phigrospp.emit("link", "phigrospp://room/" .. m.room)
   end)
 end
@@ -317,7 +326,7 @@ end
 
 -- the socket follows the profile, the friends heard go with it
 socket = phigrospp.channel("/api/friends", DOMAIN, heard, function(moved)
-  if moved then F.friends, F.challenges = nil, nil else screen.refresh() end
+  if moved then F.friends, F.challenges, F.me = nil, nil, nil else screen.refresh() end
 end, true)
 
 -- the player's own plays: a replay watched isn't one, nor a friend's play
@@ -427,7 +436,7 @@ on("scene", function(name)
   if name == "LevelOver" then offer() elseif name ~= "Level" then offered = nil end
 end)
 
-on("room", function(room) inRoom = room ~= nil end)
+on("room", function(room) inRoom = room and room.id end)
 on("setting", function(label)
   if label == INVISIBLE or label == SPECTATING or label == RIVALRY then status() end
 end)

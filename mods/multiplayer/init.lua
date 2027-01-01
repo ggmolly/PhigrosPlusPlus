@@ -48,9 +48,14 @@ local socket, tries = nil, 0
 local entering -- the id of the room being joined (it may ask a password), true while one is made
 local tried -- whether the last join came with a password
 local checked -- the chart, and the level picked, this game last said it has or not
--- the match being played: { at =, started =, done =, sent = notes judged as last sent, frames = those sent, count = the
--- seconds before a 1v1's song starts, paused =, seen = when it was last looked at, away = the seconds spent away }
+local held -- what makes or joins a room, until the server says whether this player still has a place in one
+-- the match being played: { at =, started =, done =, sent = notes judged as last sent, count = the seconds before a
+-- 1v1's song starts, listed = the song list came since, paused =, seen = when it was last looked at, away = the
+-- seconds spent away }
 local match
+-- its play until the server has the result, sent again from what it lacks after a dropped connection: { seed = the
+-- match's, parts = the stream's, told = how many of them were sent, frames = those in them, result = }
+local upload
 local pooled = 0 -- when the charts unlocked were last told
 -- the player of the match this spectator watches: { id =, parts = those heard, started = once their play shows }
 local spectating
@@ -70,13 +75,26 @@ local heard = {} -- what the server says, by its t
 
 -- out of the room for good, or of the try to join one
 local function out()
-  mp.lost, entering = false, nil
+  mp.lost, entering, held = false, nil, nil
   heard.room({})
 end
 
 local function leave()
   if mp.lost then return out() end -- the server gives the seat away by itself
   send({ t = "leave" })
+end
+
+local function quit()
+  send({ t = "quit" })
+  match, upload = nil, nil
+end
+
+-- sends what the server lacks of the play, which waits here while the connection is down
+local function deliver()
+  if not upload or not socket.ready() then return end
+  for i = upload.told + 1, #upload.parts do send({ t = "frames", data = upload.parts[i] }) end
+  upload.told = #upload.parts
+  if upload.result then send(upload.result) end
 end
 
 local function connect()
@@ -105,15 +123,22 @@ end
 local function enter(message)
   if not phigrospp.tag() then return say(NO_PROFILE) end
   entering, asked, tried = message.room or true, message.password, message.password ~= ""
+  if socket and not held then return send(message) end
+  held = message
   connect()
-  send(message)
 end
 
 local function join(id, typed) enter({ t = "join", room = id, password = typed }) end
 
 -- what was said while the connection was down went just before
 function heard.welcome(m)
-  mp.me, tries = m.player, 0
+  mp.me, tries, pooled = m.player, 0, 0
+  if upload and m.play and m.play.seed == upload.seed then
+    upload.told = m.play.parts
+    deliver()
+  else
+    upload = nil
+  end
   -- back from a dropped connection, the play followed goes on from the part missed
   if spectating then send({ t = "follow", player = spectating.id, from = spectating.parts }) end
 end
@@ -131,14 +156,18 @@ local function fighting(id)
   return room and room.duel and room.duel.phase ~= "waiting" and not seat(room, id).watching
 end
 
--- a tap on a room or its link, once until the server answers
-local function visit(id)
-  if entering then return end
-  if not fighting(mp.me and mp.me.id) or mp.room.id == id then return join(id, "") end
+-- makes or joins a room from the one the player is in, if any
+local function move(message)
+  if not fighting(mp.me and mp.me.id) or mp.room.id == message.room then return enter(message) end
   ui.confirm({ title = ("Leave %s?"):format(mp.room.name), message = "You lose the match if you leave now.",
     yes = "Leave", done = function(ok)
-      if ok then join(id, "") end
+      if ok then enter(message) end
     end })
+end
+
+-- a tap on a room or its link, once until the server answers
+local function visit(id)
+  if not entering then move({ t = "join", room = id, password = "" }) end
 end
 
 -- a spectator watches a player's play from where it is, until it ends or they leave it (nil)
@@ -177,16 +206,18 @@ end
 function heard.room(m)
   local room, was = m.room, mp.room
   if mp.lost and not room then return rejoin(was) end
+  local waited = held
+  held = nil
   mp.room, mp.heard = room, now()
   phigrospp.emit("room", room)
   if not room then
     if spectating then follow(nil) end
-    mp.chat, mp.picking, checked, match = {}, false, nil, nil
-    if not entering then hang() end
+    mp.chat, mp.picking, checked, match, upload = {}, false, nil, nil, nil
+    if waited then move(waited) elseif not entering then hang() end
     return screen.refresh()
   end
-  -- the room left for another may still come before it
-  if entering == true or entering == room.id then entering = nil end
+  -- the room left for another may still come before it, also while one is made
+  if waited or entering == room.id or entering == true and not (was and was.id == room.id) then entering = nil end
   -- a room just entered takes the screen from the friends
   if not was or was.id ~= room.id then
     mp.chat, checked, password, pooled = {}, nil, asked, 0
@@ -211,7 +242,7 @@ function heard.room(m)
     toast(("%s left the song and you decide its result in the room"):format((a.id == mp.me.id and b or a).name), { icon = "users" })
   end
   -- a game that plays for the room without a match was restarted during it (the server kept its place): it gave up
-  if mine.playing and not match then send({ t = "quit" }) end
+  if not mine.playing then upload = nil elseif not upload then quit() end
   -- the play followed ended once its player doesn't play any more, their last frames came before. one that ended
   -- before any came never shows, the room does again
   local followed = spectating and seat(room, spectating.id)
@@ -220,6 +251,7 @@ function heard.room(m)
     phigrospp.replay.feed()
   end
   screen.refresh()
+  if waited then move(waited) end
 end
 
 function heard.frames(m)
@@ -236,12 +268,16 @@ end
 function heard.start(m)
   local mine, chart = seat(mp.room, mp.me.id), mp.room.chart
   local count = mp.room.duel and COUNT
-  local this = { at = now() + (count or 0), sent = -1, frames = 0, count = count }
+  local this = { at = now() + (count or 0), sent = -1, count = count }
   match, mp.picking = this, false
+  upload = { seed = m.seed, parts = {}, told = 0, frames = 0 }
   local function go()
     if match ~= this then return end
     screen.refresh()
-    if not this.count then return phigrospp.play(chart.id, mine.level, mine.mods, m.seed) end
+    if not this.count then
+      this.listed = MENUS[scene()]
+      return phigrospp.play(chart.id, mine.level, mine.mods, m.seed)
+    end
     if this.count == COUNT and not MENUS[scene()] then
       toast(("%s starts in %d seconds"):format(song(chart.id).name, COUNT), { icon = "users" })
     end
@@ -368,9 +404,9 @@ local function standings()
   return list
 end
 
--- a song started again from the result screen is the player's own, even while the next one of a 1v1 counts down
+-- a song started again from the result screen is the player's own, even while the room's next one is about to start
 on("song", function()
-  if match and match.count then return end
+  if match and not match.listed then return end
   if spectating then
     spectating.started = true
   elseif match and not match.done then
@@ -384,11 +420,11 @@ on("song", function()
 end)
 
 on("pause", function()
-  if match then match.paused = true end
+  if match and match.started then match.paused = true end
 end)
 
 on("resume", function()
-  if match then match.paused = false end
+  if match and match.started then match.paused = false end
 end)
 
 -- a 1v1's player who leaves the app, or its pause menu open, too long gives the song up: the other waits for them. no
@@ -401,28 +437,28 @@ local function wandered()
   return (match.away or 0) > AWAY
 end
 
--- what was played since the last part of the stream, which waits for the connection like the rest: a part missing
--- would break what the others watch
+-- what was played since the last part of the stream, nothing once the server gave the play up
 local function stream()
+  if not upload then return end
   local data
-  data, match.frames = phigrospp.replay.chunk(match.frames)
-  if data then send({ t = "frames", data = phigrospp.base64(data) }) end
+  data, upload.frames = phigrospp.replay.chunk(upload.frames)
+  if data then table.insert(upload.parts, phigrospp.base64(data)) end
+  deliver()
 end
 
 every(0.5, function()
   if match and not match.started and now() - match.at > LOST then
-    send({ t = "quit" })
-    match = nil
+    quit()
+    toast("This song didn't load in time, so it counts as left")
     return screen.refresh()
   end
   if match and match.started and not match.done and mp.room.duel and wandered() then
-    send({ t = "quit" })
-    match = nil
+    quit()
     toast(("This song counts as left after %d seconds away"):format(AWAY))
     return phigrospp.leave()
   end
   if not (match or spectating) or not mp.room then return end
-  if match and not match.done and playing() then
+  if match and match.started and not match.done and playing() then
     stream()
     local s = stats()
     local judged = s.perfect + s.good + s.bad + s.miss -- a miss changes the accuracy, not the score
@@ -436,11 +472,13 @@ every(0.5, function()
 end)
 
 on("finish", function(result)
-  if not match or match.done then return end
+  if not (match and match.started) or match.done then return end
   stream()
   match.done = true
-  send({ t = "result", score = result.score, accuracy = result.accuracy, maxcombo = result.maxcombo,
-    perfect = result.perfect, good = result.good, bad = result.bad, miss = result.miss })
+  if not upload then return end
+  upload.result = { t = "result", score = result.score, accuracy = result.accuracy, maxcombo = result.maxcombo,
+    perfect = result.perfect, good = result.good, bad = result.bad, miss = result.miss }
+  deliver()
 end)
 
 -- back in a menu, the match is over for this player: one who left the song before its end gave up
@@ -449,9 +487,8 @@ on("scene", function(name)
     board.open(true)
     board.show(standings())
   end
-  if match and match.started and MENUS[name] then
-    if not match.done then send({ t = "quit" }) end
-    match = nil
+  if match and MENUS[name] then
+    if not match.started then match.listed = not match.count elseif match.done then match = nil else quit() end
   end
   if spectating and spectating.started and MENUS[name] then follow(nil) end
   screen.refresh()

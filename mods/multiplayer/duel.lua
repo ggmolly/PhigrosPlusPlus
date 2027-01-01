@@ -167,10 +167,24 @@ function D.screen(mp, room, V)
     return list
   end
 
+  -- the player a match without a clock waits for, who loses it once their own time is up
+  local function missing(r)
+    if r.duel.left or r.duel.phase == "waiting" then return end
+    for _, p in ipairs(r.players) do
+      if p.away and not p.watching then return p end
+    end
+  end
+
+  -- the ms the clock had as the room was heard, if it shows one
+  local function timed(r)
+    local gone = missing(r)
+    return r.duel.left or gone and gone.back
+  end
+
   local function tick()
-    local d = mp.room and mp.room.duel
-    if not (d and d.left and il2cpp.alive(clock)) then return end
-    local left = math.max(0, math.ceil(d.left / 1000 - (now() - mp.heard)))
+    local time = il2cpp.alive(clock) and mp.room and mp.room.duel and timed(mp.room)
+    if not time then return end
+    local left = math.max(0, math.ceil(time / 1000 - (now() - mp.heard)))
     if left == shown then return end
     shown = left
     clock.text = left < 60 and tostring(left) or ("%d:%02d"):format(left // 60, left % 60)
@@ -211,8 +225,9 @@ function D.screen(mp, room, V)
       if d.asked ~= mp.me.id then return head, named(d, d.asked) .. " is deciding the result" end
       return head, named(d, d.players[d.asked == d.players[1].id and 2 or 1].id) .. " left the song"
     end
+    local gone = missing(r)
+    if gone then return head, "They lose at 0 if still away" end
     for _, p in ipairs(seats(r)) do
-      if d.phase == "ready" and p.away then return head, ("Waiting for %s to come back"):format(p.player.name) end
       if d.phase == "playing" and p.playing and p.player.id ~= mp.me.id then
         local me = room.seat(r, mp.me.id)
         return head, me.watching and "Tap a player to watch them play" or p.player.name .. " is still playing"
@@ -387,12 +402,13 @@ function D.screen(mp, room, V)
     end
 
     local head, under = title(r, d)
-    part("duel-title", ("%s\n%s\n%s"):format(head, under, d.left ~= nil), function(root)
-      local box, words = wide - (d.left and 150 or 0), kit.group(root, "phigrospp-duel-words")
+    local time = timed(r)
+    part("duel-title", ("%s\n%s\n%s"):format(head, under, time ~= nil), function(root)
+      local box, words = wide - (time and 150 or 0), kit.group(root, "phigrospp-duel-words")
       text(words, { cx, 918 }, 44, head, WHITE, 3, nil, box)
       text(words, { cx, 866 }, 28, under, DIM, 3, nil, box)
       kit.animate(words, { from = { x = 40, alpha = 0 }, seconds = 0.3 })
-      clock = d.left and text(root, { cx + wide, 900 }, 64, "", WHITE, 5, { 1, 0.5 }) -- MiddleRight
+      clock = time and text(root, { cx + wide, 900 }, 64, "", WHITE, 5, { 1, 0.5 }) -- MiddleRight
       shown = nil
     end)
     tick()

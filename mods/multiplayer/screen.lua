@@ -118,8 +118,16 @@ return function(mp, room)
     if ok then room.send({ t = "rename", name = name }) end
   end
 
-  -- a player's row: anyone asks them to be their friend, the host hands them the room or removes them, but not from a
-  -- 1v1's match, which they'd lose
+  -- the host removes anyone but the players of a 1v1's match, who'd lose it. a tournament's staff removes the
+  -- spectators of its matches, but each other
+  local function removable(id)
+    if mp.room.host == mp.me.id then return not room.fighting(id) end
+    local staff = {}
+    for _, each in ipairs(mp.room.duel and mp.room.duel.staff or {}) do staff[each] = true end
+    return staff[mp.me.id] and not staff[id] and room.seat(mp.room, id).watching
+  end
+
+  -- a player's row: anyone asks them to be their friend, the host hands them the room or removes them
   local function manage(player)
     local choices, state = {}, room.friends.state(player.id)
     if state ~= "friend" and state ~= "outgoing" then
@@ -127,9 +135,9 @@ return function(mp, room)
     end
     if mp.room.host == mp.me.id then
       choices[#choices + 1] = { icon = "crown", label = "Make host", colour = GOLD, value = "host" }
-      if not room.fighting(player.id) then
-        choices[#choices + 1] = { icon = "x", label = "Remove", colour = RED, value = "kick" }
-      end
+    end
+    if removable(player.id) then
+      choices[#choices + 1] = { icon = "x", label = "Remove", colour = RED, value = "kick" }
     end
     if #choices == 0 then return end
     local t = kit.choose(("%s#%04d"):format(player.name, player.number), choices)
@@ -220,11 +228,11 @@ return function(mp, room)
     field.text = ""
   end
 
-  -- a spectator watches a player of the match, anyone manages one otherwise
+  -- a spectator watches a player of the match, anyone is managed otherwise
   local function tapped(player)
     local r = mp.room
     local me, p = room.seat(r, mp.me.id), room.seat(r, player.id)
-    if not r.playing or not me.watching then
+    if not r.playing or not me.watching or p and p.watching then
       manage(player)
     elseif p and p.playing then
       if phigrospp.charts.has(r.chart.id, p.level, r.chart.file) then return room.follow(p) end
