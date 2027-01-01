@@ -5,7 +5,6 @@
 import { spawn, spawnSync } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 
 const ROOT = "/sdcard/Android/data/sh.molly.phigrosplusplus/files/phigros++";
@@ -120,20 +119,26 @@ function push(source = ".", watch) {
 // the core runs eval.lua within a second, on a device adb said is a developer's, and prints its results then "eval done"
 function evaluate(code) {
   if (!code) fail(USAGE);
-  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "phigrospp-")), "eval.lua");
-  fs.writeFileSync(file, code === "-" ? fs.readFileSync(0) : code);
-  adb("logcat", "-c");
-  adb("shell", "setprop debug.phigrospp.dev 1");
-  adb("push", "-q", file, `${ROOT}/eval.lua`);
-  own(`${ROOT}/eval.lua`);
-  const log = spawn("adb", ["logcat", "-s", "phigros++", "-v", "raw"]);
+  // the core can run and remove eval.lua as soon as it's there, so it's renamed to that once the app can open it
+  const sent = spawnSync("adb", ["shell", `date +%s.%N; setprop debug.phigrospp.dev 1; cd '${ROOT}' && cat > eval.new && ` +
+    "chmod a+rw eval.new && mv eval.new eval.lua"], { input: code === "-" ? fs.readFileSync(0) : code, encoding: "utf8" });
+  if (sent.status !== 0) fail(`couldn't send it: ${sent.stderr}`);
+  const log = spawn("adb", ["logcat", "-s", "phigros++", "-v", "raw", "-T", sent.stdout.trim()]);
+  const late = setTimeout(() => {
+    log.kill();
+    adb("shell", `rm -f '${ROOT}/eval.lua'`); // or it would run once the game is back
+    fail("no answer in 30 seconds: the game isn't running, or the screen is off or something covers it");
+  }, 30_000);
   let rest = "";
   log.stdout.on("data", (chunk) => {
     const lines = (rest + chunk).split("\n");
     rest = lines.pop();
     for (const line of lines) {
       if (line.startsWith("--------- beginning of")) continue;
-      if (line.trimEnd() === "eval done") return log.kill();
+      if (line.trimEnd() === "eval done") {
+        clearTimeout(late);
+        return log.kill();
+      }
       console.log(line.trimEnd());
     }
   });
