@@ -835,7 +835,7 @@ function ui.animate(piece, options) end
 ---@param parent Unity
 ---@param pos number[]
 ---@param options? SparksOptions
----@return RectTransform group # what holds them, `group:SetAsFirstSibling()` puts them behind the rest
+---@return RectTransform group # what holds them until they're gone, `group:SetAsFirstSibling()` puts them behind the rest
 function ui.sparks(parent, pos, options) end
 
 ---Plays a sound of the game: a button's, the one of leaving, a song going by in the list, or a note hit. None plays

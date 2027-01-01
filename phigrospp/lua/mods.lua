@@ -77,9 +77,12 @@ local function save()
   phigrospp.write(LATEST, table.concat(lines))
 end
 
--- the player changed the mods: this start let them, so it's a good one (mods.start)
+-- this start is a good one (mods.start)
+function mods.started() IO.File.Delete(STARTS) end
+
+-- the player changed the mods: this start let them
 local function changed()
-  IO.File.Delete(STARTS)
+  mods.started()
   save()
 end
 
@@ -459,7 +462,7 @@ function mods.start()
   end
   if #repos == 0 then return end
   local starts = IO.File.Exists(STARTS) and #phigrospp.read(STARTS) or 0
-  after(STEADY, function() IO.File.Delete(STARTS) end)
+  after(STEADY, mods.started)
   if starts >= TRIES then
     return toast("Your mods are off until the next launch, as Phigros++ kept stopping while they started", { seconds = 10 })
   end

@@ -12,6 +12,7 @@ local HOST, PROFILE = "open.tapapis.cn", "/account/profile/v1?client_id=" .. CLI
 local USERS = "https://rak3ffdi.cloud.tds1.tapapis.cn/1.1/users"
 local AUTH = { "kid", "access_token", "token_type", "mac_key", "mac_algorithm", "openid", "unionid", "name", "avatar" }
 local WAITING = { authorization_pending = true, authorization_waiting = true } -- not scanned, not approved yet
+local UNREACHED = "unreached" -- why there's no token when an answer has nothing of TapTap's
 
 local client
 
@@ -45,9 +46,10 @@ local function approval(code)
     while not over do
       phigrospp.wait(function(back) after(code.interval, back) end)
       local answer = not over and ask("Post", TOKEN .. code.device_code)
-      if answer and not over and not WAITING[answer.data.error] then
-        over, refused = true, answer.data.error
-        token = not refused and answer.data
+      local data = answer and (answer.data or { error = UNREACHED })
+      if data and not over and not WAITING[data.error] then
+        over, refused = true, data.error
+        token = not refused and data
         dialog.close()
       end
     end
@@ -66,14 +68,15 @@ local function failed(title, message) ui.confirm({ title = title, message = mess
 return function()
   if CS.TapSDKWrapper.LoggedIn then return CS.TapSDKWrapper.User end
   local code = ask("Post", CODE)
-  if not code then return failed("Couldn't reach TapTap", "Check your connection and try again.") end
-  local token, refused = approval(code.data)
+  local token, refused = nil, UNREACHED
+  if code and code.data and code.data.device_code then token, refused = approval(code.data) end
+  if refused == UNREACHED then return failed("Couldn't reach TapTap", "Check your connection and try again.") end
   if refused == "access_denied" then return failed("The login was declined", "It was declined on TapTap's page.") end
   if refused then return failed("The login expired", "It wasn't approved in time. Try again.") end
   if not token then return end
   local profile = ask("Get", "https://" .. HOST .. PROFILE, { Authorization = signature(token) })
   local auth = {}
-  for _, field in ipairs(AUTH) do auth[field] = token[field] or profile and profile.data[field] end
+  for _, field in ipairs(AUTH) do auth[field] = token[field] or profile and profile.data and profile.data[field] end
   local account = auth.openid and ask("Post", USERS, { ["X-LC-Id"] = CLIENT, ["X-LC-Key"] = KEY },
     { authData = { taptap = auth } })
   local user = account and account.sessionToken

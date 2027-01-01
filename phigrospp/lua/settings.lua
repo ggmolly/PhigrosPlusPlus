@@ -91,15 +91,17 @@ local function callable(fn, what)
   return fn
 end
 
--- a row of a tab: its label (a function for one that changes) and kind, with key naming a string label in its mod
+-- a row of a tab: its label (a function for one that changes) and kind, with key naming a string label in its mod and
+-- was the label it had before
 local function register(label, options, entry)
   local source = debug.getinfo(3, "S").source
   entry.label, entry.shown, entry.hint = label, callable(options.shown, "shown"), options.hint
   if type(label) == "string" then
     local mod = owner(source)
     -- a folder of mods/ named as a github owner would have the keys of the owner's mods
-    local own = phigrospp.samuelle.owns(source) and not mod:find("/") and label:gsub("/", "\\") or label
-    entry.key = mod .. "/" .. own
+    local escaped = phigrospp.samuelle.owns(source) and not mod:find("/")
+    local function key(text) return mod .. "/" .. (escaped and text:gsub("/", "\\") or text) end
+    entry.key, entry.was = key(label), options.was and key(options.was)
     if taken[entry.key] then error(("%q is already a setting or button"):format(label), 3) end
     taken[entry.key] = true
   elseif not callable(label, "what it shows") then
@@ -138,9 +140,9 @@ function setting(label, default, options)
   local other = name and (phigrospp.bundle["mods/" .. name .. ".lua"] or phigrospp.bundle["mods/" .. name .. "/init.lua"]
     or CS.System.IO.File.Exists(at .. ".lua") or CS.System.IO.Directory.Exists(at))
   local olds = label:find("/", 1, true) and {} or { label, name and not other and name .. "/" .. label or nil }
-  if options.was then table.insert(olds, 1, key:sub(1, -#label - 1) .. options.was) end
+  if entry.was then table.insert(olds, 1, entry.was) end
   for _, old in ipairs(olds) do
-    if values[key] == nil and values[old] ~= nil then
+    if values[key] == nil and values[old] ~= nil and not taken[old] then
       values[key], values[old] = values[old], nil
       saveSoon()
     end

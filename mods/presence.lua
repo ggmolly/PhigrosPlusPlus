@@ -60,12 +60,15 @@ local function menus()
 end
 current = menus
 
--- the chart's name and level, none of a private chapter's. the game's songs have their cover and page on phigros.tools
+-- the chart's name and level, none of a private chapter's and only a number of what a mod writes (phigrospp.levels).
+-- the game's songs have their cover and page on phigros.tools
 local function about(chart)
   if phigrospp.charts.private(chart.id) then
     return { details = "A private chart", state = chart.difficulty, buttons = {} }
   end
-  local status = { details = chart.name, state = ("%s Lv.%s"):format(chart.difficulty, chart.level), buttons = {} }
+  local told = chart.level == "?" or tonumber(chart.level)
+  local status = { details = chart.name, buttons = {},
+    state = told and ("%s Lv.%s"):format(chart.difficulty, chart.level) or chart.difficulty }
   if not phigrospp.charts.custom(chart.id) then
     local id = chart.id:gsub("%.0$", "")
     status.image, status.imageText = ("%s/covers/%s.thumb.avif"):format(phigrospp.site, id), chart.name

@@ -776,10 +776,12 @@ function phigrospp.stage()
   return 0, 0, 1, 1
 end
 
--- where a point of the screen touches are read from is drawn, once phigrospp.zoom drew the stage smaller
+-- where a point of the screen touches are read from is drawn, once phigrospp.zoom drew the stage smaller. there's no
+-- main camera while a replay is judged silently, which turns them all off
 function phigrospp.drawn(x, y)
-  if not il2cpp.alive(zoomed) then return x, y end
-  local at = zoomed:WorldToScreenPoint(CS.UnityEngine.Camera.main:ScreenToWorldPoint({ x, y, 0 }))
+  local main = il2cpp.alive(zoomed) and CS.UnityEngine.Camera.main
+  if not main then return x, y end
+  local at = zoomed:WorldToScreenPoint(main:ScreenToWorldPoint({ x, y, 0 }))
   return at.x, at.y
 end
 

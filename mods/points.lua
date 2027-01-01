@@ -63,13 +63,16 @@ local function easeOut(t)
 end
 
 local function roll()
+  -- gone on the frame after it, before the scene's event tells the rise
+  local over = UE.Object.FindObjectOfType(CS.LevelOverControl)
+  if not over then return end
   -- made with the whole rise, so it's wide enough for the count. rksgain's chip is row 0
   local label = ui.chip(UE.Object.FindObjectOfType(CS.PlayerBarControl).rank, "phigrospp-points",
     rise(gained, gained.points), 1)
   clips = clips or { tick = clip("tick"), chime = clip("chime") }
   -- as loud as the result screen's music, so muting it mutes them too
   local sound = label.gameObject:AddComponent(UE.AudioSource)
-  sound.playOnAwake, sound.volume = false, UE.Object.FindObjectOfType(CS.LevelOverControl).audioSource.audioSource.volume
+  sound.playOnAwake, sound.volume = false, over.audioSource.audioSource.volume
   shown = { label = label, ink = label.color, from = gained, at = now(), sound = sound, ticked = { 0, 0 } }
   gained = nil
 end

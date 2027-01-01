@@ -73,6 +73,9 @@ end
 -- the app closes and opens again. going back to the title screen instead (ios.lua) can freeze unity: it waits there for
 -- all that's loading, while what the screen left had loaded is still being freed
 function phigrospp.reboot()
+  phigrospp.emit("unload") -- what waits to be saved
+  phigrospp.remove(phigrospp.root .. "/toasts") -- a reload's, they may not be true after a restart
+  phigrospp.mods.started()
   local package = call(activity(), "getPackageName", "()Ljava/lang/String;")
   -- android writes the save later, on another thread: commit() waits until all of it is on the disk
   UE.PlayerPrefs.Save()
@@ -208,9 +211,11 @@ function phigrospp.webp(bytes, width)
   if width and wide > width then
     local high = call(bitmap, "getHeight", "()I", nil, "Int")
     local Bitmap = JNI.GetObjectClass(bitmap)
-    bitmap = JNI.CallStaticObjectMethod(Bitmap, JNI.GetStaticMethodID(Bitmap, "createScaledBitmap",
+    local scaled = JNI.CallStaticObjectMethod(Bitmap, JNI.GetStaticMethodID(Bitmap, "createScaledBitmap",
       "(Landroid/graphics/Bitmap;IIZ)Landroid/graphics/Bitmap;"),
       { { l = bitmap }, { i = width }, { i = math.floor(high * width / wide) }, { z = true } })
+    call(bitmap, "recycle", "()V", nil, "Void")
+    bitmap = scaled
   end
   if wide > 0 then
     local stream = JNI.NewObject(Stream, JNI.GetMethodID(Stream, "<init>", "()V"), {})

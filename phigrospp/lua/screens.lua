@@ -339,12 +339,18 @@ function kit.choose(title, choices, done, sandboxed)
 end
 
 -- the carousels, rows, chips and documents on screen: { transform =, frame = }, frame() runs every frame until it
--- returns true
+-- returns true or fails
 local framed = {}
 function kit.everyFrame(item) framed[#framed + 1] = item end
 on("update", function()
   for i = #framed, 1, -1 do
-    if not il2cpp.alive(framed[i].transform) or framed[i].frame() then table.remove(framed, i) end
+    local item = framed[i]
+    if item.stopped or not il2cpp.alive(item.transform) then
+      table.remove(framed, i)
+    else
+      item.stopped = true -- stays so when frame() raises
+      item.stopped = item.frame()
+    end
   end
 end)
 
@@ -417,6 +423,7 @@ local EASES = {
 -- pose to where it is, or from there to a pose. a scale or an angle is around its middle, whatever its pivot
 function kit.animate(piece, options)
   local t, ease = piece.transform, EASES[options.ease or "out"]
+  if not ease then error(("no ease is named %s"):format(options.ease), 2) end
   local from, to = options.from or {}, options.to or {}
   local start, seconds = now() + (options.delay or 0), options.seconds or 0.4
   local function has(key) return from[key] or to[key] end
@@ -463,7 +470,7 @@ function kit.animate(piece, options)
   end })
 end
 
--- drawn again as the game's own are only loaded in a level
+-- drawn again as the game's own are only loaded in a level, in a group gone with them
 function kit.sparks(parent, pos, options)
   options = options or {}
   local count, reach, seconds = options.count or 12, options.reach or 300, options.seconds or 0.5
@@ -476,6 +483,7 @@ function kit.sparks(parent, pos, options)
       seconds = seconds })
     kit.animate(spark, { to = { alpha = 0 }, seconds = seconds, ease = "in" })
   end
+  kit.animate(group, { seconds = seconds, done = function() UE.Object.Destroy(group.gameObject) end })
   return group
 end
 

@@ -15,8 +15,10 @@ local function decoded(text) return (text:gsub("%%(%x%x)", phigrospp.unhex)) end
 
 local function copy()
   if not ui.safeDialog({ title = "Copy your save from Phigros?", yes = "Copy my save",
-        message = "Records, unlocks and settings are copied and replace those of Phigros++, which then goes back to its "
-          .. "title screen. Phigros itself is left as it is." }) then return end
+        message = ("Records, unlocks and settings are copied and replace those of Phigros++, which then %s. Phigros "
+          .. "itself is left as it is."):format(IOS and "goes back to its title screen" or "closes and opens again") }) then
+    return
+  end
   if TWEAK then
     phigrospp.write(phigrospp.private() .. "/bring-save", "") -- the tweak copies the save when it sees this file
     return after(1, phigrospp.reboot)

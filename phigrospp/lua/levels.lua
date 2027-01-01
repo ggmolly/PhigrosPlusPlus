@@ -8,7 +8,10 @@ local ROOM = { row = 2.8, picked = 3.4 }
 local written -- the function of phigrospp.levels
 local bar = {} -- the constants last written on a level bar, by difficulty
 
-function phigrospp.levels(fn) written = fn end
+function phigrospp.levels(fn)
+  if fn ~= nil and type(fn) ~= "function" then error("phigrospp.levels takes a function, not a " .. type(fn), 2) end
+  written = fn
+end
 
 function phigrospp.level(constant, difficulty)
   if difficulty == "SP" or constant <= 0 then return "?" end
