@@ -542,13 +542,15 @@ function Page:close() end
 ---@field top number # the middle of the top bar
 local View = {}
 
----Slides a panel in, another one's out.
+---Slides a panel in, another one's out. With `still` nothing slides: the panel shown is emptied and drawn again as this
+---one.
 ---```lua
 ---local view = phigrospp.ui.view("my-mod")
 ---view.show("list")
 ---```
 ---@param screen string
-function View.show(screen) end
+---@param still? boolean
+function View.show(screen, still) end
 
 ---Slides it out.
 ---```lua
@@ -753,6 +755,58 @@ function ui.colour(hex) end
 ---@param seconds? number
 ---@return number
 function ui.slide(start, seconds) end
+
+---How a piece is at one end of a move.
+---@class Pose
+---@field x? number # units right of its place
+---@field y? number # units over its place
+---@field scale? number # 1 is its size
+---@field angle? number # degrees it's turned by, to the left
+---@field alpha? number # from 0 to 1, what's in it fades with it
+
+---@class AnimateOptions
+---@field from? Pose # how it starts, to end as it is now: it's put there at once, even with a `delay`
+---@field to? Pose # how it ends, from how it is once the `delay` is over
+---@field seconds? number # 0.4 when left out
+---@field delay? number # seconds before it starts
+---@field ease? "out"|"in"|"both"|"back"|"linear" # slows down (when left out), speeds up, both, goes a little too far then comes back, or none
+---@field draw? fun(f: number) # runs every frame of it with how far it went, from 0 to 1 (a little over with `"back"`)
+---@field done? fun() # runs once it ended, not when the piece is destroyed before
+
+---Moves, scales, turns or fades a piece: a graphic, or a transform (`ui.group`...) with all it holds. It scales and turns
+---around its middle. What a pose leaves out stays as it is, and a piece takes several moves one after the other.
+---```lua
+---for i, card in ipairs(cards) do -- they come in from the right, one after the other
+---  ui.animate(card, { from = { x = 120, alpha = 0 }, delay = i * 0.06 })
+---end
+---ui.animate(title, { to = { y = 40, alpha = 0 }, delay = 2, done = function() print("gone") end })
+---ui.animate(total, { seconds = 1, draw = function(f) total.text = ("%d"):format(f * 1000000) end }) -- counts up
+---```
+---@param piece Unity
+---@param options AnimateOptions
+function ui.animate(piece, options) end
+
+---@class SparksOptions
+---@field count? number # 12 when left out
+---@field reach? number # how far they go, 300 when left out
+---@field seconds? number # how long they last, 0.5 when left out as the game's
+---@field colour? Colour # a Perfect's when left out
+
+---Throws the squares a note hit Perfect does, from `pos`.
+---```lua
+---ui.sparks(root, { 960, 540 }, { count = 30, reach = 900 })
+---ui.sound("hit")
+---```
+---@param parent Unity
+---@param pos number[]
+---@param options? SparksOptions
+---@return RectTransform group # what holds them, `group:SetAsFirstSibling()` puts them behind the rest
+function ui.sparks(parent, pos, options) end
+
+---Plays a sound of the game: a button's, the one of leaving, a song going by in the list, or a note hit. None plays
+---during a song.
+---@param name "tap"|"back"|"tick"|"hit"
+function ui.sound(name) end
 
 ---A Lucide icon (lucide.dev) as a white Sprite tinted by its Image: one of the names listed, or another icon's svg.
 ---```lua
@@ -1456,6 +1510,29 @@ function ui.slider(parent, name, font, pos, width, options) end
 ---@param options SegmentsOptions
 ---@return fun(value: any) pick
 function ui.segments(parent, name, font, pos, size, options) end
+
+---@class MomentOptions
+---@field value? integer # the time picked at first, in seconds as `os.time` gives it: the soonest when left out or gone
+---@field days? integer # how many days ahead it goes, 365 when left out
+---@field change fun(time: integer) # gets the time as it changes, and at once the one picked at first
+
+---A calendar to pick a day and a time in, to the quarter of an hour, in the device's time zone and never in the past, in a
+---screen or a popup's `body`. `pos` is its bottom left corner. Returns how high it is.
+---```lua
+---local time
+---local ok = ui.confirm({ title = "When?", yes = "OK", body = function(root, font, width)
+---  return ui.moment(root, "my-time", font, { 0, 0 }, width, { change = function(value) time = value end })
+---end })
+---if ok then toast(os.date("See you on %d %b at %H:%M", time)) end
+---```
+---@param parent Unity
+---@param name string
+---@param font Unity
+---@param pos Vector
+---@param width number
+---@param options MomentOptions
+---@return number height
+function ui.moment(parent, name, font, pos, width, options) end
 
 -- # The device
 

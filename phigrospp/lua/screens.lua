@@ -201,6 +201,120 @@ function kit.segments(parent, name, font, pos, size, options)
   return pick
 end
 
+local QUARTER, DAY = 15 * 60, 24 * 60 * 60 -- seconds
+local WEEK = { "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun" }
+local MONTH, NAMES, CELL, APART = 64, 36, 64, 48 -- a calendar's heights, and the room between its days and hours
+local CLEAR, CLOSED = { 0, 0, 0, 0 }, { 1, 1, 1, 0.2 }
+
+-- count labels to tap in rows of columns, from their top left corner, pos. returns what draws them: picked is the one
+-- lit, look(i) gives a label, whether it can be picked and its colour
+local function board(parent, name, font, pos, size, columns, count, pick)
+  local lit, lean = kit.bar(parent, name .. "-lit", pos, { size[1], CELL }, WHITE), CELL * CS.SettingItemsManager.InverseSlope
+  local labels = {}
+  local function place(i) return pos[1] + (i - 1) % columns * size[1], pos[2] - ((i - 1) // columns + 0.5) * size[2] end
+  for i = 1, count do
+    labels[i] = kit.text(parent, name, font, { place(i) }, size, 32, 4) -- MiddleCenter
+    kit.tappable(labels[i], function() pick(i) end)
+  end
+  return function(picked, look)
+    lit.gameObject:SetActive(picked ~= nil)
+    if picked then
+      local x, y = place(picked)
+      lit.transform.anchoredPosition = { x + lean / 2, y + CELL / 2 }
+    end
+    for i, label in ipairs(labels) do
+      local value, open, colour = look(i)
+      label.text, label.raycastTarget = value or "", open == true
+      label.color = i == picked and DARK or open and (colour or WHITE) or CLOSED
+    end
+  end
+end
+
+-- os.time fails on Android for an hour the clocks skip, which noon never is: counted from there, what they changed by is
+-- put back, and a skipped hour is the next one. months and days past the end go on in the next one
+local function timeOf(year, month, day, hour, min)
+  local wanted = hour * 60 + min
+  local time = os.time({ year = year, month = month, day = day }) + (wanted - 720) * 60
+  local got = os.date("*t", time)
+  return time + ((wanted - got.hour * 60 - got.min + 720) % 1440 - 720) * 60
+end
+
+-- a month's days beside the hours of the day picked (api.lua has the options). pos is its bottom left corner. returns
+-- how high it is
+function kit.moment(parent, name, font, pos, width, options)
+  local root = kit.group(parent, name)
+  root.anchoredPosition = pos
+  local high, wide = MONTH + NAMES + 6 * CELL, (width - APART) / 13 -- 7 days and 6 hours are side by side
+  local right, soonest = 7 * wide + APART, math.ceil(os.time() / QUARTER) * QUARTER
+  local last = soonest + (options.days or 365) * DAY
+  local picked = os.date("*t", math.max(soonest, options.value or 0))
+  local shown = picked -- any time of the month shown
+  local pick
+
+  local function at(month, day, hour, min) return timeOf(shown.year, month, day, hour, min or 0) end
+  local function ofDay(hour, min) return timeOf(picked.year, picked.month, picked.day, hour, min) end
+
+  local function label(x, y, size)
+    return kit.text(root, name .. "-label", font, { x, y }, { 0, 0 }, size, 4, { 0.5, 0.5 }) -- MiddleCenter
+  end
+  local month, chosen = label(3.5 * wide, high - MONTH / 2, 38), label(right + 3 * wide, high - MONTH / 2, 38)
+  for i, day in ipairs(WEEK) do
+    local said = label((i - 0.5) * wide, high - MONTH - NAMES / 2, 24)
+    said.text, said.color = day, DIM
+  end
+
+  local before -- how many cells come before the month's first day
+  local drawDays = board(root, name .. "-day", font, { 0, 6 * CELL }, { wide, CELL }, 7, 42, function(i)
+    pick(at(shown.month, i - before, picked.hour, picked.min))
+  end)
+  local minutes = { 6 * wide / 4, CELL }
+  local drawMinutes = board(root, name .. "-minute", font, { right, CELL }, minutes, 4, 4, function(i)
+    pick(ofDay(picked.hour, (i - 1) * 15))
+  end)
+  local drawHours = board(root, name .. "-hour", font, { right, high - MONTH }, { wide, (high - MONTH - 1.3 * CELL) / 4 },
+    6, 24, function(i) pick(ofDay(i - 1, picked.min)) end)
+
+  local turns = {}
+  local function drawMonth()
+    before = (os.date("*t", at(shown.month, 1, 12)).wday + 5) % 7
+    local days, today = os.date("*t", at(shown.month + 1, 0, 12)).day, os.date("%x")
+    month.text = os.date("%B %Y", at(shown.month, 1, 12))
+    local here = picked.year == shown.year and picked.month == shown.month
+    drawDays(here and before + picked.day or nil, function(i)
+      local day = i - before
+      if day < 1 or day > days then return end
+      return tostring(day), at(shown.month, day, 23, 45) >= soonest and at(shown.month, day, 0) <= last,
+        os.date("%x", at(shown.month, day, 12)) == today and C.gold
+    end)
+    turns[-1](at(shown.month, 1, 0) > soonest)
+    turns[1](at(shown.month + 1, 1, 0) <= last)
+  end
+  for way, x in pairs({ [-1] = wide / 2, [1] = 6.5 * wide }) do
+    local area = kit.rect(root, name .. "-turn", { x, high - MONTH / 2 }, { 1.5 * wide, MONTH }, CLEAR, { 0.5, 0.5 })
+    local icon = kit.rect(root, name .. "-icon", { x, high - MONTH / 2 }, { 40, 40 }, WHITE, { 0.5, 0.5 })
+    icon.sprite = kit.icon(way < 0 and "chevron-left" or "chevron-right")
+    kit.tappable(area, function()
+      shown = os.date("*t", at(shown.month + way, 1, 12))
+      drawMonth()
+    end)
+    turns[way] = function(open) area.raycastTarget, icon.color = open, open and WHITE or CLOSED end
+  end
+
+  function pick(time)
+    time = math.max(soonest, time)
+    picked = os.date("*t", time)
+    chosen.text = os.date("%a %d %b, %H:%M", time)
+    drawMonth()
+    drawHours(picked.hour + 1, function(i) return ("%02d"):format(i - 1), ofDay(i - 1, 45) >= soonest end)
+    drawMinutes(picked.min // 15 + 1, function(i)
+      return (":%02d"):format((i - 1) * 15), ofDay(picked.hour, (i - 1) * 15) >= soonest
+    end)
+    options.change(time)
+  end
+  pick(os.time(picked))
+  return high
+end
+
 -- a popup of tiles to pick one of, each { icon = one of kit.icon's, label =, colour =, value = }: called like confirm,
 -- it returns the value of the tile tapped, nothing when the player backs out. outside of a coroutine, done(value)
 -- gets it
@@ -224,6 +338,81 @@ on("update", function()
     if not il2cpp.alive(framed[i].transform) or framed[i].frame() then table.remove(framed, i) end
   end
 end)
+
+-- how far a move went by how much of its time is gone
+local EASES = {
+  out = function(f) return 1 - (1 - f) ^ 3 end,
+  ["in"] = function(f) return f ^ 3 end,
+  both = function(f) return f * f * (3 - 2 * f) end,
+  back = function(f) return 1 + 2.7 * (f - 1) ^ 3 + 1.7 * (f - 1) ^ 2 end,
+  linear = function(f) return f end,
+}
+
+-- moves, scales, turns or fades a piece (api.lua has the options), a graphic or a transform with what's in it: from a
+-- pose to where it is, or from there to a pose. a scale or an angle is around its middle, whatever its pivot
+function kit.animate(piece, options)
+  local t, ease = piece.transform, EASES[options.ease or "out"]
+  local from, to = options.from or {}, options.to or {}
+  local start, seconds = now() + (options.delay or 0), options.seconds or 0.4
+  local function has(key) return from[key] or to[key] end
+  local moved, turned = has("x") or has("y"), has("scale") or has("angle")
+  local group = has("alpha") and (t:GetComponent(UE.CanvasGroup) or t.gameObject:AddComponent(UE.CanvasGroup))
+  local rest -- how it is without the move
+  local function look()
+    local place, rect, pivot = t.anchoredPosition, t.rect, t.pivot
+    rest = { x = 0, y = 0, scale = t.localScale.x, angle = t.localEulerAngles.z, alpha = group and group.alpha,
+      left = place.x, up = place.y, right = (0.5 - pivot.x) * rect.m_Width, over = (0.5 - pivot.y) * rect.m_Height }
+  end
+  -- where the middle is from the pivot at a scale and an angle
+  local function middle(scale, angle)
+    local cos, sin = math.cos(math.rad(angle)) * scale, math.sin(math.rad(angle)) * scale
+    return rest.right * cos - rest.over * sin, rest.right * sin + rest.over * cos
+  end
+  local function pose(f)
+    local function value(key)
+      local a, b = from[key] or rest[key], to[key] or rest[key]
+      return a + (b - a) * f
+    end
+    if moved or turned then
+      local scale, angle = value("scale"), value("angle")
+      local x, y = middle(rest.scale, rest.angle)
+      local right, over = middle(scale, angle)
+      t.anchoredPosition = { rest.left + value("x") + x - right, rest.up + value("y") + y - over }
+      if turned then t.localScale, t.localEulerAngles = { scale, scale, 1 }, { 0, 0, angle } end
+    end
+    if group then group.alpha = math.max(0, math.min(1, value("alpha"))) end
+    if options.draw then options.draw(f) end
+  end
+  -- what it comes from shows at once, what it goes to starts from how it is once the delay is over
+  if options.from then
+    look()
+    pose(0)
+  end
+  kit.everyFrame({ transform = t, frame = function()
+    local f = math.min(1, (now() - start) / seconds)
+    if f < 0 then return end
+    if not rest then look() end
+    pose(f < 1 and ease(f) or 1)
+    if f == 1 and options.done then options.done() end
+    return f == 1
+  end })
+end
+
+-- drawn again as the game's own are only loaded in a level
+function kit.sparks(parent, pos, options)
+  options = options or {}
+  local count, reach, seconds = options.count or 12, options.reach or 300, options.seconds or 0.5
+  local group = kit.group(parent, "phigrospp-sparks")
+  group.anchoredPosition = pos
+  for i = 1, count do
+    local angle, far = (i + math.random()) / count * 2 * math.pi, reach * (0.4 + 0.6 * math.random())
+    local spark = kit.rect(group, "phigrospp-spark", { 0, 0 }, { 30, 30 }, options.colour or C.perfect, { 0.5, 0.5 })
+    kit.animate(spark, { from = { scale = 0.5 }, to = { x = math.cos(angle) * far, y = math.sin(angle) * far },
+      seconds = seconds })
+    kit.animate(spark, { to = { alpha = 0 }, seconds = seconds, ease = "in" })
+  end
+  return group
+end
 
 local GAP = 24 -- between a carousel's cards
 local PACE = 12 -- how fast its cards settle, more is faster
@@ -579,8 +768,13 @@ function kit.view(name)
     panel = nil
   end
 
-  -- the panel of a screen (any name), made when it isn't the one shown: another one's slides out
-  function V.show(screen)
+  -- the panel of a screen (any name), made when it isn't the one shown: another one's slides out, or with still is
+  -- emptied for it
+  function V.show(screen, still)
+    if still and V.shown() and panel.screen ~= screen then
+      for _, p in pairs(parts) do UE.Object.Destroy(p.root.gameObject) end
+      panel.screen, parts = screen, {}
+    end
     if panel and (panel.screen ~= screen or not il2cpp.alive(panel.transform)) then V.hide() end
     if panel then return end
     panel = kit.panel(V.stage(), name, nil, 0.93)

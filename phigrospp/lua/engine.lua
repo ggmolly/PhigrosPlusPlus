@@ -481,7 +481,8 @@ on("update", function()
   end
 end)
 
-local SOUNDS = { tap = 0, back = 1, tick = 4 } -- SEPlayer's, as the game's own buttons and song list play them
+-- SEPlayer's, as the game's own buttons, its song list and a note hit play them
+local SOUNDS = { tap = 0, back = 1, tick = 4, hit = 7 }
 
 -- the Phigros++ screens (replay player and picker): canvases over everything, pieces placed in screen pixels from the
 -- bottom left, and icons (icons.lua)
@@ -536,7 +537,7 @@ phigrospp.ui = {
     t.anchorMin, t.anchorMax, t.sizeDelta = { 0, 0 }, { 0, 0 }, { 0, 0 }
     return t
   end,
-  -- a sound of the game's menus, by its name in SOUNDS. a song keeps its own sounds only
+  -- a song keeps its own sounds only
   sound = function(name)
     if scene() ~= "Level" then CS.SEPlayer.Play:Invoke(SOUNDS[name]) end
   end,
