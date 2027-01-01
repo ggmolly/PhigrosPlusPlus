@@ -1,14 +1,19 @@
 -- draws the 1v1 picks and bans, a room's mode whose rules the server keeps (its duel.ts)
 -- designed by srxomoiden, whose mod it first was: github.com/srxomoiden/phigros-tournament-mod
 
+local UE = CS.UnityEngine
 local kit, json = phigrospp.ui, phigrospp.json
 local C = kit.colours
+local SLOPE = CS.SettingItemsManager.InverseSlope
 local WHITE, DIM, FAINT, GOLD, GREEN, RED = C.white, C.dim, C.faint, C.gold, C.green, C.red
+local SOFT, WON = { 1, 1, 1, 0.7 }, { GOLD[1], GOLD[2], GOLD[3], 0.28 }
 -- chapter 8's story may play another song in the place of these
 local SWAPPED = { ["microwav.dandeless.0"] = true, ["Cereris.SunsetRayNceS.0"] = true }
 local BUTTON, GAP = 210, 16 -- as the room's own buttons
 local TOP = 826 -- of what's under the column's title
-local CARD, ROUND = 84, 54 -- how high their rows are, 8 apart
+local CARD = 84 -- how high a card's row is, 8 apart
+local COVER, SIDE, SIDES = { 473, 260 }, 170, 462 -- the open song of a match, and how high and where its players are
+local BANNED = { 105, 58 }
 local HURRY = 5 -- seconds left that show in red
 local HELD = 3 -- seconds the cards stay once the last one was taken
 
@@ -19,6 +24,69 @@ local function constant(tenths) return ("%.1f"):format(tenths / 10) end
 function D.text(range) return constant(range[1]) .. "-" .. constant(range[2]) end
 
 local ROUNDS = { [2] = "Final", [4] = "Semifinals", [8] = "Quarterfinals" }
+
+-- a text's accuracy going from one value to another
+function D.count(label, from, to, delay, seconds, says)
+  kit.animate(label, { delay = delay, seconds = seconds, draw = function(f)
+    label.text = (says or "%.2f%%"):format(from + (to - from) * f)
+  end })
+end
+
+-- the songs of a match to browse, over what both players did on the open one. options: middle, width = its texts',
+-- pos, size, cover = the carousel's, at = the song open first, name, note = how high the texts are, align = the
+-- scores', sides = { { id = a player, x =, y =, under = { x, y } of the points } }, backdrop = given the open song,
+-- rounds = { { id =, level =, constant =, name =, note =, live = it's being played, plays = { [player] = play } } }
+function D.songs(V, root, options)
+  local rounds, open = options.rounds, nil
+  local group, labels
+
+  -- counts: whether the scores count up, which those still changing don't
+  local function fill(counts)
+    local round, best = rounds[open], 0
+    for _, play in pairs(round.plays) do best = math.max(best, play.accuracy) end
+    for i, side in ipairs(options.sides) do
+      local play, label = round.plays[side.id], labels[i]
+      local scored = play and not play.zero
+      local says = scored and ("%.2f%%"):format(play.accuracy) or play and "Left" or "-"
+      label.got.color = scored and best > 0 and play.accuracy == best and GOLD or WHITE
+      label.points.text = scored and ("%07d"):format(play.score) or ""
+      if scored and counts and not round.live then
+        label.got.text = "0.00%"
+        D.count(label.got, 0, play.accuracy, 0, 0.5)
+      elseif says ~= label.says then label.got.text = says end
+      label.says = says
+    end
+  end
+
+  local carousel = kit.carousel(root, "phigrospp-duel-songs", options.pos, options.size, { count = #rounds,
+    width = options.cover[1], at = options.at, card = function(card, i)
+      local round, high = rounds[i], options.cover[2]
+      kit.cover(card, "phigrospp-duel-cover", { 0, high }, options.cover, round.id, round.level, true)
+      V.plate(card, { (50 - high) * SLOPE, 50 }, { 150, 50 }, C[round.level], 30,
+        round.constant and ("%s %.1f"):format(round.level, round.constant) or round.level, WHITE)
+    end, select = function(i)
+      open = i
+      local round, pivot = rounds[i], { options.align == 5 and 1 or 0.5, 0.5 }
+      options.backdrop(song(round.id) and round.id)
+      if group then UE.Object.Destroy(group.gameObject) end
+      group, labels = kit.group(root, "phigrospp-duel-scores"), {}
+      V.text(group, { options.middle, options.name }, 42, round.name, WHITE, 4, { 0.5, 0.5 }, options.width) -- MiddleCenter
+      V.text(group, { options.middle, options.note }, 28, round.note, SOFT, 4, { 0.5, 0.5 }, options.width)
+      for j, side in ipairs(options.sides) do
+        labels[j] = { got = V.text(group, { side.x, side.y }, 54, "", WHITE, options.align, pivot),
+          points = V.text(group, side.under, 28, "", SOFT, options.align, pivot) }
+      end
+      fill(true)
+    end })
+  carousel.transform.gameObject:AddComponent(UE.UI.RectMask2D)
+
+  -- shows what changed of the same songs
+  function carousel.set(changed)
+    rounds = changed
+    fill()
+  end
+  return carousel
+end
 
 -- a tournament's round by how many players it has
 function D.round(size, third) return third and "Third place" or ROUNDS[size] or "Round of " .. size end
@@ -82,6 +150,7 @@ function D.screen(mp, room, V)
   -- what the column last showed of a match, to only move what changed: { match = its first card's entry, states = each
   -- card's by its entry, totals = each player's, round =, choosing =, held = until when its cards stay }
   local was = {}
+  local board -- a match's songs as drawn: { songs = their carousel, sides = { { bar =, total = } } }
 
   local function named(d, id)
     for _, p in ipairs(d.players) do
@@ -181,7 +250,8 @@ function D.screen(mp, room, V)
     end
   end
 
-  local stage = require("stage")(mp, V, { over = function() room.refresh() end, how = how, cardOf = cardOf })
+  local stage = require("stage")(mp, V, { over = function() room.refresh() end, how = how, cardOf = cardOf,
+    count = D.count })
 
   local TAGS = { pick = "Picked by %s", ban = "Banned by %s", decider = "Decider" }
 
@@ -226,57 +296,69 @@ function D.screen(mp, room, V)
     end
   end
 
-  local function drawSong(root, d, cx, wide)
-    if was.round ~= d.round then kit.animate(root, { from = { x = 120, alpha = 0 } }) end
-    was.round = d.round
-    local card, s = cardOf(d, d.rounds[d.round + 1].entry)
-    local tall = math.min(400, math.floor(wide * 0.527)) -- as wide for its height as the game's covers
-    kit.cover(root, "phigrospp-duel-cover", { cx, TOP }, { wide, tall }, card.id, card.level, true)
-    local y = TOP - tall
-    text(root, { cx, y - 40 }, 42, s and s.name or card.song, WHITE, 3, nil, wide - 180)
-    text(root, { cx, y - 86 }, 28, s and s.composer or "", DIM, 3, nil, wide - 180)
-    level(root, { cx + wide - 150, y - 16 }, { 150, 50 }, card)
-    local half = (wide - GAP) / 2
-    for i, p in ipairs(d.players) do
-      local t = kit.bar(root, "phigrospp-duel-total", { cx + (i - 1) * (half + GAP), y - 124 }, { half, 88 }, FAINT).transform
-      text(t, { 26, 64 }, 24, p.name, DIM, 3, nil, half - 60)
-      local to = d.totals[p.id]
-      local from = was.totals[p.id] or to
-      was.totals[p.id] = to
-      local total = text(t, { 20, 28 }, 32, ("%.2f%%"):format(from), WHITE, 3)
-      if from ~= to then stage.count(total, from, to, 0.3, 1) end
+  -- the songs of a match in their order, the one being played with the scores its players have so far
+  local function roundsOf(r, d)
+    local live, rounds = {}, {}
+    for _, p in ipairs(seats(r)) do
+      if d.phase == "playing" and (p.playing or p.score > 0) then live[p.player.id] = p end
     end
-  end
-
-  local function drawResult(root, d, cx, wide)
-    local rows = {}
-    local first = {}
-    for i, p in ipairs(d.players) do first[i] = p.name end
-    rows[1] = { label = "", values = first }
     for i, round in ipairs(d.rounds) do
       local card, s = cardOf(d, round.entry)
-      local values = {}
-      for j, p in ipairs(d.players) do
-        local play = round.plays[p.id]
-        values[j] = not play and "-" or play.zero and "left" or ("%.2f%%"):format(play.accuracy)
-      end
-      rows[i + 1] = { card = card, label = s and s.name or card.song, values = values, tag = round.tiebreak }
+      local now, plays = i == d.round + 1 and not d.winner, {}
+      for _, p in ipairs(d.players) do plays[p.id] = round.plays[p.id] or now and live[p.id] or nil end
+      rounds[i] = { id = card.id, level = card.level, constant = card.constant / 10, name = s and s.name or card.song,
+        note = round.tiebreak and "Tiebreak" or TAGS[card.state]:format(card.by and named(d, card.by)), live = now,
+        plays = plays }
     end
-    local totals = {}
-    for i, p in ipairs(d.players) do totals[i] = ("%.2f%%"):format(d.totals[p.id]) end
-    rows[#rows + 1] = { label = "Total", values = totals }
-    for i, each in ipairs(rows) do
-      local t = kit.bar(root, "phigrospp-duel-round", { cx, TOP - (i - 1) * (ROUND + 8) }, { wide, ROUND },
-        i == 1 and { 0, 0, 0, 0 } or FAINT).transform
-      local x = 20
-      if each.card then
-        level(t, { x - 6, ROUND - 13 }, { 92, ROUND - 26 }, each.card)
-        x = x + 98
+    return rounds
+  end
+
+  local function drawSongs(root, r, d, cx, wide)
+    if not was.round then kit.animate(root, { from = { x = 120, alpha = 0 } }) end
+    local half, sides = (wide - GAP) / 2, {}
+    board = { sides = {} }
+    for i, p in ipairs(d.players) do
+      local left = cx + (i - 1) * (half + GAP)
+      local shape = kit.bar(root, "phigrospp-duel-side", { left, SIDES }, { half, SIDE }, FAINT)
+      local function middle(y) return half / 2 - (SIDE - y) * SLOPE end -- its bottom leans left
+      local function line(y, says)
+        return text(shape.transform, { middle(y), y }, 26, says, SOFT, 4, { 0.5, 0.5 }, half - 60)
       end
-      text(t, { x, ROUND / 2 }, 26, each.tag and "Tiebreak: " .. each.label or each.label, WHITE, 3, nil, wide - 290 - x)
-      for j, value in ipairs(each.values) do
-        text(t, { wide - 28 - (2 - j) * 128, ROUND / 2 }, 26, value, d.players[j].id == d.winner and GOLD or WHITE, 5,
-          { 1, 0.5 }, 120) -- MiddleRight
+      line(147, p.name)
+      was.totals[p.id] = was.totals[p.id] or d.totals[p.id]
+      board.sides[i] = { bar = shape, total = line(21, ("Total %.2f%%"):format(was.totals[p.id])) }
+      sides[i] = { id = p.id, x = left + middle(104), y = SIDES - SIDE + 104,
+        under = { left + middle(57), SIDES - SIDE + 57 } }
+    end
+    board.songs = D.songs(V, root, { rounds = roundsOf(r, d), at = math.min(#d.rounds, (was.round or d.round) + 1),
+      middle = cx + wide / 2, width = wide, pos = { cx - 60, TOP - COVER[2] / 2 }, size = { wide + 120, COVER[2] },
+      cover = COVER, name = 530, note = 488, align = 4, sides = sides, backdrop = V.backdrop })
+  end
+
+  -- what changed since they were drawn. the song played next comes to the middle by itself
+  local function updateSongs(r, d)
+    board.songs.set(roundsOf(r, d))
+    for i, p in ipairs(d.players) do
+      local side, from, to = board.sides[i], was.totals[p.id], d.totals[p.id]
+      side.bar.color = p.id == d.winner and WON or FAINT
+      if from ~= to then D.count(side.total, from, to, 0.3, 1, "Total %.2f%%") end
+      was.totals[p.id] = to
+    end
+    if was.round and was.round ~= d.round then board.songs.go(d.round + 1) end
+    was.round = d.round
+  end
+
+  local function drawBanned(root, d, cx, wide)
+    local half, i = (wide - GAP) / 2, 0
+    for _, card in ipairs(d.cards) do
+      if card.state == "ban" then
+        local x, s = cx + i * (half + GAP), song(card.id)
+        i = i + 1
+        kit.cover(root, "phigrospp-duel-banned", { x, 274 }, BANNED, card.id, card.level)
+        kit.bar(root, "phigrospp-duel-dark", { x, 274 }, BANNED, { 0, 0, 0, 0.5 })
+        V.icon(root, { x + (BANNED[1] - BANNED[2] * SLOPE) / 2 - 17, 274 - BANNED[2] / 2 }, 34, "x", RED)
+        text(root, { x + 120, 260 }, 24, s and s.name or card.song, DIM, 3, nil, half - 130)
+        text(root, { x + 120, 230 }, 20, named(d, card.by), DIM, 3, nil, half - 130)
       end
     end
   end
@@ -315,11 +397,16 @@ function D.screen(mp, room, V)
     end)
     tick()
 
-    local keys = { tostring(cards), d.phase, d.turn, d.round, tostring(picked), #d.cards, first or 0, #d.rounds }
-    part("duel-body", table.concat(keys, " ") .. tostring(d.winner), function(root)
+    -- the scores change too often to draw the songs again, which would also take the player back to the first one
+    local scored = not cards and (not waiting or d.winner) and #d.rounds > 0
+    part("duel-body", cards and ("%s %s %s %d"):format(d.phase, d.turn, picked, first)
+      or scored and ("songs %d %d"):format(first, #d.rounds) or "", function(root)
       if cards then return drawCards(root, d, cx, wide) end
-      if not waiting then return drawSong(root, d, cx, wide) end
-      if d.winner then drawResult(root, d, cx, wide) end
+      if scored then drawSongs(root, r, d, cx, wide) end
+    end)
+    if scored then updateSongs(r, d) end
+    part("duel-banned", ("%s %s"):format(scored and not waiting, first), function(root)
+      if scored and not waiting then drawBanned(root, d, cx, wide) end
     end)
 
     local says, short = "", false

@@ -4,15 +4,17 @@
 local UE = CS.UnityEngine
 local kit, json, D = phigrospp.ui, phigrospp.json, require("duel")
 local C = kit.colours
-local WHITE, DIM, GOLD, GREEN, RED = C.white, C.dim, C.gold, C.green, C.red
+local WHITE, DIM, DARK, GOLD, GREEN, RED = C.white, C.dim, C.dark, C.gold, C.green, C.red
 local API = "/api/tournaments"
 local LISTED, SHOWN = 10, 4 -- seconds between two reads of the player's tournaments, and of the one shown
 local GAP = 16 -- between the buttons at the bottom right
-local COLUMN, MATCH, EVERY, HEAD = 440, { 400, 100 }, 120, 60 -- the bracket's
-local ROW, WON_ROW, LOST, LINK = { 0.1, 0.07, 0.1, 1 }, { 0.3, 0.27, 0.31, 1 }, { 1, 1, 1, 0.8 }, { 1, 1, 1, 0.4 }
+local COLUMN, MATCH, EVERY, HEAD = { 440, 600 }, 112, 136, 60 -- the bracket's: how wide a round may be, and heights
+local LEAD, AVATAR, CHAMPION = 30, 42, 150 -- from a round's left to its matches, and how big avatars are
+local ROW, WON_ROW, SOFT, LINK = { 0, 0, 0, 0.5 }, { 1, 1, 1, 0.2 }, { 1, 1, 1, 0.7 }, { 1, 1, 1, 0.4 }
 local SLOPE = CS.SettingItemsManager.InverseSlope
 local CAPS, WAITS = { 4, 8, 16, 32, 64, 128 }, { 5, 10, 15, 20, 30 }
 local CARDS = { [3] = 5, [5] = 7 } -- the charts drawn for a match, by its songs
+local COVER, SIDE, CENTER = { 800, 440 }, { 690, 150 }, { 0.5, 0.5 } -- a result's open song, and each player under it
 local SEEDINGS = { rks = "By RKS", random = "Random" }
 -- why the server refused
 local REFUSED = {
@@ -38,11 +40,6 @@ local function sizes(players)
     table.insert(list, 1, size)
   end
   return list
-end
-
--- a song's name in a column of a dialog, which doesn't cut it
-local function brief(name)
-  return utf8.len(name) > 16 and name:sub(1, utf8.offset(name, 16) - 1) .. "..." or name
 end
 
 local function minutes(ms) return ("%d min"):format(math.max(1, math.ceil(ms / 60000))) end
@@ -85,10 +82,11 @@ return function(friends, changed)
   local at -- what shows: "list", "edit", "one" or "manage", nil while closed
   local mine -- the player's tournaments, false when they can't be read
   local id, view -- the tournament shown, and what the server last said of it
-  local me, names -- the player in it ({ id =, host =, staff =, entrant = }), and its players' names by id
+  local me, names, avatars -- the player in it ({ id =, host =, staff =, entrant = }), and its players' by id
   local draft -- the settings being edited, with the id of the tournament they're of unless it's a new one
   local swapping -- the player to swap with the next one tapped
   local bracket -- its list, to keep where it's scrolled when it's drawn again
+  local sheet -- the panel of a match's result, over the bracket
   local polling -- stops the reads
 
   local function refused(status, body)
@@ -106,10 +104,10 @@ return function(friends, changed)
 
   local function take(v)
     local tag = phigrospp.tag()
-    view, names, me = v, {}, { host = tagOf(v.host) == tag }
+    view, names, avatars, me = v, {}, {}, { host = tagOf(v.host) == tag }
     for _, player in ipairs(v.staff) do me.staff = me.staff or tagOf(player) == tag end
     for _, entrant in ipairs(v.players) do
-      names[entrant.player.id] = entrant.player.name
+      names[entrant.player.id], avatars[entrant.player.id] = entrant.player.name, entrant.player.avatar
       if tagOf(entrant.player) == tag then me.entrant, me.id = entrant, entrant.player.id end
     end
     T.refresh()
@@ -224,7 +222,8 @@ return function(friends, changed)
 
   local function drawList()
     local tag = phigrospp.tag()
-    part("top", tostring(tag), function(root)
+    local none = mine and #mine == 0 -- the list asks for a code itself
+    part("top", ("%s %s"):format(tag, none), function(root)
       V.back(root, T.close)
       V.titles(root, { "Rooms", "Friends", "Tournaments" }, "Tournaments", function(title)
         T.close()
@@ -235,7 +234,7 @@ return function(friends, changed)
           .. "the settings", DIM, 4, { 0.5, 0.5 }) -- MiddleCenter
       end
       text(root, { V.left, 62 }, 28, "1v1 and tournaments were designed by srxomoiden", DIM)
-      buttons(root, { { "Create", create }, { "Join with a code", joinWithCode, GREEN } })
+      buttons(root, { { "Create", create }, not none and { "Join with a code", joinWithCode, GREEN } or nil })
     end)
     if not tag then return end
     local keys = { tostring(mine) }
@@ -245,9 +244,12 @@ return function(friends, changed)
     part("list", table.concat(keys, "\n"), function(root)
       V.rows(root, { bottom = 130, height = 88, items = mine or mine == false and {} or nil,
         empty = mine and "You're in no tournament yet" or "phigros.tools can't be reached",
+        icon = mine and "trophy" or "cloud",
+        action = mine and { label = "Join with a code", tap = joinWithCode } or nil,
         row = function(row, t, wide)
-          text(row, { 48, 44 }, 40, t.name, WHITE, 3, nil, wide * 0.5)
           local says, colour = status(t)
+          V.badge(row, { 110, 88 }, "trophy", t.state == "done" and GOLD or colour)
+          text(row, { 130, 44 }, 40, t.name, WHITE, 3, nil, wide * 0.45)
           text(row, { wide - 48, 44 }, 30, says, colour, 5, { 1, 0.5 }, wide * 0.42) -- MiddleRight
         end,
         tap = function(t) T.show(t.id) end })
@@ -469,20 +471,38 @@ return function(friends, changed)
     if ok then change({ t = "time", round = m.round, slot = m.slot, at = time }) end
   end
 
-  local function result(m)
-    local cells = { "", names[m.a], names[m.b] }
-    for _, round in ipairs(m.result and m.result.rounds or {}) do
-      local s = song(round.song .. ".0") or song(round.song)
-      cells[#cells + 1] = brief(s and s.name or round.song)
-      for _, player in ipairs({ m.a, m.b }) do
-        local play = round.plays[player]
-        cells[#cells + 1] = play and (play.zero and "left" or ("%.2f%%"):format(play.accuracy)) or "-"
+  -- the songs of a match to browse, over what both players did on the open one
+  local function drawResult(root, m, title, under)
+    local behind = kit.backdrop(root, "phigrospp-tournaments-backdrop")
+    V.back(root, sheet.close)
+    text(root, { 220, V.top + 14 }, 48, title, WHITE, 3, nil, V.width - 280)
+    text(root, { 220, V.top - 38 }, 26, under, SOFT, 3, nil, V.width - 280)
+
+    local left, sides = (V.width - 2 * SIDE[1] - GAP + SIDE[2] * SLOPE) / 2, {}
+    for _, entrant in ipairs(view.players) do
+      local player = entrant.player
+      local i = player.id == m.a and 1 or player.id == m.b and 2
+      if i then
+        local x = left + (i - 1) * (SIDE[1] + GAP)
+        local t = kit.bar(root, "phigrospp-tournaments-side", { x, 320 }, SIDE, player.id == m.winner and WON_ROW or ROW).transform
+        V.player(t, { 30, 96 }, 60, player, WHITE, true, 430)
+        text(t, { 24, 32 }, 28, ("Total %.2f%%"):format(m.result.totals[player.id]), SOFT)
+        sides[i] = { id = player.id, x = x + SIDE[1] - 40, y = 266, under = { x + SIDE[1] - 58, 202 } }
       end
     end
-    if m.result then
-      cells[#cells + 1] = "Total"
-      for _, player in ipairs({ m.a, m.b }) do cells[#cells + 1] = ("%.2f%%"):format(m.result.totals[player]) end
+
+    local rounds = {}
+    for i, round in ipairs(m.result.rounds) do
+      local s = song(round.song .. ".0") or song(round.song)
+      local chart, name = s and s.charts[round.level], s and s.name or round.song
+      rounds[i] = { id = s and s.id or round.song, level = round.level, constant = chart and chart.constant,
+        name = round.tiebreak and "Tiebreak: " .. name or name, note = s and s.composer or "", plays = round.plays }
     end
+    D.songs(V, root, { rounds = rounds, middle = V.width / 2, width = V.width * 0.7, pos = { 0, 700 },
+      size = { V.width, COVER[2] }, cover = COVER, name = 434, note = 380, align = 5, sides = sides, backdrop = behind }) -- MiddleRight
+  end
+
+  local function result(m)
     local lines = { WON[m.why] }
     for _, each in ipairs(view.decisions) do
       local says = each.round == m.round and each.slot == m.slot and DECIDED[each.what]
@@ -491,8 +511,18 @@ return function(friends, changed)
           .. os.date(", %H:%M", math.floor(each.at / 1000))
       end
     end
-    kit.confirm({ title = names[m.winner] .. " wins", message = table.concat(lines, "\n"), yes = "OK", no = false,
-      grid = { columns = 3, height = 56, cells = cells } })
+    local title = names[m.winner] .. " wins"
+    if not (m.result and m.result.rounds[1]) then
+      return kit.confirm({ title = title, message = table.concat(lines, "\n"), yes = "OK", no = false })
+    end
+    table.insert(lines, 1, D.round(sizeOf(m), m.third))
+    sheet = kit.panel(V.stage(), "phigrospp-tournaments-result", nil, 1)
+    drawResult(sheet.transform, m, title, table.concat(lines, " · "))
+  end
+
+  local function closeResult()
+    if sheet then sheet.close() end
+    sheet = nil
   end
 
   -- what a match may be asked: watched or joined, its result, given up, and what its staff decides
@@ -540,35 +570,56 @@ return function(friends, changed)
     return m.result and ("%.2f%%"):format(m.result.totals[player]) or ""
   end
 
-  local function drawMatch(rows, m, down)
-    local x, half = (m.round - 1) * COLUMN + 30, MATCH[2] / 2
+  -- x, wide: where the matches of its round are. the champion's rows are lit, all the way to the final
+  local function drawMatch(rows, m, x, down, wide, champion)
+    local half = MATCH / 2
     local players = m.why == "bye" and { m.winner } or { m.a or false, m.b or false }
     if #players == 1 then down = down + half / 2 end
+    local on = m.state == "open" or m.state == "live"
+    local opens = m.state == "pending" and (m.at or m.a and m.b) and date(timeOf(m))
+    local says = on and { "Live", "" } or opens and { opens:match("(.+), (.+)") } -- the day over the hour
     for i, player in ipairs(players) do
       local won, y = player and player == m.winner, (i - 1) * half
-      local shape = kit.bar(rows, "phigrospp-tournaments-match", { x - y * SLOPE, -down - y }, { MATCH[1], half }, won and WON_ROW or ROW)
+      local lit = won and player == champion
+      local shape = kit.bar(rows, "phigrospp-tournaments-match", { x - y * SLOPE, -down - y }, { wide, half },
+        lit and GOLD or won and WON_ROW or ROW)
       V.tappable(shape, function() tapped(m) end)
+      local colour = lit and DARK or player == me.id and GOLD or (won or not m.winner) and WHITE or SOFT
+      local said = text(shape.transform, { wide - 26, half / 2 }, 26, says and says[i] or player and aside(m, player) or "",
+        on and GREEN or says and GOLD or colour, 5, { 1, 0.5 }) -- MiddleRight
       if player then
-        local colour = player == me.id and GOLD or (won or not m.winner) and WHITE or LOST
-        text(shape.transform, { 20, half / 2 }, 28, names[player], colour, 3, nil, 230)
-        text(shape.transform, { MATCH[1] - 26, half / 2 }, 26, aside(m, player), colour, 5, { 1, 0.5 }) -- MiddleRight
-      end
-      local on = m.state == "open" or m.state == "live"
-      local says = on and "Live" or m.state == "pending" and (m.at or m.a and m.b) and date(timeOf(m))
-      if i == 2 and says then
-        text(shape.transform, { MATCH[1] - 20, half }, 26, says, on and GREEN or GOLD, 5, { 1, 0.5 })
+        kit.avatar(shape.transform, "phigrospp-tournaments-avatar", { 12, half / 2 }, AVATAR, avatars[player]).color =
+          { 1, 1, 1, colour[4] }
+        text(shape.transform, { AVATAR + 26, half / 2 }, 27, names[player], colour, 3, nil,
+          wide - AVATAR - 60 - said.preferredWidth)
       end
     end
   end
 
-  -- the lines to a match from the two its players come from
-  local function drawLinks(rows, m, middle)
-    local gap = (COLUMN - MATCH[1]) / 2
-    local x, apart = (m.round - 1) * COLUMN + 30 - MATCH[2] / 2 * SLOPE - gap, EVERY * 2 ^ (m.round - 1) / 4
-    local function line(pos, size) kit.rect(rows, "phigrospp-tournaments-link", pos, size, LINK, { 0, 0.5 }) end
-    line({ x, -middle }, { gap, 3 })
-    line({ x, -middle }, { 3, 2 * apart + 3 })
-    for _, y in ipairs({ middle - apart, middle + apart }) do line({ x - gap, -y }, { gap, 3 }) end
+  -- the lines to a match, whose left is at x, from the two its players come from: those are apart from its middle
+  local function drawLinks(rows, m, x, middle, gap, apart, champion)
+    x = x - MATCH / 2 * SLOPE - gap
+    local function line(pos, size, lit)
+      kit.rect(rows, "phigrospp-tournaments-link", pos, size, lit and GOLD or LINK, { 0, 0.5 })
+    end
+    for way = -1, 1, 2 do
+      local lit = champion and champion == (way < 0 and m.a or way > 0 and m.b)
+      line({ x - gap, -middle - way * apart }, { gap, 3 }, lit)
+      line({ x, -middle - way * apart / 2 }, { 3, apart + 3 }, lit)
+    end
+    line({ x, -middle }, { gap, 3 }, champion and (m.a == champion or m.b == champion))
+  end
+
+  -- who won it all, in the middle of x and right over the final, which is down from the top
+  local function drawChampion(rows, player, x, down)
+    local held, lean, inner = kit.group(rows, "phigrospp-tournaments-champion"), CHAMPION * SLOPE, CHAMPION - 12
+    held.anchoredPosition = { x, -down }
+    local frame = kit.bar(held, "phigrospp-tournaments-frame", { (lean - CHAMPION) / 2, CHAMPION + 76 }, { CHAMPION, CHAMPION }, GOLD)
+    local face = kit.bar(frame.transform, "phigrospp-tournaments-face", { 6 - 6 * SLOPE, CHAMPION - 6 }, { inner, inner }, DARK)
+    face.gameObject:AddComponent(UE.UI.Mask)
+    kit.avatar(face.transform, "phigrospp-tournaments-avatar", { -inner * SLOPE, inner / 2 }, inner * (1 + SLOPE), avatars[player])
+    text(held, { 0, 40 }, 40, names[player], GOLD, 4, CENTER)
+    return held
   end
 
   local function drawBracket()
@@ -607,30 +658,49 @@ return function(friends, changed)
       local place = bracket and il2cpp.alive(bracket.content) and bracket.content.anchoredPosition
       local x, y = place and place.x or 0, place and place.y or 0
       local size = { V.width - 2 * V.left, V.top - 84 - 130 }
+      -- a few rounds fill the screen, more of them scroll
+      local count = #sizes(view.size)
+      local column = math.max(COLUMN[1], math.min(COLUMN[2], size[1] / count))
+      local every = math.max(EVERY, (size[2] - HEAD - 20) / (view.size / 2))
+      local across, gap = column - 50, 25 -- a match's width, and half of what's between it and the next round's
+      local wide = count * column
+      local start = math.max(0, (size[1] - wide) / 2)
       bracket = kit.list(root, "phigrospp-tournaments-bracket", { V.left, 130 }, size)
       bracket.transform:GetComponent(UE.UI.ScrollRect).horizontal = true
-      local wide = 0
+      local rounds, champion = {}, nil -- what holds each round
       for i, players in ipairs(sizes(view.size)) do
-        local left, opens = (i - 1) * COLUMN, date(timeOf({ round = i }))
-        local named = text(bracket.rows, { left + 24, -HEAD / 2 }, 32, D.round(players), GOLD)
+        rounds[i] = kit.group(bracket.rows, "phigrospp-tournaments-round")
+        local left, opens = start + (i - 1) * column, date(timeOf({ round = i }))
+        local named = text(bracket.rows, { left + LEAD, -HEAD / 2 }, 32, D.round(players))
         if opens then text(bracket.rows, { left + 40 + named.preferredWidth, -HEAD / 2 }, 24, opens, DIM) end
         if helps then
-          local head = kit.rect(bracket.rows, "phigrospp-tournaments-round", { left, -HEAD / 2 }, { COLUMN, HEAD }, { 0, 0, 0, 0 })
+          local head = kit.rect(bracket.rows, "phigrospp-tournaments-head", { left, -HEAD / 2 }, { column, HEAD }, { 0, 0, 0, 0 })
           V.tappable(head, function() move({ round = i }) end)
         end
-        wide = i * COLUMN
+      end
+      for _, m in ipairs(view.matches) do
+        if m.round == count and not m.third then champion = m.winner end
       end
       local high = 0
       for _, m in ipairs(view.matches) do
-        local down = HEAD + ((m.third and 0 or m.slot) + 0.5) * EVERY * 2 ^ (m.round - 1) - MATCH[2] / 2
+        local rows, left, tall = rounds[m.round], start + (m.round - 1) * column + LEAD, every * 2 ^ (m.round - 1)
+        local down = HEAD + ((m.third and 0 or m.slot) + 0.5) * tall - MATCH / 2
         if m.third then
-          down = down + MATCH[2] + HEAD
-          text(bracket.rows, { (m.round - 1) * COLUMN + 24, -down + HEAD / 2 }, 28, D.round(2, true), GOLD)
-        elseif m.round > 1 then
-          drawLinks(bracket.rows, m, down + MATCH[2] / 2)
+          down = down + MATCH + HEAD
+          text(rows, { left, -down + HEAD / 2 }, 28, D.round(2, true), DIM)
+        else
+          if m.round > 1 then drawLinks(rows, m, left, down + MATCH / 2, gap, tall / 4, champion) end
+          if champion and m.round == count then
+            local held = drawChampion(rows, champion, left + across / 2, down)
+            if not place then kit.animate(held, { from = { scale = 0.5, alpha = 0 }, delay = count * 0.12, ease = "back" }) end
+          end
         end
-        drawMatch(bracket.rows, m, down)
-        high = math.max(high, down + MATCH[2] + 20)
+        drawMatch(rows, m, left, down, across, champion)
+        high = math.max(high, down + MATCH + 20)
+      end
+      -- the rounds come one after the other as it opens
+      for i, rows in ipairs(place and {} or rounds) do
+        kit.animate(rows, { from = { x = -40, alpha = 0 }, delay = (i - 1) * 0.12 })
       end
       bracket.content.sizeDelta, bracket.content.anchoredPosition = { math.max(0, wide - size[1]), high }, { x, y }
     end)
@@ -718,6 +788,7 @@ return function(friends, changed)
   function T.showing() return at ~= nil end
 
   function T.open()
+    closeResult()
     at, id, view = "list", nil, nil
     friends.close()
     changed()
@@ -726,6 +797,7 @@ return function(friends, changed)
   end
 
   function T.show(wanted)
+    closeResult()
     if id ~= wanted then id, view, bracket, swapping = wanted, nil, nil, nil end
     at = "one"
     friends.close()
@@ -737,6 +809,7 @@ return function(friends, changed)
 
   function T.close()
     if not at then return end
+    closeResult()
     poll()
     at, id, view, draft = nil, nil, nil, nil
     changed()

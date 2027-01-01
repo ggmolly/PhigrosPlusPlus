@@ -12,7 +12,7 @@ local HEADING, UNDER = 900, 790
 local ROW, APART = 130, 170 -- how high a player's total is, and from one to the other
 local MIDDLE = 500 -- where the coin lands
 
--- duel: what duel.lua gives it, over() to run once a cover is, how(d) saying how a match was won, and its cardOf
+-- duel: what duel.lua gives it, over() to run once a cover is, how(d) saying how a match was won, its cardOf and count
 return function(mp, V, duel)
   local S = {}
   local flipped -- the match whose coin was seen
@@ -21,12 +21,6 @@ return function(mp, V, duel)
 
   local function line(root, y, size, value, colour)
     return V.text(root, { V.width / 2, y }, size, value, colour, 4, CENTER, V.width * 0.7) -- MiddleCenter
-  end
-
-  function S.count(label, from, to, delay, seconds)
-    kit.animate(label, { delay = delay, seconds = seconds, draw = function(f)
-      label.text = ("%.2f%%"):format(from + (to - from) * f)
-    end })
   end
 
   local function hit(root, y, options)
@@ -110,7 +104,7 @@ return function(mp, V, duel)
         kit.animate(plus, { from = { x = -60, alpha = 0 }, delay = at, seconds = each * 0.25 })
         kit.animate(plus, { to = { x = 80, alpha = 0 }, delay = at + each * 0.6, seconds = each * 0.25 })
         if not round.tiebreak then
-          S.count(row.total, row.sum, row.sum + got, at + each * 0.35, each * 0.5)
+          duel.count(row.total, row.sum, row.sum + got, at + each * 0.35, each * 0.5)
           row.sum = row.sum + got
         end
       end

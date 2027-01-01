@@ -83,14 +83,17 @@ return function(mp, room)
     part("rooms", rooms and rooms.body or tostring(rooms), function(root)
       V.rows(root, { height = 88, items = rooms and rooms.list or rooms == false and {} or nil,
         empty = rooms and "No room is open, create the first one" or "phigros.tools can't be reached",
+        icon = rooms and "users" or "cloud", action = rooms and { label = "Create a room", tap = create } or nil,
         row = function(row, r, wide)
-          local name = text(row, { 48, 44 }, 40, r.name)
-          if r.locked then icon(row, { 64 + name.preferredWidth, 44 }, 34, "lock", DIM) end
           local chart = r.chart and song(r.chart.id)
+          if chart then kit.cover(row, "phigrospp-room-cover", { 0, 88 }, { 167, 88 }, r.chart.id, r.chart.level)
+          else V.badge(row, { 167, 88 }, r.duel and "trophy" or "users") end
+          local name = text(row, { 190, 44 }, 38, r.name, WHITE, 3, nil, wide * 0.3)
+          if r.locked then icon(row, { 206 + name.preferredWidth, 44 }, 34, "lock", DIM) end
           local named = chart and chart.name or r.chart and r.chart.title
           local playing = r.playing and "Playing" or named and ("%s  %s"):format(named, r.chart.level)
             or r.duel and ("1v1  %s  %d songs"):format(duel.text(r.duel.range), r.duel.songs) or ""
-          text(row, { wide * 0.45, 44 }, 30, playing, DIM, 3, nil, wide * 0.4)
+          text(row, { wide * 0.52, 44 }, 30, playing, DIM, 3, nil, wide * 0.35)
           text(row, { wide - 48, 44 }, 40, ("%d/%d"):format(r.players, r.duel and 2 or 8), WHITE, 5, { 1, 0.5 }) -- MiddleRight
         end,
         tap = function(r) room.join(r.id) end })
@@ -341,17 +344,19 @@ return function(mp, room)
     local tall = math.floor(wide * 0.527) -- as wide for its height as the game's covers
     local cy = H - 140 - tall - 46
     part("chart", key or "", function(root)
+      V.backdrop(chart and song(chart.id) and chart.id)
       if not chart then
-        return text(root, { cx + wide / 2, H / 2 + 60 }, 38, "Add the chart everyone plays", DIM, 4, { 0.5, 0.5 })
+        icon(root, { cx + wide / 2 - 60, H / 2 + 160 }, 120, "plus", { 1, 1, 1, 0.25 })
+        return text(root, { cx + wide / 2, H / 2 + 40 }, 38, "Add the chart everyone plays", DIM, 4, { 0.5, 0.5 })
       end
       local s = song(chart.id)
-      local cover = kit.place(root, "phigrospp-room-cover", UE.UI.Image, { cx, H - 140 }, { wide, tall }, { 0, 1 })
-      cover.color = s and WHITE or FAINT -- a song this version of the game doesn't have has no cover
-      if s then cover.gameObject:AddComponent(CS.AddressableImageLoader).Code = CS.IdBuilder.BuildCoverImageId(chart.id, "") end
+      local pos, size = { cx + 40, H - 140 }, { wide - 40, tall } -- its bottom leans towards the players
+      if s then kit.cover(root, "phigrospp-room-cover", pos, size, chart.id, "", true)
+      else kit.bar(root, "phigrospp-room-cover", pos, size, FAINT) end -- this game doesn't have it
       if mine(chart) and not r.playing then
-        tappable(kit.rect(root, "phigrospp-room-remove", { cx + wide, H - 140 }, { 72, 72 }, { 0, 0, 0, 0.6 }, { 1, 1 }),
+        tappable(kit.bar(root, "phigrospp-room-remove", { cx + wide - 90, H - 140 }, { 90, 72 }, { 0, 0, 0, 0.6 }),
           function() unqueue(chart) end)
-        icon(root, { cx + wide - 56, H - 176 }, 40, "x")
+        icon(root, { cx + wide - 65, H - 176 }, 40, "x")
       end
       text(root, { cx, cy }, 44, s and s.name or chart.title or chart.song, WHITE, 3, nil, wide)
       text(root, { cx, cy - 50 }, 28, s and s.composer or "", DIM, 3, nil, wide)
