@@ -9,7 +9,7 @@ local UE = CS.UnityEngine
 local replay, kit, find, modifiers = phigrospp.replay, phigrospp.ui, phigrospp.find, phigrospp.modifiers
 local SORTS = { "date", "score", "accuracy" }
 local SORT_NAMES = { date = "Date", score = "Score", accuracy = "Accuracy" }
--- the result screen's numbers: the judgements over the bottom of the cover, the rest in the record panel's difficulty
+-- the result screen's numbers: the judgments over the bottom of the cover, the rest in the record panel's difficulty
 -- buttons (the chart's difficulty is in the selected row already)
 local JUDGEMENTS = { { "perfect", "Perfect" }, { "good", "Good" }, { "bad", "Bad" }, { "miss", "Miss" } }
 local BUTTONS = { { "EZ", "maxcombo", "Max Combo" }, { "HD", "early", "Early" }, { "IN", "late", "Late" } }
@@ -134,7 +134,7 @@ local function download(s)
   end)
 end
 
--- a piece of the panel, placed from the cover's centre
+-- a piece of the panel, placed from the cover's center
 local function centred(component)
   component.transform.anchorMin, component.transform.anchorMax = { 0.5, 0.5 }, { 0.5, 0.5 }
   return component

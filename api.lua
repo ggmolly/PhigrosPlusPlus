@@ -189,7 +189,7 @@ tab's name, `shown =` a function saying whether the row shows.
 ---@generic T
 ---@param label string
 ---@param default T
----@param options? RowOptions|table # also `{ min, max, step =, unit =, hint = }` for a slider, the values for a choice
+---@param options? RowOptions|table # also `{ min, max, step =, unit =, hint = }` for a slider, the values for a choice, and `was`, the label it had before when you rename it, so players keep their value
 ---@return fun(value?: T): T
 function setting(label, default, options) end
 
@@ -256,7 +256,7 @@ function row(height, draw, options) end
 
 ---A tab shown only while `shown` returns true. The tab "Profile" puts rows on the game's Profile page. Given `draw`,
 ---the tab draws its page itself each time the settings are built: `view` is a RectTransform as high as the list,
----centred on screen, and `font` the game's.
+---centered on screen, and `font` the game's.
 ---```lua
 ---local debug = setting("Debug", false)
 ---tab("Debug tools", function() return debug() end) -- the tab shows while Debug is on
@@ -641,7 +641,7 @@ function View.tiles(parent, pos, wide, tiles) end
 ---@return LeanPolygon
 function View.badge(row, size, icon, colour) end
 
----A slanted bar with a centred text.
+---A slanted bar with a centered text.
 ---```lua
 ---view.plate(row, { 300, 44 }, { 116, 34 }, ui.colours.IN, 22, "IN 15.8")
 ---```
@@ -655,7 +655,7 @@ function View.badge(row, size, icon, colour) end
 ---@return LeanPolygon
 function View.plate(parent, pos, size, colour, fontSize, label, ink) end
 
----A button, lit in a colour when given one. Without `fn` it's only a label.
+---A button, lit in a color when given one. Without `fn` it's only a label.
 ---```lua
 ---view.action(root, { 1500, 120 }, 300, "Start", function() toast("Go") end, ui.colours.green)
 ---view.action(root, { 1500, 30 }, 300, "Waiting") -- only a label
@@ -768,11 +768,11 @@ function View.titles(root, titles, own, pick) end
 local ui = {}
 phigrospp.ui = ui
 
----What they're drawn in, a level's plate, and the judgements of the timing bar and the result screen's stats.
+---What they're drawn in, a level's plate, and the judgments of the timing bar and the result screen's stats.
 ---@type { white: Colour, dim: Colour, faint: Colour, dark: Colour, gold: Colour, green: Colour, red: Colour, EZ: Colour, HD: Colour, IN: Colour, AT: Colour, perfect: Colour, good: Colour, bad: Colour }
 ui.colours = {}
 
----A `"#rrggbb"` or `"#rrggbbaa"` hex string as a colour.
+---A `"#rrggbb"` or `"#rrggbbaa"` hex string as a color.
 ---```lua
 ---image.color = ui.colour("#f5f25b")
 ---```
@@ -881,7 +881,7 @@ function ui.sideButton(play, slot, sprite, fn) end
 ---A button like the song list's Random one, left of it in its bar: the bar has room for one.
 ---```lua
 ---on("scene", function(name)
----  if name == "SongSelector" then ui.barButton("star", "Favourites", function() toast("Favourites") end) end
+---  if name == "SongSelector" then ui.barButton("star", "Favorites", function() toast("Favorites") end) end
 ---end)
 ---```
 ---@param icon Icon
@@ -1085,7 +1085,7 @@ function ui.panel(canvas, name, closed, shade) end
 ---@return Unity component
 function ui.place(parent, name, kind, pos, size, pivot) end
 
----A plain Image in a colour, placed like `ui.place`.
+---A plain Image in a color, placed like `ui.place`.
 ---```lua
 ---local box = ui.rect(parent, "my-box", { 100, 100 }, { 400, 300 }, ui.colours.dark)
 ---box.sprite = image("logo.png")
@@ -1230,7 +1230,7 @@ function ui.overlay(name, order) end
 ---on("restart", function() say() end) -- clears it
 ---```
 ---@param side "left"|"right"
----@return fun(text?: string, colour?: Colour) say # shows the text, white unless given a colour, or clears it without one
+---@return fun(text?: string, colour?: Colour) say # shows the text, white unless given a color, or clears it without one
 function ui.hud(side) end
 
 ---The dialog shown (`ui.confirm`, `ui.choose`), dead or nil when none is: what reads touches itself leaves them alone
@@ -1268,7 +1268,7 @@ ui.danger = {}
 function ui.view(name) end
 
 ---Fingers on a shape of a canvas `ui.screen` made, every one of them: `began` runs as one lands on the shape, then
----`moved` and `ended` (lifted or cancelled) follow that finger wherever it goes. `x` and `y` are in the shape's units from
+---`moved` and `ended` (lifted or canceled) follow that finger wherever it goes. `x` and `y` are in the shape's units from
 ---its bottom left. A finger goes to the shape made last under it, never to one hidden or under a popup or a toast. The
 ---functions run like a button's, so they can wait for a popup.
 ---```lua
@@ -1398,7 +1398,7 @@ function ui.list(parent, name, pos, size, width) end
 ---@field width? number # a row's: `ui.rows` needs it, `View.rows` makes it 70% of the screen when left out
 ---@field bottom? number # `View.rows` only: where the list ends above the bottom of the screen, 30 when left out
 ---@field columns? integer # makes it a wall: how many items sit side by side in `width`, 1 when left out
----@field row fun(root: Unity, item: any, width: number, bar: LeanPolygon) # fills an item's row (its cell with `columns`, `width` is then the cell's) from its bottom left, `bar.color` is its colour
+---@field row fun(root: Unity, item: any, width: number, bar: LeanPolygon) # fills an item's row (its cell with `columns`, `width` is then the cell's) from its bottom left, `bar.color` is its color
 ---@field items? any[] # an item per row. Without `more` either, a spinner shows: draw the list again once they're there
 ---@field empty? string # said in the middle of a list without any item
 ---@field icon? Icon # over what an empty list says
@@ -1476,7 +1476,7 @@ function ui.video(parent, name, pos, size, path, poster, pivot) end
 ---@param texture Unity
 function ui.fit(rawImage, texture) end
 
----A loading circle turning around its middle at `pos` until it's destroyed, white unless given a colour.
+---A loading circle turning around its middle at `pos` until it's destroyed, white unless given a color.
 ---```lua
 ---local spinner = ui.spinner(parent, "my-spinner", { 600, 40 }, 48)
 ---phigrospp.fetch("GET", url, nil, function() UE.Object.Destroy(spinner.gameObject) end)
@@ -1608,7 +1608,7 @@ function phigrospp.texture(bytes) end
 function phigrospp.asset(object) end
 
 ---A white `n` by `n` sprite drawn from `shape(x, y)`, the distance in pixels from a pixel to the shape's edge (negative
----inside), its centre at 0, 0. The Image showing it tints it. Given a `border`, that many pixels of each side keep
+---inside), its center at 0, 0. The Image showing it tints it. Given a `border`, that many pixels of each side keep
 ---their size when it's drawn sliced (an Image's type Sliced, a SpriteRenderer's drawMode 1).
 ---```lua
 ---local disc = phigrospp.sprite(64, function(x, y) return math.sqrt(x * x + y * y) - 30 end)
@@ -2063,7 +2063,7 @@ function replaying() end
 ---Puts the song being played `t` seconds into its chart, with its music: going forward the game misses the notes
 ---jumped over, going back the notes from there on come back unjudged, the score stays as it is. The one way to steer a
 ---song, a replay makes the same jumps. Given `to`, leaves only the notes from `t` to `to` on the field, whichever way
----it goes and with none missed: a section to practise. Given `from`, the music starts there: a lead-in before the
+---it goes and with none missed: a section to practice. Given `from`, the music starts there: a lead-in before the
 ---notes.
 ---```lua
 ---phigrospp.jump(42.5)
@@ -2655,7 +2655,7 @@ function skin.stretch(texture, y, height, rows) end
 ---@param options { columns: integer, rows: integer, seconds: number, scale?: number, perfect?: string, good?: string, sparks?: boolean }
 function skin.effect(file, options) end
 
----Judge line colours, the chart keeps its alpha.
+---Judge line colors, the chart keeps its alpha.
 ---```lua
 ---skin.line({ ap = "#ffd27f", fc = "#7fd4ff", normal = "#ffffff" })
 ---```

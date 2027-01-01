@@ -1,4 +1,4 @@
--- the result screen's timing: a strip under the judgements with the offsets' histogram, and a Stats page with where notes
+-- the result screen's timing: a strip under the judgments with the offsets' histogram, and a Stats page with where notes
 -- were hit, when it went wrong and the numbers of numbers.lua. they're of the play, or the replay, that just ended
 
 local UE = CS.UnityEngine
@@ -44,7 +44,7 @@ local function percent(x) return x and ("%.2f%%"):format(math.floor(x * 10000 + 
 local function signed(x) return x and ("%+.1f ms"):format(x) or "-" end
 local function clock(t) return ("%d:%02d"):format(t // 60, t // 1 % 60) end
 
--- the histogram of the offsets up to the goods', or 180 ms of the bads', each bar in the colours of its hits as the
+-- the histogram of the offsets up to the goods', or 180 ms of the bads', each bar in the colors of its hits as the
 -- windows of challenge mode and Hard Rock move. returns what holds its bars and where an offset is across it
 local function histogram(parent, x, y, wide, high)
   local n = play.numbers
@@ -75,7 +75,7 @@ local function histogram(parent, x, y, wide, high)
   return bars, at
 end
 
--- the strip goes on under the slab of the judgements, slides in with it and leans as it does
+-- the strip goes on under the slab of the judgments, slides in with it and leans as it does
 local function strip(over)
   local n, font = play.numbers, over.earlyText.font
   if n.timed == 0 then return end
@@ -138,7 +138,7 @@ local pictures = {} -- the page's textures, which nothing else frees when it's o
 
 local function title(root, x, y, text) V.text(root, { x, y }, 26, text, C.dim) end
 
--- texts from right to left, each { text, colour }
+-- texts from right to left, each { text, color }
 local function legend(root, right, y, texts)
   for i = #texts, 1, -1 do
     right = right - V.text(root, { right, y }, 26, texts[i][1], texts[i][2], 5, { 1, 0.5 }).preferredWidth - 28 -- MiddleRight
@@ -215,7 +215,7 @@ local function top(root)
       V.part("top", "moved", top)
     end)
   elseif ms then
-    wide = V.text(root, { V.width - V.left, V.top }, 28, ("A Chart Offset %d ms %s would centre your hits"):format(
+    wide = V.text(root, { V.width - V.left, V.top }, 28, ("A Chart Offset %d ms %s would center your hits"):format(
       (math.abs(ms) + 2) // 5 * 5, ms > 0 and "higher" or "lower"), C.gold, 5, { 1, 0.5 }).preferredWidth -- MiddleRight
   end
   V.back(root, V.hide)

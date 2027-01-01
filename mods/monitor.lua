@@ -174,7 +174,7 @@ on("update", function()
   end
   ui.last, ui.busy = t, busy
   if ui.frames % EVERY == 0 then readThread(t) end
-  -- colours are only set when they change, which is rarely
+  -- colors are only set when they change, which is rarely
   local level, next = grade(dt, 1 / window.hz), ui.bar % BARS + 1
   ui.bar = next
   ui.rects[next].sizeDelta = { ui.width, math.min(dt * window.hz / 3, 1) * ui.height }

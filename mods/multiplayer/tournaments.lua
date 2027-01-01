@@ -47,7 +47,7 @@ local function minutes(ms) return ("%d min"):format(math.max(1, math.ceil(ms / 6
 -- a time of the server as the player's own clock has it, nil once it's gone
 local function date(ms)
   local time = ms and ms // 1000
-  return time and time > os.time() and os.date("%a %d %b, %H:%M", time) or nil
+  return time and time > os.time() and os.date("%a %b %d, %H:%M", time) or nil
 end
 
 -- asks when something opens: whether they chose, and the time of it in ms, nil for right away
@@ -183,7 +183,7 @@ return function(friends, changed)
     if ok and code:find("%S") then enter(code) end
   end
 
-  -- the buttons at the bottom right, the first one at the right: { label, fn, colour }
+  -- the buttons at the bottom right, the first one at the right: { label, fn, color }
   local function buttons(root, list)
     local x = V.width - V.left
     for _, each in ipairs(list) do
@@ -217,7 +217,7 @@ return function(friends, changed)
     if t.state == "open" then return ("Entries open, %d/%d"):format(t.players, t.cap), WHITE end
     if t.state == "seeded" then return "Bracket drawn", WHITE end
     if t.state == "running" then return "Running", WHITE end
-    return t.winner and "Won by " .. t.winner.name or t.state == "done" and "Over" or "Cancelled", DIM
+    return t.winner and "Won by " .. t.winner.name or t.state == "done" and "Over" or "Canceled", DIM
   end
 
   local function drawList()
@@ -753,7 +753,7 @@ return function(friends, changed)
     end)
   end
 
-  local STATES = { open = "Entries open", seeded = "Bracket drawn", running = "Running", done = "Over", cancelled = "Cancelled" }
+  local STATES = { open = "Entries open", seeded = "Bracket drawn", running = "Running", done = "Over", cancelled = "Canceled" }
 
   local function drawOne()
     if not view then

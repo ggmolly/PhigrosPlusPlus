@@ -165,7 +165,7 @@ on("update", function()
     if label ~= s.shown then
       s.sizer.text, s.text.text, s.shown, moved = label, label, label, true -- the sizer sizes the switch to its text
     end
-    -- coloured like Mirror is on and off
+    -- colored like Mirror is on and off
     lit = lit and true or false
     if lit ~= s.on then
       s.back.color, s.text.color = lit and { 1, 1, 1, 0.75 } or { 0, 0, 0, 0.5 }, lit and { 0, 0, 0, 1 } or { 1, 1, 1, 0.7 }

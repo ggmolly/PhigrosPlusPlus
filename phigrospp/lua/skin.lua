@@ -1,4 +1,4 @@
--- cosmetics for mods: hitsounds, note skins, hit effects and judge line colours. note skins fit inside the game's own
+-- cosmetics for mods: hitsounds, note skins, hit effects and judge line colors. note skins fit inside the game's own
 -- notes and lines keep the chart's alpha, so a skin changes how the chart looks, never what it lets a player read
 
 local UE = CS.UnityEngine
@@ -129,7 +129,7 @@ local function wear(kind, game)
   return sprite
 end
 
-local colours, lines, renderers = nil, {}, {} -- the skin's line colours, the level's lines and each one's renderer
+local colours, lines, renderers = nil, {}, {} -- the skin's line colors, the level's lines and each one's renderer
 
 -- skin.line({ ap = "#ffd27f", fc = "#7fd4ff", normal = "#ffffff" }), any of them
 function skin.line(given)
@@ -184,7 +184,7 @@ local function cut(game)
 end
 
 -- the game copies a prefab for each hit: it's given a copy of it that plays the frames instead of the game's
--- animation, in the colour asked. that copy is kept from ending, the age of its own copies starts at 0
+-- animation, in the color asked. that copy is kept from ending, the age of its own copies starts at 0
 local function dress(prefab, colour)
   local copy = UE.Object.Instantiate(prefab)
   UE.Object.DestroyImmediate(copy:GetComponent(UE.Animator))

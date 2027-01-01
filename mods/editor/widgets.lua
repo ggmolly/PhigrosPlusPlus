@@ -5,9 +5,9 @@ local kit = phigrospp.ui
 
 local W = {}
 W.WHITE, W.DIM, W.FAINT, W.DARK = kit.colours.white, kit.colours.dim, kit.colours.faint, kit.colours.dark
-W.LIT = { 0.56, 0.86, 1, 1 } -- the browser's selection colour
+W.LIT = { 0.56, 0.86, 1, 1 } -- the browser's selection color
 
--- rects made once and placed again each frame, only those placed showing: { put(x, y, w, h, colour), done() }. a
+-- rects made once and placed again each frame, only those placed showing: { put(x, y, w, h, color), done() }. a
 -- pool draws over the ones made before it
 function W.pool(parent, name)
   local p, items, used = {}, {}, 0

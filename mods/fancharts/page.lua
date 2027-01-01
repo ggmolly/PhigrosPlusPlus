@@ -1,4 +1,4 @@
--- a chart opened from the wall, over it: its illustration between those of its neighbours, what its site says of it and
+-- a chart opened from the wall, over it: its illustration between those of its neighbors, what its site says of it and
 -- what to do with it
 
 local UE = CS.UnityEngine
@@ -13,7 +13,7 @@ local SAID = 160 -- characters of a description at most, a line shows less
 
 local function date(chart)
   local y, m, d = chart.date:match("^(%d+)%-(%d+)%-(%d+)")
-  return (os.date("%d %b %Y", os.time({ year = y, month = m, day = d, hour = 12 })):gsub("^0", ""))
+  return (os.date("%b %d, %Y", os.time({ year = y, month = m, day = d, hour = 12 })):gsub(" 0", " "))
 end
 
 -- opens the i-th of charts. plate(chart) says its level, actions(chart) what can be done with it: { { label, fn, lit } },

@@ -302,8 +302,8 @@ hook(CS.LevelControl, "OnDestroy", {
 
 local KINDS = { "tap", "drag", "hold", "flick" } -- by a chart note's type
 
--- the note a judgement is about, the one NoteUpdateManager's Update is judging, and its line. the judgement's code is
--- a float, too coarse past a few dozen lines to tell a note from its neighbours (line × 1000000 + index × 10)
+-- the note a judgment is about, the one NoteUpdateManager's Update is judging, and its line. the judgment's code is
+-- a float, too coarse past a few dozen lines to tell a note from its neighbors (line × 1000000 + index × 10)
 local function judged()
   local judge = stage.judgeControl
   local note = judge.noteUpdateManager.tempoNoteInfo
@@ -385,7 +385,7 @@ end
 
 -- puts the song being played at t (seconds into the chart) with its music. going forward the game misses the notes
 -- jumped over, going back the notes from t on come back unjudged. the score stays as it is. given `to`, only the
--- notes from t to there are on the field whichever way it goes, none is missed: a section to practise. given `from`
+-- notes from t to there are on the field whichever way it goes, none is missed: a section to practice. given `from`
 -- too, the notes start there instead of at t, for a section that comes after some music
 function phigrospp.jump(t, to, from)
   local progress = stage.progressControl

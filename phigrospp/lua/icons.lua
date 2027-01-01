@@ -115,7 +115,7 @@ local function trace(d, segments)
     cubic(x + (ax - x) * 2 / 3, y + (ay - y) * 2 / 3, ex + (ax - ex) * 2 / 3, ey + (ay - ey) * 2 / 3, ex, ey)
     qx, qy = ax, ay
   end
-  -- the svg 2 spec's endpoint to centre conversion (appendix b.2.4): the ellipse's centre and the angles it turns through
+  -- the svg 2 spec's endpoint to center conversion (appendix b.2.4): the ellipse's center and the angles it turns through
   local function arc(rx, ry, angle, large, sweep, ex, ey)
     if x == ex and y == ey then return end
     if rx == 0 or ry == 0 then return to(ex, ey) end

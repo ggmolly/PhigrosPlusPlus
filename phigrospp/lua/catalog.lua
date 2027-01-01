@@ -159,7 +159,7 @@ local function preview(parent, pos, box, path, clip)
     clip and MEDIA .. clip)
 end
 
--- a slanted button from its top left corner, white as the game's unless it's given another colour
+-- a slanted button from its top left corner, white as the game's unless it's given another color
 local function plate(parent, pos, box, label, fn, colour, ink)
   local shape = kit.bar(parent, "phigrospp-mods-button", pos, box, colour or WHITE)
   text(shape.transform, { (box[1] - box[2] * SLOPE) / 2, box[2] / 2 }, 30, label, ink or BLACK, 4, { 0.5, 0.5 }) -- MiddleCenter

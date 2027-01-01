@@ -39,7 +39,7 @@ end
 local function install()
   local request, why, box
   request = phigrospp.fetch("GET", source .. "phigrospp.bundle", nil, function(status, data)
-    if not request then return end -- cancelled
+    if not request then return end -- canceled
     local version
     if status == 200 then
       -- check refuses a bundle older than the running one: going back, the C side checks it at the reload instead

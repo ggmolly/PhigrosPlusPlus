@@ -1,10 +1,10 @@
--- the numbers of a play from its hits in judged order: { note, judgement, offset (ms), timing, t, x from 0 to 1 }
+-- the numbers of a play from its hits in judged order: { note, judgment, offset (ms), timing, t, x from 0 to 1 }
 -- offset and timing are nil unless a tap or a hold's head was hit. phigros.tools shows the same, neither changes alone
 
 local STEP = 4 -- ms in a bar of the histogram, as offsetBins of web/src/touches.ts
 local HELD = 3 -- seconds the best notes per second are held for
 local SECTION = 10 -- seconds of the worst section
-local LOST = { perfect = 0, good = 7, bad = 20, miss = 20 } -- what a judgement takes off the accuracy, in 20ths of a note
+local LOST = { perfect = 0, good = 7, bad = 20, miss = 20 } -- what a judgment takes off the accuracy, in 20ths of a note
 
 local function group() return { n = 0, lost = 0, sum = 0, timed = 0 } end
 

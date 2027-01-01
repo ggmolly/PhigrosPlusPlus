@@ -47,7 +47,7 @@ local orders = setmetatable({}, { __mode = "k" }) -- by a line's renderer, its s
 -- the extras' tracks worked out by coo: their values at `framed` (the song's time) in `out`, and in `seen`, at the
 -- same places, what was last written to Unity from them
 local stage, out, seen, framed
--- frames in a row the song's time was `last`, and the colour the game gives its lines (white, or a full combo's or an
+-- frames in a row the song's time was `last`, and the color the game gives its lines (white, or a full combo's or an
 -- all perfect's), read once a frame from one of them
 local held, last, game = 0, nil, nil
 
@@ -371,7 +371,7 @@ local function draw(line)
       d.y = own.transform.localScale.y
     end
   end
-  -- a line without a colour or look of its own keeps the game's. brushes stamp and parts of the screen are placed
+  -- a line without a color or look of its own keeps the game's. brushes stamp and parts of the screen are placed
   -- each frame, the time held or not
   d.game = not (extra.ui or extra.text or extra.texture or extra.brush or extra.color)
   d.always = extra.ui or extra.brush
@@ -392,7 +392,7 @@ hook(CS.JudgeLineControl, "Start", {
 -- the level's parts, from its song on. LevelInformation's floorPositions are where each line is
 local progress, manager, speed, information
 
--- Phira's brush stamps a disc of its radius in the line's colour, at its alpha times 2.55, each frame it's above 0,
+-- Phira's brush stamps a disc of its radius in the line's color, at its alpha times 2.55, each frame it's above 0,
 -- and a radius of 0 or below wipes them. a seek back starts over
 local function stamp(d, now, alpha, sx, sy)
   local o = d.o
@@ -419,7 +419,7 @@ local function paint(d, now, settled)
   if rescaled(o, sx, sy) then d.transform.localScale = xyz(d.x * sx, d.y * sy, 1) end
   if extra.ui then
     -- the part of the screen is scaled and turned about its points, then moved as its line is from the screen's
-    -- middle, in the line's colour
+    -- middle, in the line's color
     if not settled then
       local at, turn, grow, line = d.at, d.turn, d.grow, d.line.position
       d.angles = d.line.eulerAngles
@@ -722,7 +722,7 @@ local function floorOf(index)
   return f
 end
 
--- the game copies a hit effect from its prefab: a note with a hit tint gets it from a copy in that colour, kept
+-- the game copies a hit effect from its prefab: a note with a hit tint gets it from a copy in that color, kept
 -- behind the camera and from ending as skin.lua's are (a skin's copy is copied too)
 local copies = {}
 local function tinted(prefab, look)
@@ -746,7 +746,7 @@ local function unstretch(part, k)
 end
 
 -- a note drawn as its look and its line say, after the game placed it: `names` are what draws it. the game writes
--- the colour of a note whose time is past (it fades) every frame, and of a missed hold
+-- the color of a note whose time is past (it fades) every frame, and of a missed hold
 local function show(control, names)
   local p = partsOf(control)
   local index = p.index
@@ -803,7 +803,7 @@ local function show(control, names)
   local alpha = hidden and 0 or (look.alpha or 1) * fade
   if look.visibleTime and p.time - now > look.visibleTime then alpha = 0 end
   local c, fading = look.tint or WHITE, not (hold or extra.below) and now > p.time
-  -- the game only writes a note's colour from its time on (and in the Start of a note made this frame): before, the
+  -- the game only writes a note's color from its time on (and in the Start of a note made this frame): before, the
   -- same one isn't written again
   if now <= p.time and p.tint == c and p.alpha == alpha then return end
   if not fresh then p.tint, p.alpha = c, alpha end

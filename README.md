@@ -32,7 +32,7 @@
 - **[Fan charts](https://github.com/ggmolly/PhigrosPlusPlus/wiki/Fan-charts)** from PhiZone and Phira, downloaded and played as a chapter of the game.
 - **[Chart editor](https://github.com/ggmolly/PhigrosPlusPlus/wiki/Editor)** in the game, paired with the one on phigros.tools.
 - **[Modifiers](https://github.com/ggmolly/PhigrosPlusPlus/wiki/Modifiers)** like osu!'s, with a leaderboard of their own.
-- **[Favourites](https://github.com/ggmolly/PhigrosPlusPlus/wiki/Favourites)**, a HUD with the grade and a hit error bar, instant restart, intro skipping and faster loading.
+- **[Favorites](https://github.com/ggmolly/PhigrosPlusPlus/wiki/Favorites)**, a HUD with the grade and a hit error bar, instant restart, intro skipping and faster loading.
 - **[phigros.tools sync](https://github.com/ggmolly/PhigrosPlusPlus/wiki/phigros.tools)** of records, replays and stats to a profile, and its leaderboard in the game.
 - **[Mods](https://github.com/ggmolly/PhigrosPlusPlus/wiki/Publishing-a-mod)** installed from GitHub inside the game, and everything [updated](https://github.com/ggmolly/PhigrosPlusPlus/wiki/Updates) from there too.
 

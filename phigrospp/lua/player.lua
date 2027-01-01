@@ -1,4 +1,4 @@
--- the replay player: a seek bar and restart, -5 s, play/pause, +5 s, speed, judgement colours and next mistake buttons
+-- the replay player: a seek bar and restart, -5 s, play/pause, +5 s, speed, judgment colors and next mistake buttons
 -- over a shade at the bottom. it reads the real touches, the game only sees the recorded ones. a tap shows it, another
 -- one away from it hides it, and it hides by itself 3 s after the last touch unless paused
 
@@ -15,17 +15,17 @@ local rect, icon = kit.rect, kit.icon
 local ui -- the player of the current song, rebuilt with each song scene
 local shownUntil, dragging = 0, nil
 -- the goods (blue, like in the game), bads and misses of each replay watched and each play recorded, by path:
--- { t, judgement } marked on the seek bar where they happened. they stay for the next time
+-- { t, judgment } marked on the seek bar where they happened. they stay for the next time
 local RED = { 1, 0.36, 0.36, 1 }
 local MARK = { good = { 0.63, 0.88, 1, 1 }, bad = RED, miss = RED }
 local marks = {}
 local live -- those of the song being played, { marks =, judgements = }, until its replay has a path
 local extras = {} -- the buttons mods add after the player's own: { icon, press }
 
--- a note a replay doesn't hit perfect glows in its judgement's colour from the start, as on phigros.tools
+-- a note a replay doesn't hit perfect glows in its judgment's color from the start, as on phigros.tools
 -- (web/src/player/render.ts): judgements[path][note id] = "good", "bad" or "miss"
-local coloured = setting("Judgement colours in replays", false, { category = "Replays",
-  hint = "Notes take the colour of how they were hit" })
+local coloured = setting("Judgment colors in replays", false, { category = "Replays", was = "Judgement colours in replays",
+  hint = "Notes take the color of how they were hit" })
 local judgements = {}
 local MISSED = { 1, 0.25, 0.25 }
 local GLOWS = { good = { 0.25, 0.5, 1 }, bad = MISSED, miss = MISSED }
@@ -245,7 +245,7 @@ local function glow(renderer)
   return g
 end
 
--- a glow fades with its note, whose colour the game writes as it passes its time. a note made this frame has no
+-- a glow fades with its note, whose color the game writes as it passes its time. a note made this frame has no
 -- renderer before its Start, it glows from the next one
 local function paint(judged, on)
   if not on then

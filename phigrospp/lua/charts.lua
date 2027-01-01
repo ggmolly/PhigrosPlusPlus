@@ -686,7 +686,7 @@ hook(CS.SongSelectorItem, ".ctor", 4, {
   end,
 })
 
--- the level slider names and colours a level by its position: it gets our song's order, or the game's back
+-- the level slider names and colors a level by its position: it gets our song's order, or the game's back
 local POSITION = { EZ = 0, HD = 1, IN = 2, AT = 3, SP = 4 }
 local colors
 

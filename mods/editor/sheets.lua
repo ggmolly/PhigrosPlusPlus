@@ -57,7 +57,7 @@ local function colour(label, v)
   return hex and tonumber(hex, 16) or text == "" and -1 or v
 end
 
--- the ease of an event: the favourites first, any other by its name
+-- the ease of an event: the favorites first, any other by its name
 local function ease(v)
   local options = {}
   for _, n in ipairs(editor.QUICK_EASES) do options[#options + 1] = { Sh.easeName(n), n, now = n == v } end
@@ -71,7 +71,7 @@ local function ease(v)
 end
 
 -- tiles of fields ({ key, label, value, kind = "number", "text", "bool", "colour", "ease" or "choice" with options },
--- or { label, tap, note(), colour } running at once): the values that changed once done, by key
+-- or { label, tap, note(), color } running at once): the values that changed once done, by key
 function Sh.form(title, fields)
   local values, cells = {}, {}
   for i, f in ipairs(fields) do

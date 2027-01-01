@@ -1,8 +1,8 @@
--- provisional grade and accuracy under the score, judgement counts under COMBO, osu! style hit error bar at the bottom
+-- provisional grade and accuracy under the score, judgment counts under COMBO, osu! style hit error bar at the bottom
 
 local UE = CS.UnityEngine
 
--- same colours as phigros.tools (web/src/components/primitives.tsx)
+-- same colors as phigros.tools (web/src/components/primitives.tsx)
 local hex, colours = phigrospp.ui.colour, phigrospp.ui.colours
 
 local PHI, FC, WHITE, GREY = hex("#f5f25b"), hex("#4f8df5"), { 1, 1, 1, 1 }, hex("#a0a0a0")
@@ -85,12 +85,13 @@ end
 local PLAYING = "During a song"
 local showGrade = setting("Grade preview", true, { category = PLAYING, hint = "The grade your score is heading to" })
 local showAccuracy = setting("Accuracy", true, { category = PLAYING })
-local showCounts = setting("Judgement counts", false, { category = PLAYING, hint = "Your Perfect, your Good, then Bad and Miss together" })
+local showCounts = setting("Judgment counts", false, { category = PLAYING, was = "Judgement counts",
+  hint = "Your Perfect, your Good, then Bad and Miss together" })
 local showBar = setting("Timing bar", true, { category = PLAYING, hint = "How early or late each of your taps is" })
 local barSize = setting("Timing bar size", 1.0, { 0.5, 2, step = 0.25, unit = "x", shown = showBar, category = PLAYING })
 local hud
 local pending = {} -- the hits since the last frame, by pairs: kind, ms
-local judged = true -- a judgement since the last frame, so the accuracy and grade can change
+local judged = true -- a judgment since the last frame, so the accuracy and grade can change
 -- reused for every tick, every frame: the bridge copies their values into the game
 local tickColour, tickSize, spot = { 0, 0, 0, 0 }, { 0, 0 }, { 0, 0 }
 local Judge = CS.JudgeControl
@@ -200,7 +201,7 @@ local function updateBar(time)
     end
   end
   hud.live = live - died
-  -- frame rate independent easing towards the average
+  -- frame rate independent easing toward the average
   hud.arrowX = hud.arrowX + (hud.x(hud.average) - hud.arrowX) * (1 - math.exp(-(time - hud.lastFrame) / 160))
   hud.lastFrame = time
   local shown = math.floor(hud.arrowX * 10 + 0.5)
@@ -211,7 +212,7 @@ local function updateBar(time)
   end
 end
 
--- tags replace the text colour, so the label's fade goes into them
+-- tags replace the text color, so the label's fade goes into them
 local function tag(colour, alpha, value)
   return ("<color=#%02X%02X%02X%02X>%s</color>"):format((colour[1] * 255 + 0.5) // 1, (colour[2] * 255 + 0.5) // 1,
     (colour[3] * 255 + 0.5) // 1, alpha, value)
@@ -259,7 +260,7 @@ local function refresh(self)
   if moved then
     hud.right = hud.acc and hud.scoreRight - hud.acc.preferredWidth - hud.infoSize * 0.35 or hud.scoreRight
   end
-  -- a tag, so a white grade keeps the score's colour, which a chart may change
+  -- a tag, so a white grade keeps the score's color, which a chart may change
   local colour = rank == "φ" and PHI or fc and FC
   local y = hud.infoY + (rank == "φ" and hud.infoSize * LAYOUT.phiLift or 0)
   if renamed or colour ~= hud.colour then

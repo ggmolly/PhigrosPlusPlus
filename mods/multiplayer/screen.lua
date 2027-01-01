@@ -350,7 +350,7 @@ return function(mp, room)
         return text(root, { cx + wide / 2, H / 2 + 40 }, 38, "Add the chart everyone plays", DIM, 4, { 0.5, 0.5 })
       end
       local s = song(chart.id)
-      local pos, size = { cx + 40, H - 140 }, { wide - 40, tall } -- its bottom leans towards the players
+      local pos, size = { cx + 40, H - 140 }, { wide - 40, tall } -- its bottom leans toward the players
       if s then kit.cover(root, "phigrospp-room-cover", pos, size, chart.id, "", true)
       else kit.bar(root, "phigrospp-room-cover", pos, size, FAINT) end -- this game doesn't have it
       if mine(chart) and not r.playing then

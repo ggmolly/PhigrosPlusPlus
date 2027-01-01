@@ -227,7 +227,7 @@ fn place(canvas: []const u8, width: u32, height: u32, k: u32, atlas: []u8, acros
             continue;
         }
         for (0..cw) |x| {
-            // colours weighted by their alpha, so transparent pixels don't darken an edge
+            // colors weighted by their alpha, so transparent pixels don't darken an edge
             var sum = [4]u32{ 0, 0, 0, 0 };
             var n: u32 = 0;
             var sy = y * k;

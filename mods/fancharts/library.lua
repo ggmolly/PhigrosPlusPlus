@@ -95,7 +95,7 @@ function L.download(e, done)
     local ok, files = pcall(build, source, e, bodies)
     if job.cancelled then return end
     if not ok then return done("This chart can't be converted: " .. files) end
-    -- the folder is only made here, in one go: a job cancelled earlier may still end while another downloads it
+    -- the folder is only made here, in one go: a job canceled earlier may still end while another downloads it
     if IO.Directory.Exists(part) then IO.Directory.Delete(part, true) end
     for name, data in pairs(files) do
       IO.Directory.CreateDirectory((part .. name):match("^(.*)/"))

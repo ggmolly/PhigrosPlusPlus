@@ -38,7 +38,7 @@ local function windowOf(desk, tag)
   end
 end
 
--- what the panel shows, top to bottom: texts { text, size, colour }, windows to pick { window }, a bar { bar } and
+-- what the panel shows, top to bottom: texts { text, size, color }, windows to pick { window }, a bar { bar } and
 -- buttons { button, fn }
 local function contents(link)
   local s, items = link.state(), {}

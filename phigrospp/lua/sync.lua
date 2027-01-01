@@ -156,7 +156,7 @@ local forceSync, signIn -- sends everything and signs in, defined with their but
 
 -- signing up: a player who already has a profile is sent to sign in instead (many made a second one), a guest
 -- chooses a name, then a new key's words come, and only once the player saved them is it
--- registered under the game's name and written to the device. cancelling drops it. a refused sign up keeps it in
+-- registered under the game's name and written to the device. canceling drops it. a refused sign up keeps it in
 -- memory, so a retry shows the same words, and a refused name asks for another
 local function join()
   local first = not profile

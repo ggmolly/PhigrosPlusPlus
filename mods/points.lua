@@ -18,7 +18,7 @@ local clips -- made once they're first needed
 
 local had -- { points =, rank = } as last heard, nil until the server said
 local gained -- the rise heard and not shown yet
--- the result screen's chip while it counts: { label =, ink = its own colour, from = the rise, at = when it started,
+-- the result screen's chip while it counts: { label =, ink = its own color, from = the rise, at = when it started,
 -- sound = its AudioSource, ticked = the number and time of the last tick, landed = once the chime played }
 local shown
 local frame, line -- the settings' profile and the line added under its RKS

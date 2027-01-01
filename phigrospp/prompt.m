@@ -120,7 +120,7 @@ static UIBezierPath *slanted(CGSize size, CGFloat lean) {
   }
   if (cells.count) y += GAP * u;
   for (NSInteger i = 0; i < (NSInteger)cells.count; i++) {
-    // the font has no bold, a stroke of its colour thickens it as unity does
+    // the font has no bold, a stroke of its color thickens it as unity does
     cells[i].attributedText = [[NSAttributedString alloc] initWithString:cells[i].text
         attributes:@{ NSFontAttributeName : font(44), NSStrokeWidthAttributeName : @-4, NSForegroundColorAttributeName : UIColor.whiteColor }];
     cells[i].textAlignment = columns == 1 ? NSTextAlignmentCenter : NSTextAlignmentLeft;

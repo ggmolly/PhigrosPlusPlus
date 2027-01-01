@@ -10,7 +10,7 @@ local TPB, secOf, tickOf = editor.TPB, editor.secOf, editor.tickOf
 -- what layer 0 shows: the layered tracks and those of one layer that have a way to be edited here
 local FIRST = { "x", "y", "rotate", "alpha", "speed", "scaleX", "scaleY", "color", "text" }
 local NAMES = { x = "X", y = "Y", rotate = "Angle", alpha = "Opacity", speed = "Speed", scaleX = "Scale X",
-  scaleY = "Scale Y", color = "Colour", text = "Text" }
+  scaleY = "Scale Y", color = "Color", text = "Text" }
 local COLOURS = { x = { 0.94, 0.42, 0.42, 1 }, y = { 0.42, 0.85, 0.52, 1 }, rotate = { 0.98, 0.78, 0.33, 1 },
   alpha = { 0.85, 0.85, 0.85, 1 }, speed = { 0.45, 0.65, 0.98, 1 }, scaleX = { 0.82, 0.5, 0.95, 1 },
   scaleY = { 0.62, 0.45, 0.9, 1 }, color = { 1, 0.55, 0.8, 1 }, text = { 0.4, 0.9, 0.9, 1 } }

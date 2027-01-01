@@ -62,7 +62,7 @@ end
 
 local function failed(title, message) ui.confirm({ title = title, message = message, yes = "OK", no = false }) end
 
--- the user logged in, nil when it failed or the player cancelled, from a coroutine
+-- the user logged in, nil when it failed or the player canceled, from a coroutine
 return function()
   if CS.TapSDKWrapper.LoggedIn then return CS.TapSDKWrapper.User end
   local code = ask("Post", CODE)

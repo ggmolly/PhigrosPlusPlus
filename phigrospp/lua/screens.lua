@@ -216,7 +216,7 @@ local MONTH, NAMES, CELL, APART = 64, 36, 64, 48 -- a calendar's heights, and th
 local CLEAR, CLOSED = { 0, 0, 0, 0 }, { 1, 1, 1, 0.2 }
 
 -- count labels to tap in rows of columns, from their top left corner, pos. returns what draws them: picked is the one
--- lit, look(i) gives a label, whether it can be picked and its colour
+-- lit, look(i) gives a label, whether it can be picked and its color
 local function board(parent, name, font, pos, size, columns, count, pick)
   local lit, lean = kit.bar(parent, name .. "-lit", pos, { size[1], CELL }, WHITE), CELL * CS.SettingItemsManager.InverseSlope
   local labels = {}
@@ -312,7 +312,7 @@ function kit.moment(parent, name, font, pos, width, options)
   function pick(time)
     time = math.max(soonest, time)
     picked = os.date("*t", time)
-    chosen.text = os.date("%a %d %b, %H:%M", time)
+    chosen.text = os.date("%a %b %d, %H:%M", time)
     drawMonth()
     drawHours(picked.hour + 1, function(i) return ("%02d"):format(i - 1), ofDay(i - 1, 45) >= soonest end)
     drawMinutes(picked.min // 15 + 1, function(i)
@@ -814,7 +814,7 @@ function kit.view(name)
     end
   end
 
-  -- a button, lit in a colour when given one. without fn it's only a label
+  -- a button, lit in a color when given one. without fn it's only a label
   function V.action(parent, pos, size, label, fn, lit)
     local shape = V.plate(parent, pos, { size, 76 }, lit or FAINT, 32, label, lit and DARK or fn and WHITE or DIM)
     if fn then V.tappable(shape, fn) end

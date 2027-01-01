@@ -1,5 +1,5 @@
--- favourite songs, one star per song whatever its level: a star over the corner of the song list's cover stars the
--- selected song, Favourites in the song list's bar slides in a page of them to play one. fan charts are starred too.
+-- favorite songs, one star per song whatever its level: a star over the corner of the song list's cover stars the
+-- selected song, Favorites in the song list's bar slides in a page of them to play one. fan charts are starred too.
 -- they belong to the phigros.tools profile (its server/favourites.ts says how): kept in phigros++/favourites, what
 -- changed while the site couldn't be reached waits in phigros++/favourites-pending and goes once it can
 
@@ -9,7 +9,7 @@ local LIST, PENDING = phigrospp.root .. "/favourites", phigrospp.root .. "/favou
 local MAX_CHANGES = 200 -- what the server takes at once
 local LEVELS = { "EZ", "HD", "IN", "AT", "SP" }
 local SLOTS = { "EZ", "HD", "IN", "AT" } -- the level bar's buttons, which a song's levels take in their order
-local PLACE = { EZ = 0, HD = 1, IN = 2, AT = 3 } -- a level's colour among the level slider's, which has none for SP
+local PLACE = { EZ = 0, HD = 1, IN = 2, AT = 3 } -- a level's color among the level slider's, which has none for SP
 -- the step between the buttons of the record panel's level bar as the song list sets it, for 1 to 4 levels
 local STEP = { 200, 150, 115, 100 }
 local CHIP = { 112, 72 } -- the star's slanted chip, over the cover's top right corner
@@ -66,7 +66,7 @@ local function sync()
   phigrospp.signed(method, "/api/favourites", table.concat(pending, "\n", 1, sent), function(status, body)
     sending = false
     if status ~= 200 and status ~= 400 then
-      return print(("favourites: %d changes wait, server answered %d"):format(#pending, status))
+      return print(("favorites: %d changes wait, server answered %d"):format(#pending, status))
     end
     pending = table.pack(table.unpack(pending, sent + 1))
     pending.n = nil
@@ -75,7 +75,7 @@ local function sync()
       for i, id in ipairs(phigrospp.json.decode(body)) do list[i] = gameId(id) end
       for _, change in ipairs(pending) do apply(change) end
     else
-      print(("favourites: %d changes refused, %s"):format(sent, body))
+      print(("favorites: %d changes refused, %s"):format(sent, body))
     end
     save()
     if #pending > 0 then sync() end
@@ -88,7 +88,7 @@ local function toggle(id)
   pending[#pending + 1] = change
   save()
   sync()
-  toast(("%s %s favourites"):format(song(id).name, change:sub(1, 1) == "+" and "added to" or "removed from"),
+  toast(("%s %s favorites"):format(song(id).name, change:sub(1, 1) == "+" and "added to" or "removed from"),
     { icon = "star" })
 end
 
@@ -178,7 +178,7 @@ local function open()
   for _, id in ipairs(list) do
     if song(id) then shown[#shown + 1] = song(id) end
   end
-  if #shown == 0 then return toast("No favourites yet: the star on a song's cover adds it", { icon = "star" }) end
+  if #shown == 0 then return toast("No favorites yet: the star on a song's cover adds it", { icon = "star" }) end
   for _, r in ipairs(records()) do best[r.id .. r.difficulty] = r end
   sync()
   local page = ui.page()
@@ -284,7 +284,7 @@ on("scene", function(name)
   if name ~= "SongSelector" then return end
   selector = UE.Object.FindObjectOfType(CS.SongSelector)
   -- the bar has room for one button, PhiZone's chapter has its Search there
-  if CS.GameInformation.nowChapterCode ~= "FanCharts" then ui.barButton("star", "Favourites", open) end
+  if CS.GameInformation.nowChapterCode ~= "FanCharts" then ui.barButton("star", "Favorites", open) end
   sync()
 end)
 sync()

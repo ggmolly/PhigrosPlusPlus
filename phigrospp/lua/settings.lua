@@ -3,6 +3,7 @@
 -- range or a choice with a list, its value saved in settings.lua under its mod's name and label. options.tab is the tab
 -- of a row, options.category the header it goes under, options.hint a line under its label, options.shown shows it only
 -- while shown() is true, as tab(name, shown) does for a tab. tab(name, shown, draw) is a tab drawing its page itself.
+-- options.was is the label a renamed setting had, whose value it takes
 -- a tab named like one of the game's own pages (PAGES) puts its rows into that page
 
 local UE = CS.UnityEngine
@@ -136,7 +137,9 @@ function setting(label, default, options)
   local at = name and phigrospp.root .. "/mods/" .. name
   local other = name and (phigrospp.bundle["mods/" .. name .. ".lua"] or phigrospp.bundle["mods/" .. name .. "/init.lua"]
     or CS.System.IO.File.Exists(at .. ".lua") or CS.System.IO.Directory.Exists(at))
-  for _, old in ipairs(label:find("/", 1, true) and {} or { label, name and not other and name .. "/" .. label or nil }) do
+  local olds = label:find("/", 1, true) and {} or { label, name and not other and name .. "/" .. label or nil }
+  if options.was then table.insert(olds, 1, key:sub(1, -#label - 1) .. options.was) end
+  for _, old in ipairs(olds) do
     if values[key] == nil and values[old] ~= nil then
       values[key], values[old] = values[old], nil
       saveSoon()
@@ -175,7 +178,7 @@ function progress(fn, options) register(fn, options or {}, { type = "progress" }
 function row(height, draw, options) register(draw, options or {}, { type = "row", height = height }) end
 
 -- draw(view, font) fills the tab's page in place of rows, each time the settings screen is built: view is a
--- RectTransform as high as the game's list and centred on the screen, font the game's
+-- RectTransform as high as the game's list and centered on the screen, font the game's
 function tab(name, shown, draw)
   local t = newTab(name)
   t.shown, t.draw = callable(shown, "shown"), callable(draw, "draw")
@@ -685,7 +688,7 @@ local function addTab(screen, name, index)
     UE.Object.DestroyImmediate(view:GetComponent(CS.SettingFrameScrollControl))
     UE.Object.DestroyImmediate(view:GetComponent(UE.UI.ScrollRect))
     -- what holds the pages sits right of the screen's middle, clear of the back button. what's drawn gets an area as
-    -- high as the game's list but centred on the screen, like the panel behind the pages: it grows left by how much
+    -- high as the game's list but centered on the screen, like the panel behind the pages: it grows left by how much
     -- further that holder is from the left edge than from the right one. drawn a frame later: a screen that just
     -- started has no sizes yet
     added.drawn[#added.drawn + 1] = function()

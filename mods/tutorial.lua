@@ -1,4 +1,4 @@
--- until a song is finished the game starts on the tutorial and greys back and retry in pause menus: both work again.
+-- until a song is finished the game starts on the tutorial and grays back and retry in pause menus: both work again.
 -- back from the tutorial ends it as finishing it does, so the game starts on the chapters from then on
 
 local UE = CS.UnityEngine

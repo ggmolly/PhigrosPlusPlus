@@ -11,7 +11,7 @@ local function schedule(delay, fn, period)
   return function() timer.cancelled = true end
 end
 
--- both return a function cancelling the timer
+-- both return a function canceling the timer
 function after(seconds, fn) return schedule(seconds, fn) end
 
 function every(seconds, fn) return schedule(seconds, fn, seconds) end
@@ -225,7 +225,7 @@ function image(path)
 end
 
 -- a white n by n sprite drawn from shape(x, y), the signed distance in pixels from the pixel to the shape's edge
--- (negative inside) with the centre at 0, 0. it's tinted by the Image showing it
+-- (negative inside) with the center at 0, 0. it's tinted by the Image showing it
 function phigrospp.sprite(n, shape, border)
   local pixels, c = {}, (n - 1) / 2
   for y = 0, n - 1 do
@@ -250,7 +250,7 @@ local asked = {} -- the options of the dialogs asked for outside of a coroutine,
 local MENUS = { ChapterSelector = true, SongSelector = true }
 
 -- a tile of a dialog's grid: a slanted plate to tap, an icon over a label and a note. returns what repaints it, lit in
--- its colour while cell.on() says so. without an icon, the label (and its note) is centered and takes the colour
+-- its color while cell.on() says so. without an icon, the label (and its note) is centered and takes the color
 local function tile(parent, font, cell, pos, size)
   local ui, lean = phigrospp.ui, size[2] * CS.SettingItemsManager.InverseSlope
   local plate = ui.bar(parent, "phigrospp-dialog-tile", { pos[1] + lean / 2, pos[2] + size[2] }, size, { 1, 1, 1, 1 })
@@ -413,7 +413,7 @@ local function slidePanel(p)
   return true
 end
 
--- the rows slide sideways as they scroll, along the slant, like the game's lists. they're centred on the middle of the
+-- the rows slide sideways as they scroll, along the slant, like the game's lists. they're centered on the middle of the
 -- list: rows above it lean right and below it left
 local function scrollList(l)
   -- what's written only changes with the view's size and the content's height and scroll
@@ -499,7 +499,7 @@ phigrospp.ui = {
     HD = { 0.23, 0.47, 0.75, 1 }, IN = { 0.77, 0.23, 0.2, 1 }, AT = { 0.38, 0.38, 0.44, 1 },
     SP = { 0.45, 0.45, 0.45, 1 }, perfect = { 1, 0.925, 0.627, 1 }, good = { 0.635, 0.933, 1, 1 },
     bad = { 0.886, 0.412, 0.427, 1 } },
-  -- "#rrggbb" or "#rrggbbaa" as a colour
+  -- "#rrggbb" or "#rrggbbaa" as a color
   colour = function(hex)
     local colour = { 0, 0, 0, 1 }
     for i = 2, #hex, 2 do colour[i // 2] = tonumber(hex:sub(i, i + 1), 16) / 255 end
@@ -853,7 +853,7 @@ phigrospp.ui = {
     local function choice(name, label, answer)
       local t = phigrospp.find(panel, "Operations/" .. name)
       local text = phigrospp.find(t, "Text"):GetComponent(UE.UI.Text)
-      text.text, text.color = label, { 1, 1, 1, 1 } -- the popup greys its yes until its own checks pass
+      text.text, text.color = label, { 1, 1, 1, 1 } -- the popup grays its yes until its own checks pass
       local button = t:GetComponent(UE.UI.Button)
       button.onClick, button.interactable = UE.UI.Button.ButtonClickedEvent(), true -- the popup can start it disabled
       phigrospp.click(button, function() answered(answer) end, answer and "tap" or "back")
@@ -931,7 +931,7 @@ local function stack(side, u)
   end
 end
 
--- a line of text over the song on a side ("left" or "right"): say(text, colour) shows it, say() clears it
+-- a line of text over the song on a side ("left" or "right"): say(text, color) shows it, say() clears it
 function phigrospp.ui.hud(side)
   local ui, line = phigrospp.ui, {}
   table.insert(LINES[side], line)
