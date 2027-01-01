@@ -25,6 +25,13 @@ function phigrospp.feature() return false end
 -- other apps can't be opened by name on ios
 function phigrospp.launch() return false end
 
+-- an app can't open itself again on ios: the game starts over from its title screen, as it does after loading a save of
+-- TapTap's cloud
+function phigrospp.reboot()
+  CS.GameInformation.DestroyMainForRestart()
+  UE.SceneManagement.SceneManager.LoadScene("BootScene")
+end
+
 -- on("link") hears of a link as on android, once engine.lua gave every(). an app patched before links has no opened()
 if phigrospp.opened then
   on("load", function()

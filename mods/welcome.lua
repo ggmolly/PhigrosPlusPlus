@@ -10,12 +10,6 @@ local GAME = "/data/data/com.PigeonGames.Phigros/shared_prefs/com.PigeonGames.Ph
 -- on a jailbroken ios device, where the installer's tweak found the save of Phigros
 local TWEAK = os.getenv("PHIGROSPP_GAME_SAVE")
 
--- the game starts over with the save it now has, as it does after loading one of TapTap's cloud
-local function again()
-  CS.GameInformation.DestroyMainForRestart()
-  UE.SceneManagement.SceneManager.LoadScene("BootScene")
-end
-
 -- unity encodes the names and texts of its android prefs as in urls
 local function decoded(text) return (text:gsub("%%(%x%x)", phigrospp.unhex)) end
 
@@ -25,7 +19,7 @@ local function copy()
           .. "title screen. Phigros itself is left as it is." }) then return end
   if TWEAK then
     phigrospp.write(phigrospp.private() .. "/bring-save", "") -- the tweak copies the save when it sees this file
-    return after(1, again)
+    return after(1, phigrospp.reboot)
   end
   local file = io.popen(("su -c 'cat %s'"):format(GAME))
   local save = file:read("a")
@@ -39,7 +33,7 @@ local function copy()
   for name, text in save:gmatch('<string name="(.-)">(.-)</string>') do prefs.SetString(decoded(name), decoded(text)) end
   for name, number in save:gmatch('<int name="(.-)" value="(.-)"') do prefs.SetInt(decoded(name), tonumber(number)) end
   prefs.Save()
-  again()
+  phigrospp.reboot()
 end
 
 local frame -- the Profile page's, once it was opened

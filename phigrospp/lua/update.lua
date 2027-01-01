@@ -248,6 +248,8 @@ link("What's new", function()
   toast("The release notes can't be loaded")
 end, { category = "Updates" })
 
+if not IOS then link("Restart the game", phigrospp.reboot, { category = "Updates" }) end
+
 on("setting", function(_, _, key)
   if key ~= "core/Updates channel" then return end
   if dismiss then dismiss() end

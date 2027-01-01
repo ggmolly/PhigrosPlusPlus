@@ -49,13 +49,17 @@ function phigrospp.feature(name)
   return call(packages, "hasSystemFeature", "(Ljava/lang/String;)Z", { jstring(name) }, "Boolean")
 end
 
--- opens an installed app, false when there's none or android hides it from this one (it shows an app the one that
--- installed it). extras are strings put in its intent
-function phigrospp.launch(package, extras)
+-- the intent opening an installed app, a null object (0) when there's none or android hides it from this one (it shows
+-- an app the one that installed it)
+local function opener(package)
   local packages = call(activity(), "getPackageManager", "()Landroid/content/pm/PackageManager;")
-  local intent = call(packages, "getLaunchIntentForPackage", "(Ljava/lang/String;)Landroid/content/Intent;",
-    { jstring(package) })
-  if intent == 0 then return false end -- a null object
+  return call(packages, "getLaunchIntentForPackage", "(Ljava/lang/String;)Landroid/content/Intent;", { package })
+end
+
+-- opens an installed app, false when there's none to see. extras are strings put in its intent
+function phigrospp.launch(package, extras)
+  local intent = opener(jstring(package))
+  if intent == 0 then return false end
   for key, value in pairs(extras or {}) do
     call(intent, "putExtra", "(Ljava/lang/String;Ljava/lang/String;)Landroid/content/Intent;",
       { jstring(key), jstring(value) })
@@ -64,6 +68,24 @@ function phigrospp.launch(package, extras)
   call(intent, "addFlags", "(I)Landroid/content/Intent;", { { i = 0x04000000 } })
   call(activity(), "startActivity", "(Landroid/content/Intent;)V", { { l = intent } }, "Void")
   return true
+end
+
+-- the app closes and opens again. going back to the title screen instead (ios.lua) can freeze unity: it waits there for
+-- all that's loading, while what the screen left had loaded is still being freed
+function phigrospp.reboot()
+  local package = call(activity(), "getPackageName", "()Ljava/lang/String;")
+  -- android writes the save later, on another thread: commit() waits until all of it is on the disk
+  UE.PlayerPrefs.Save()
+  local save = call(activity(), "getSharedPreferences", "(Ljava/lang/String;I)Landroid/content/SharedPreferences;",
+    { jstring(JNI.GetStringUTFChars(package) .. ".v2.playerprefs"), { i = 0 } })
+  call(call(save, "edit", "()Landroid/content/SharedPreferences$Editor;"), "commit", "()Z", nil, "Boolean")
+  local intent = opener({ l = package })
+  -- FLAG_ACTIVITY_NEW_TASK | FLAG_ACTIVITY_CLEAR_TASK: nothing of this process stays open
+  call(intent, "addFlags", "(I)Landroid/content/Intent;", { { i = 0x10008000 } })
+  call(activity(), "startActivity", "(Landroid/content/Intent;)V", { { l = intent } }, "Void")
+  local Process = JNI.FindClass("android/os/Process")
+  local pid = JNI.CallStaticIntMethod(Process, JNI.GetStaticMethodID(Process, "myPid", "()I"), {})
+  JNI.CallStaticVoidMethod(Process, JNI.GetStaticMethodID(Process, "killProcess", "(I)V"), { { i = pid } })
 end
 
 -- the highest rate picked in android's settings, 0 when there's none. newer androids (pixels) write infinity for the
@@ -203,10 +225,8 @@ do
   JNI.PushLocalFrame(8)
   local app = call(activity(), "getApplicationInfo", "()Landroid/content/pm/ApplicationInfo;")
   local libs = JNI.GetStringField(app, JNI.GetFieldID(JNI.GetObjectClass(app), "nativeLibraryDir", "Ljava/lang/String;"))
-  local packages = call(activity(), "getPackageManager", "()Landroid/content/pm/PackageManager;")
-  local discordApp = call(packages, "getLaunchIntentForPackage", "(Ljava/lang/String;)Landroid/content/Intent;",
-    { jstring("com.discord") })
-  phigrospp.presenceAvailable = discordApp ~= 0 and CS.System.IO.File.Exists(libs .. "/libdiscord_partner_sdk.so")
+  phigrospp.presenceAvailable = opener(jstring("com.discord")) ~= 0
+    and CS.System.IO.File.Exists(libs .. "/libdiscord_partner_sdk.so")
   JNI.PopLocalFrame(0)
 end
 
