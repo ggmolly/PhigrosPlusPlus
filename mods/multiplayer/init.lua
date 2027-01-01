@@ -32,6 +32,7 @@ local ERRORS = {
   rooms = { "No room is free", "Too many rooms are open on phigros.tools, try again later." },
   queue = { "The queue is full", "A room queues 20 charts, 3 of them from each player." },
   elsewhere = { "You joined from another device", "This one left the room." },
+  held = { "This match was put off", "Its tournament's page says when it opens again." },
 }
 
 local scores = setting("Show the room's scores while playing", true, { category = "During a song" })
@@ -253,11 +254,7 @@ function heard.start(m)
 end
 
 function heard.chat(m)
-  local name = m.player
-  for _, p in ipairs(mp.room.players) do
-    if p.player.id == m.player then name = p.player.name end
-  end
-  mp.chat[#mp.chat + 1] = { name = name, text = m.text }
+  mp.chat[#mp.chat + 1] = { name = m.name, text = m.text }
   if #mp.chat > KEPT then table.remove(mp.chat, 1) end
   screen.refresh()
 end

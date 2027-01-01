@@ -441,7 +441,8 @@ return function(mp, room)
   local function drawCount(r, count)
     part("top", tostring(count), function(root)
       local s = song(r.chart.id)
-      text(root, { V.width / 2, H / 2 + 40 }, 220, tostring(count), WHITE, 4, { 0.5, 0.5 })
+      local number = text(root, { V.width / 2, H / 2 + 40 }, 220, tostring(count), WHITE, 4, { 0.5, 0.5 })
+      kit.animate(number, { from = { scale = 1.6, alpha = 0 } })
       text(root, { V.width / 2, H / 2 - 130 }, 44, s and s.name or r.chart.song, DIM, 4, { 0.5, 0.5 })
     end)
   end
@@ -459,7 +460,8 @@ return function(mp, room)
     local r, shown = mp.room, room.shown()
     if r and listing then closeList() end
     local count = room.counting()
-    local inside = count and "count" or mp.waiting and "waiting" or r and r.duel and "duel" or "room"
+    local cover = shown and r and r.duel and not mp.picking and match.cover(r)
+    local inside = count and "count" or mp.waiting and "waiting" or cover or r and r.duel and "duel" or "room"
     local view = shown and (r and not mp.picking and inside or listing and "list") or nil
     -- the song list reads the touches itself: it's turned off under the screen once it filled in and the game's
     -- loading screen, which waits for it, is gone, unless a page or a dialog did already
@@ -485,10 +487,11 @@ return function(mp, room)
       return
     end
     if (view == "room" or view == "duel") and V.shown() ~= view then room.check() end
-    V.show(view)
+    V.show(view, view ~= "list" and V.shown() ~= "list")
     if view == "list" then drawList()
     elseif view == "waiting" then drawWaiting(mp.waiting)
     elseif view == "count" then drawCount(r, count)
+    elseif view == cover then match.stage(r)
     else drawRoom(r) end
   end
   room.refresh = S.refresh

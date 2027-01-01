@@ -10,6 +10,7 @@ local BUTTON, GAP = 210, 16 -- as the room's own buttons
 local TOP = 826 -- of what's under the column's title
 local CARD, ROUND = 84, 54 -- how high their rows are, 8 apart
 local HURRY = 5 -- seconds left that show in red
+local HELD = 3 -- seconds the cards stay once the last one was taken
 
 local D = {}
 
@@ -78,6 +79,9 @@ function D.screen(mp, room, V)
   local text, plate, action, part = V.text, V.plate, V.action, V.part
   local picked -- the card tapped, by its entry
   local clock, shown -- the text of the time left, and what it says
+  -- what the column last showed of a match, to only move what changed: { match = its first card's entry, states = each
+  -- card's by its entry, totals = each player's, round =, choosing =, held = until when its cards stay }
+  local was = {}
 
   local function named(d, id)
     for _, p in ipairs(d.players) do
@@ -177,6 +181,8 @@ function D.screen(mp, room, V)
     end
   end
 
+  local stage = require("stage")(mp, V, { over = function() room.refresh() end, how = how, cardOf = cardOf })
+
   local TAGS = { pick = "Picked by %s", ban = "Banned by %s", decider = "Decider" }
 
   local function drawCards(root, d, cx, wide)
@@ -188,13 +194,27 @@ function D.screen(mp, room, V)
       local t = shape.transform
       kit.cover(t, "phigrospp-duel-cover", { 8, CARD - 4 }, { 135, CARD - 8 }, card.id, card.level)
       level(t, { 158, 38 }, { 108, 30 }, card)
-      if card.state == "ban" then kit.bar(t, "phigrospp-duel-banned", { 0, CARD }, { wide, CARD }, { 0, 0, 0, 0.55 }) end
+      local before = was.states[card.entry]
+      local taking = before == "open" and card.state ~= "open"
+      local late = card.state == "decider" and 0.6 or 0 -- it's told after the last ban
+      was.states[card.entry] = card.state
+      if not before then
+        kit.animate(shape, { from = { x = 160, alpha = 0 }, delay = i * 0.07 })
+      elseif taking then
+        kit.animate(shape, { from = { scale = 1.06 }, delay = late })
+        after(late, function() kit.sound("tick") end)
+      end
+      if card.state == "ban" then
+        local dark = kit.bar(t, "phigrospp-duel-banned", { 0, CARD }, { wide, CARD }, { 0, 0, 0, 0.55 })
+        if taking then kit.animate(dark, { from = { alpha = 0 } }) end
+      end
       local taken = 200
       if card.state ~= "open" then
         local tag = TAGS[card.state]:format(card.by and named(d, card.by))
         local said = text(t, { wide - 32, card.random and 56 or CARD / 2 }, 26, tag,
           card.state == "ban" and RED or card.state == "decider" and GOLD or WHITE, 5, { 1, 0.5 }, 280) -- MiddleRight
         taken = 220 + said.preferredWidth
+        if taking then kit.animate(said, { from = { x = 80, alpha = 0 }, delay = late }) end
         if card.random then text(t, { wide - 40, 26 }, 22, "at random", DIM, 5, { 1, 0.5 }) end
       elseif step.by == mp.me.id then
         V.tappable(shape, function()
@@ -207,6 +227,8 @@ function D.screen(mp, room, V)
   end
 
   local function drawSong(root, d, cx, wide)
+    if was.round ~= d.round then kit.animate(root, { from = { x = 120, alpha = 0 } }) end
+    was.round = d.round
     local card, s = cardOf(d, d.rounds[d.round + 1].entry)
     local tall = math.min(400, math.floor(wide * 0.527)) -- as wide for its height as the game's covers
     kit.cover(root, "phigrospp-duel-cover", { cx, TOP }, { wide, tall }, card.id, card.level, true)
@@ -218,7 +240,11 @@ function D.screen(mp, room, V)
     for i, p in ipairs(d.players) do
       local t = kit.bar(root, "phigrospp-duel-total", { cx + (i - 1) * (half + GAP), y - 124 }, { half, 88 }, FAINT).transform
       text(t, { 26, 64 }, 24, p.name, DIM, 3, nil, half - 60)
-      text(t, { 20, 28 }, 32, ("%.2f%%"):format(d.totals[p.id]), WHITE, 3)
+      local to = d.totals[p.id]
+      local from = was.totals[p.id] or to
+      was.totals[p.id] = to
+      local total = text(t, { 20, 28 }, 32, ("%.2f%%"):format(from), WHITE, 3)
+      if from ~= to then stage.count(total, from, to, 0.3, 1) end
     end
   end
 
@@ -260,11 +286,19 @@ function D.screen(mp, room, V)
     if range then room.send({ t = "duel", range = range, songs = count }) end
   end
 
-  local S = {}
+  local S = { cover = stage.cover, stage = stage.draw }
 
   function S.draw(r, cx, wide)
     local d, me = r.duel, room.seat(r, mp.me.id)
     local waiting = d.phase == "waiting"
+    local first = d.cards[1] and d.cards[1].entry
+    if was.match ~= first then was = { match = first, states = {}, totals = {} } end
+    if was.choosing and d.phase == "ready" then
+      was.held = now() + HELD
+      after(HELD, function() room.refresh() end)
+    end
+    was.choosing = d.phase == "choosing"
+    local cards = was.choosing or d.phase == "ready" and was.held and now() < was.held
     local step = d.phase == "choosing" and d.steps[d.turn + 1]
     if picked and not (step and step.by == mp.me.id and cardOf(d, picked) and cardOf(d, picked).state == "open") then
       picked = nil
@@ -272,17 +306,18 @@ function D.screen(mp, room, V)
 
     local head, under = title(r, d)
     part("duel-title", ("%s\n%s\n%s"):format(head, under, d.left ~= nil), function(root)
-      local box = wide - (d.left and 150 or 0)
-      text(root, { cx, 918 }, 44, head, WHITE, 3, nil, box)
-      text(root, { cx, 866 }, 28, under, DIM, 3, nil, box)
+      local box, words = wide - (d.left and 150 or 0), kit.group(root, "phigrospp-duel-words")
+      text(words, { cx, 918 }, 44, head, WHITE, 3, nil, box)
+      text(words, { cx, 866 }, 28, under, DIM, 3, nil, box)
+      kit.animate(words, { from = { x = 40, alpha = 0 }, seconds = 0.3 })
       clock = d.left and text(root, { cx + wide, 900 }, 64, "", WHITE, 5, { 1, 0.5 }) -- MiddleRight
       shown = nil
     end)
     tick()
 
-    local keys = { d.phase, d.turn, d.round, tostring(picked), #d.cards, d.cards[1] and d.cards[1].entry or 0, #d.rounds }
+    local keys = { tostring(cards), d.phase, d.turn, d.round, tostring(picked), #d.cards, first or 0, #d.rounds }
     part("duel-body", table.concat(keys, " ") .. tostring(d.winner), function(root)
-      if d.phase == "choosing" then return drawCards(root, d, cx, wide) end
+      if cards then return drawCards(root, d, cx, wide) end
       if not waiting then return drawSong(root, d, cx, wide) end
       if d.winner then drawResult(root, d, cx, wide) end
     end)
