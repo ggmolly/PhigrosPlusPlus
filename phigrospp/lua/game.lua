@@ -69,7 +69,8 @@ function phigrospp.unlocked(id, difficulty)
   -- what the song list asks: -1 is unlocked, and its charts are the levels it lists, without Legacy
   local _, kind, charts = GI:CheckSongUnlock(id, 0, nil, false, nil)
   for i = 0, #charts - 1 do
-    if levels[i] == difficulty then return kind == -1 and charts[i] end
+    -- the game locks a level of constant 0, as the SP ones: a custom song's levels are only locked by its price
+    if levels[i] == difficulty then return kind == -1 and (charts[i] or phigrospp.charts.custom(id)) end
   end
   return false
 end
