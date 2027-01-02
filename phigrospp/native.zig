@@ -62,9 +62,9 @@ fn l_handle(L: ?*State) callconv(.c) c_int {
     return 0;
 }
 
-/// phigrospp.native, on the table at the top of the stack
+/// phigrospp.bridge, on the table at the top of the stack
 pub fn open(L: ?*State) void {
-    api.table(L, "native");
+    api.table(L, "bridge");
     api.set(L, "call", l_call);
     api.set(L, "read", l_read);
     api.set(L, "address", l_address);

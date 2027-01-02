@@ -176,7 +176,7 @@ local function offered(line)
     if platform == phigrospp.platform then newest, runs = listed, runs or listed == phigrospp.game end
   end
   -- the release runs on the patch of phigrospp/PATCH and later ones, 1.13.0's when it's from before that file. an app
-  -- from before it too has a native number and takes a bundle with the same one only
+  -- from before it too has a native number (24, phigrospp.native) and takes a bundle with the same one only
   local oldest = words:match("patch:" .. phigrospp.platform .. ":(%S+)") or "1.13.0"
   local patched = number(phigrospp.app) >= number(oldest)
     and (not phigrospp.native or phigrospp.native == tonumber(native))

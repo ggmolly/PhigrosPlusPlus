@@ -2,7 +2,7 @@
 -- it gives back first: "{CGSize=dd}^vf" gives a CGSize for an address and a float. a struct is the list of its
 -- fields, those of structs in it too. only the core has it (native.zig refuses mods), and an app patched before 1.15.0
 -- doesn't
-local native = phigrospp.native
+local native = phigrospp.bridge
 if not native then return end
 
 local APPLE = phigrospp.platform == "ios"
