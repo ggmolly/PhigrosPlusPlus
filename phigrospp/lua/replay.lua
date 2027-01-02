@@ -484,9 +484,9 @@ phigrospp.replay = {
   end,
   -- plays another player's play as it's streamed (rooms): feed() takes each part chunk() made of it, the first one
   -- starts its chart, feed() with nothing says it's over. follow() with nothing stops following
-  follow = function(player)
+  follow = function(player, id)
     if not player and playback and playback.stream then phigrospp.leave() end
-    followed = player and { player = player, frames = {} }
+    followed = player and { player = player, id = id, frames = {} }
   end,
   feed = function(data)
     if not followed then return end

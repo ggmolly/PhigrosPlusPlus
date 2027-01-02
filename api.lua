@@ -1662,7 +1662,7 @@ function phigrospp.feature(name) end
 ---Phigros++'s own mods only.
 ---Shows a status on the player's Discord profile, through the Discord app of the device (on iOS through their account,
 ---once linked with `phigrospp.discordAccount`), nil clears
----it. Discord takes 5 every 20 seconds. Times are Unix seconds: from `start` it counts up, to `ends` down. `name`
+---it. Discord takes 2 every 20 seconds and drops the others. Times are Unix seconds: from `start` it counts up, to `ends` down. `name`
 ---is what the player plays, "Phigros++" when not given. Up to 2 `buttons` link to pages (others see them, the player
 ---doesn't), a `party` shows "(size of max)", and with `join` a Join that opens
 ---`https://phigros.tools/_discord/join?secret=<join>` on Android (the room's page when it's a room's id).
@@ -1922,7 +1922,8 @@ function phigrospp.replay.chunk(from) end
 ---on("leave", function() phigrospp.replay.follow(nil) end)
 ---```
 ---@param tag? string # "name#0042"
-function phigrospp.replay.follow(tag) end
+---@param id? string # the player's on phigros.tools, so that the Discord status names them
+function phigrospp.replay.follow(tag, id) end
 
 ---Gives what `follow` plays each `chunk()`: the first starts its chart, `feed()` with nothing says the stream is over.
 ---```lua

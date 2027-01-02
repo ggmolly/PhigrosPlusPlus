@@ -175,7 +175,7 @@ local function follow(p)
   spectating = p and { id = p.player.id, parts = 0 }
   mp.waiting = p and p.player
   send({ t = "follow", player = p and p.player.id or "", from = 0 })
-  phigrospp.replay.follow(p and ("%s#%04d"):format(p.player.name, p.player.number))
+  phigrospp.replay.follow(p and ("%s#%04d"):format(p.player.name, p.player.number), p and p.player.id)
   screen.refresh()
 end
 

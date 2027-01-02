@@ -113,7 +113,7 @@ end
 local function watch(f)
   watching = f and { id = f.player.id, play = f.playing.play, parts = 0, told = socket.ready() }
   send({ t = "follow", player = f and f.player.id or "", from = 0 })
-  phigrospp.replay.follow(f and ("%s#%04d"):format(f.player.name, f.player.number))
+  phigrospp.replay.follow(f and ("%s#%04d"):format(f.player.name, f.player.number), f and f.player.id)
 end
 
 local heard = {} -- what the server says, by its t
